@@ -3,12 +3,12 @@ import { membershipOf, projectFor, type ServiceContext } from '../context.ts';
 import { validation } from '../errors.ts';
 import { can } from '../permissions.ts';
 
-export type SearchType = 'spec' | 'decision' | 'requirement' | 'task';
+export type SearchType = 'spec' | 'decision' | 'requirement' | 'task' | 'criterion' | 'plan';
 
 /**
  * One search result. `snippet` is HTML: all text escaped, matched terms wrapped in
- * `<mark>…</mark>`. Requirement and task hits name their spec in `spec`; `project` is the
- * project key.
+ * `<mark>…</mark>`. Requirement, criterion, task and plan hits name their spec in `spec`;
+ * `project` is the project key. `criterion` and `plan` hits only come from exact key matches.
  */
 export type SearchHit = {
   type: SearchType;
@@ -20,7 +20,19 @@ export type SearchHit = {
   project: string;
 };
 
-const ALL_TYPES: readonly SearchType[] = ['spec', 'decision', 'requirement', 'task'];
+const ALL_TYPES: readonly SearchType[] = [
+  'spec',
+  'decision',
+  'requirement',
+  'task',
+  'criterion',
+  'plan',
+];
+/** Types covered by the full-text index. */
+const TEXT_TYPES: readonly SearchType[] = ['spec', 'decision', 'requirement', 'task'];
+
+/** A whole object key (UX B5), e.g. `REQ-1.8`, `ac-1.8.2`, `ADR-15`. */
+const KEY_QUERY = /^(SPEC|REQ|AC|ADR|TASK|PLAN)-([1-9]\d*)(?:\.([1-9]\d*))?(?:\.([1-9]\d*))?$/i;
 // Private-use sentinels mark the matches; the snippet is HTML-escaped and they become <mark>.
 const START = '\uE000';
 const STOP = '\uE001';
@@ -90,8 +102,9 @@ export async function search(
   if (query.length > 500) throw validation('The query is too long (at most 500 characters).');
   const ids = await visibleProjectIds(ctx, projectKey);
   if (!ids.length || query.trim() === '') return [];
-  const tsq = await buildQuery(ctx, query);
-  if (tsq === null) return [];
+  const exact = await exactKeyHits(ctx, ids, query.trim(), types);
+  const tsq = types.some((t) => TEXT_TYPES.includes(t)) ? await buildQuery(ctx, query) : null;
+  if (tsq === null) return exact.slice(0, limit);
   const db = ctx.db;
   const hits: (SearchHit & { rank: number })[] = [];
 
@@ -248,8 +261,166 @@ export async function search(
     }
   }
 
-  return hits
-    .sort((a, b) => b.rank - a.rank)
-    .slice(0, limit)
-    .map(({ rank: _rank, ...hit }) => hit);
+  const seen = new Set(exact.map((h) => `${h.project}:${h.type}:${h.key}`));
+  return [
+    ...exact,
+    ...hits
+      .filter((h) => !seen.has(`${h.project}:${h.type}:${h.key}`))
+      .sort((a, b) => b.rank - a.rank)
+      .map(({ rank: _rank, ...hit }) => hit),
+  ].slice(0, limit);
+}
+
+const firstLine = (s: string, max = 120) => {
+  const first = s.trim().split('\n')[0] ?? '';
+  return first.length > max ? `${first.slice(0, max - 1)}…` : first;
+};
+const plainSnippet = (raw: string) => {
+  const s = raw.replace(/\s+/g, ' ').trim();
+  return escapeHtml(s.length > 240 ? `${s.slice(0, 239).trimEnd()}…` : s);
+};
+
+/**
+ * Exact key match (UX B5): when the whole query is a SPEC/REQ/AC/ADR/TASK/PLAN key, the object
+ * with that key in each visible project (requirements and criteria: latest approved revision
+ * containing them, else the latest revision). Archived specs and their children are skipped.
+ */
+async function exactKeyHits(
+  ctx: ServiceContext,
+  ids: string[],
+  query: string,
+  types: readonly SearchType[],
+): Promise<SearchHit[]> {
+  const m = KEY_QUERY.exec(query);
+  if (!m) return [];
+  const kind = m[1]!.toUpperCase();
+  const [a, b, c] = [m[2], m[3], m[4]].map((x) => (x === undefined ? undefined : Number(x)));
+  const db = ctx.db;
+  const out: SearchHit[] = [];
+  const want = (t: SearchType) => types.includes(t);
+  const projects = db.selectFrom('projects').select(['id', 'key']).where('id', 'in', ids);
+  const projectKeyOf = new Map((await projects.execute()).map((p) => [p.id, p.key] as const));
+
+  if (kind === 'SPEC' && b === undefined && want('spec')) {
+    const rows = await db
+      .selectFrom('specs as s')
+      .select(['s.project_id', 's.number', 's.title'])
+      .select(
+        sql<number | null>`(select r.number from spec_revisions r where r.spec_id = s.id
+          order by (r.status = 'approved') desc, r.number desc limit 1)`.as('revision'),
+      )
+      .select(
+        sql<string | null>`(select r.context from spec_revisions r where r.spec_id = s.id
+          order by (r.status = 'approved') desc, r.number desc limit 1)`.as('context'),
+      )
+      .where('s.project_id', 'in', ids)
+      .where('s.number', '=', a!)
+      .where('s.archived_at', 'is', null)
+      .execute();
+    for (const r of rows)
+      out.push({
+        type: 'spec',
+        key: `SPEC-${r.number}`,
+        title: r.title,
+        snippet: plainSnippet(r.context ?? ''),
+        ...(r.revision !== null && { revision: r.revision }),
+        project: projectKeyOf.get(r.project_id)!,
+      });
+  }
+
+  if (
+    (kind === 'REQ' && b !== undefined && c === undefined && want('requirement')) ||
+    (kind === 'AC' && c !== undefined && want('criterion'))
+  ) {
+    const rows = await sql<{
+      project_id: string;
+      spec: number;
+      revision: number;
+      text: string;
+      ac_text: string | null;
+    }>`
+      select distinct on (s.id) s.project_id, s.number as spec, r.number as revision, q.text,
+        ${kind === 'AC' ? sql`a.text` : sql`null`} as ac_text
+      from requirements q
+      join spec_revisions r on r.id = q.revision_id
+      join specs s on s.id = r.spec_id
+      ${kind === 'AC' ? sql`join acceptance_criteria a on a.requirement_id = q.id and a.number = ${c!}` : sql``}
+      where s.project_id = any(${ids}::uuid[]) and s.archived_at is null
+        and s.number = ${a!} and q.number = ${b!}
+      order by s.id, (r.status in ('approved', 'superseded')) desc, (r.status = 'approved') desc,
+        r.number desc`.execute(db);
+    for (const r of rows.rows) {
+      const text = r.ac_text ?? r.text;
+      out.push({
+        type: kind === 'AC' ? 'criterion' : 'requirement',
+        key: kind === 'AC' ? `AC-${a}.${b}.${c}` : `REQ-${a}.${b}`,
+        title: firstLine(text),
+        snippet: plainSnippet(text),
+        revision: r.revision,
+        spec: `SPEC-${r.spec}`,
+        project: projectKeyOf.get(r.project_id)!,
+      });
+    }
+  }
+
+  if (kind === 'ADR' && b === undefined && want('decision')) {
+    const rows = await db
+      .selectFrom('decisions')
+      .select(['project_id', 'number', 'title', 'decision', 'context'])
+      .where('project_id', 'in', ids)
+      .where('number', '=', a!)
+      .execute();
+    for (const r of rows)
+      out.push({
+        type: 'decision',
+        key: `ADR-${r.number}`,
+        title: r.title,
+        snippet: plainSnippet(r.decision || r.context),
+        project: projectKeyOf.get(r.project_id)!,
+      });
+  }
+
+  if ((kind === 'TASK' || kind === 'PLAN') && b === undefined) {
+    const isTask = kind === 'TASK';
+    if (want(isTask ? 'task' : 'plan')) {
+      const rows = isTask
+        ? await db
+            .selectFrom('tasks as t')
+            .innerJoin('plans as p', 'p.id', 't.plan_id')
+            .innerJoin('specs as s', 's.id', 'p.spec_id')
+            .select([
+              't.project_id',
+              't.number',
+              't.title',
+              't.description as text',
+              's.number as spec',
+            ])
+            .where('t.project_id', 'in', ids)
+            .where('t.number', '=', a!)
+            .execute()
+        : await db
+            .selectFrom('plans as p')
+            .innerJoin('specs as s', 's.id', 'p.spec_id')
+            .select([
+              'p.project_id',
+              'p.number',
+              'p.title',
+              'p.approach as text',
+              's.number as spec',
+            ])
+            .where('p.project_id', 'in', ids)
+            .where('p.number', '=', a!)
+            .execute();
+      for (const r of rows)
+        out.push({
+          type: isTask ? 'task' : 'plan',
+          key: `${kind}-${r.number}`,
+          title: r.title,
+          snippet: plainSnippet(r.text),
+          spec: `SPEC-${r.spec}`,
+          project: projectKeyOf.get(r.project_id)!,
+        });
+    }
+  }
+  return out;
 }

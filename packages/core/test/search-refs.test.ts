@@ -107,7 +107,7 @@ describe('full-text search (REQ-1.23, ADR-4)', () => {
     await expectCode(search(ctx(t.outsider), t.key, w), 'NOT_FOUND');
     await expectCode(search(ctx(t.reader), t.key, w, { limit: 0 }), 'VALIDATION_FAILED');
     await expectCode(
-      search(ctx(t.reader), t.key, w, { types: ['plan' as 'spec'] }),
+      search(ctx(t.reader), t.key, w, { types: ['bogus' as 'spec'] }),
       'VALIDATION_FAILED',
     );
     expect(await search(ctx(t.reader), t.key, '  ')).toEqual([]);

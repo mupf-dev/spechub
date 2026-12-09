@@ -8,6 +8,7 @@ import {
   exportDecision,
   externalRefInputSchema,
   getDecision,
+  getDecisionTrace,
   getRequirementTrace,
   getSpecTrace,
   importDecision,
@@ -134,6 +135,7 @@ import {
   coverageView,
   createdAgentToken,
   decisionSummary,
+  decisionTrace,
   decisionView,
   externalRefView,
   markdownResponse,
@@ -554,6 +556,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
     `${S}/revisions/:n/approve`,
     {
       schema: {
+        response: { 200: specView },
         tags: ['revisions'],
         summary:
           'Approve a revision (human maintainer; If-Match = revision version). In solo mode open points can be overridden with `override.reason` (REQ-1.28).',
@@ -907,11 +910,39 @@ function registerPhase2Routes(
       schema: {
         response: { 200: requirementTrace },
         tags: ['trace'],
-        summary: 'A requirement with its criteria and linked decisions',
+        summary: 'A requirement with its criteria, linked decisions, tasks and evidence',
         params: requirementParams,
+        querystring: z.object({
+          revision: z.coerce
+            .number()
+            .int()
+            .min(1)
+            .optional()
+            .describe(
+              'Texts and criteria from this revision (404 if the requirement is not in it)',
+            ),
+        }),
       },
     },
-    async (req) => getRequirementTrace(ctx(req), req.params.key, req.params.req),
+    async (req) =>
+      getRequirementTrace(
+        ctx(req),
+        req.params.key,
+        req.params.req,
+        req.query.revision !== undefined ? { revision: req.query.revision } : {},
+      ),
+  );
+  z2.get(
+    `${D}/trace`,
+    {
+      schema: {
+        response: { 200: decisionTrace },
+        tags: ['trace'],
+        summary: 'What a decision affects: specs, requirements with state, tasks and evidence',
+        params: decisionParams,
+      },
+    },
+    async (req) => getDecisionTrace(ctx(req), req.params.key, req.params.adr),
   );
   z2.get(
     `${S}/trace`,
@@ -933,7 +964,8 @@ function registerPhase2Routes(
       schema: {
         response: { 200: pageOf(searchHit) },
         tags: ['search'],
-        summary: 'Full-text search over specs, requirements and decisions',
+        summary:
+          'Full-text search over specs, requirements, decisions and tasks; an exact key (REQ-1.8, AC-1.8.2, ADR-3, TASK-2, PLAN-1, SPEC-1) comes first',
         querystring: z.object({
           q: z.string().max(500),
           project: z.string().min(1).max(64).optional(),

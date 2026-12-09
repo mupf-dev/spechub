@@ -10,6 +10,7 @@ import type {
   CoverageView,
   CreatedAgentToken,
   DecisionSummary,
+  DecisionTrace,
   DecisionView,
   ExternalRefView,
   MemberView,
@@ -51,6 +52,9 @@ const taskStatus = z.enum(['todo', 'in_progress', 'blocked', 'in_review', 'done'
 const agentScope = z.enum(['read', 'propose']);
 const changeKind = z.enum(['added', 'removed', 'changed', 'unchanged']);
 const coverageStatus = z.enum(['uncovered', 'covered', 'done', 'evidenced']);
+const approvalMode = z
+  .enum(['team', 'solo'])
+  .describe('solo: one approval, author may approve (REQ-1.28)');
 
 export const pageOf = <T extends z.ZodType>(item: T) =>
   o({
@@ -87,6 +91,7 @@ export const projectView = o({
   description: z.string(),
   requiredApprovals: z.number().int(),
   authorMayApprove: z.boolean(),
+  approvalMode,
   version: z.number().int(),
   createdAt: ts,
   myRole: role.nullable(),
@@ -122,6 +127,19 @@ const revisionView = o({
   version: z.number().int(),
 });
 
+const anchorRef = o({ kind: z.enum(['section', 'requirement', 'criterion']), key: z.string() });
+const approvalView = o({
+  userId: z.string(),
+  displayName: z.string(),
+  approvedAt: ts,
+  override: z.boolean(),
+  overrideReason: z.string().nullable(),
+  openPoints: o({
+    openComments: z.array(o({ id: z.string(), anchor: anchorRef })),
+    blockingQuestions: z.array(o({ id: z.string() })),
+  }).nullable(),
+});
+
 export const specView = o({
   key: z.string(),
   number: z.number().int(),
@@ -130,7 +148,10 @@ export const specView = o({
   tags: z.array(z.string()),
   archived: z.boolean(),
   version: z.number().int().describe('Spec metadata version (ETag of spec-level writes)'),
-  revision: revisionView,
+  revision: revisionView.extend({
+    approvals: z.array(approvalView),
+    approvedWithOverride: z.boolean(),
+  }),
   content: o({
     context: z.string(),
     goals: z.string(),
@@ -230,14 +251,26 @@ export const decisionSummary = o({
   specs: z.array(z.string()),
   requirements: z.array(z.string()),
   origin: decisionOrigin,
+  excerpt: z
+    .string()
+    .describe('Plain text: first paragraph or list item of `decision`, at most 280 characters'),
 });
+
+const evidenceType = z.enum(['pr', 'commit', 'test_run', 'other']);
+const requirementState = z
+  .enum(['current', 'removed', 'draft_only'])
+  .describe(
+    'current: in the latest approved revision; removed: only in earlier approved revisions; draft_only: never approved',
+  );
 
 const traceTask = o({
   key: z.string(),
   title: z.string(),
   status: taskStatus,
   stale: z.boolean(),
-  evidence: z.number().int(),
+  plan: z.string(),
+  evidence: z.number().int().describe('Number of evidence entries'),
+  evidenceItems: z.array(o({ type: evidenceType, url: z.string(), label: z.string().nullable() })),
 });
 
 export const requirementTrace = o({
@@ -246,8 +279,28 @@ export const requirementTrace = o({
   priority,
   text: z.string(),
   revision: z.number().int(),
+  latestApprovedRevision: z.number().int().nullable(),
+  state: requirementState,
   criteria: z.array(o({ key: z.string(), text: z.string() })),
   decisions: z.array(decisionSummary),
+  tasks: z.array(traceTask),
+});
+
+export const decisionTrace = o({
+  decision: decisionSummary,
+  specs: z.array(
+    o({ key: z.string(), title: z.string(), latestApprovedRevision: z.number().int().nullable() }),
+  ),
+  requirements: z.array(
+    o({
+      key: z.string(),
+      spec: z.string(),
+      priority,
+      text: z.string(),
+      revision: z.number().int(),
+      state: requirementState,
+    }),
+  ),
   tasks: z.array(traceTask),
 });
 
@@ -258,7 +311,7 @@ export const specTrace = o({
 });
 
 export const searchHit = o({
-  type: z.enum(['spec', 'decision', 'requirement', 'task']),
+  type: z.enum(['spec', 'decision', 'requirement', 'task', 'criterion', 'plan']),
   key: z.string(),
   title: z.string(),
   snippet: z.string().describe('HTML: escaped text, matches wrapped in <mark>'),
@@ -283,9 +336,20 @@ const anchor = o({
 
 export const reviewView = o({
   revision: z.number().int(),
-  reviewers: z.array(o({ userId: z.string(), displayName: z.string(), approvedAt: nts })),
+  reviewers: z.array(
+    o({
+      userId: z.string(),
+      displayName: z.string(),
+      approvedAt: nts,
+      override: z.boolean(),
+      overrideReason: z.string().nullable(),
+    }),
+  ),
   requiredApprovals: z.number().int(),
   approvals: z.number().int(),
+  approvalDetails: z.array(approvalView),
+  approvedWithOverride: z.boolean(),
+  approvalMode,
   open: z.boolean(),
   requestedBy: z.string(),
   requestedAt: ts,
@@ -612,6 +676,7 @@ const checks: true[] = [
   true as Same<typeof decisionView, DecisionView>,
   true as Same<typeof decisionSummary, DecisionSummary>,
   true as Same<typeof requirementTrace, RequirementTrace>,
+  true as Same<typeof decisionTrace, DecisionTrace>,
   true as Same<typeof specTrace, SpecTrace>,
   true as Same<typeof searchHit, SearchHit>,
   true as Same<typeof externalRefView, ExternalRefView>,

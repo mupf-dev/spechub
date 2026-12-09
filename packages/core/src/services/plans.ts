@@ -7,6 +7,7 @@ import type { Db } from '../db/index.ts';
 import type {
   ActorKind,
   Database,
+  EvidenceType,
   PlanRow,
   Priority,
   ProjectRow,
@@ -164,14 +165,18 @@ export type TaskTraceView = {
   decisions: DecisionSummary[];
 };
 
-/** Task entry of a requirement trace (phase 4 addition to getRequirementTrace). */
+/** Task entry of a requirement or decision trace (phase 4; `plan`/`evidenceItems`: UX B4). */
 export type TraceTask = {
   key: string;
   title: string;
   status: TaskStatus;
   stale: boolean;
+  /** Plan of the task. */
+  plan: string;
   /** Number of evidence entries. */
   evidence: number;
+  /** The evidence entries (oldest first). */
+  evidenceItems: { type: EvidenceType; url: string; label: string | null }[];
 };
 
 type Trx = Transaction<Database>;
@@ -1556,31 +1561,52 @@ export async function getCoverage(
   return { spec: specKey(spec.number), revision: n, summary, requirements };
 }
 
-/** Tasks linking a requirement (for getRequirementTrace). */
+/**
+ * Tasks linking a requirement, or any of several (getRequirementTrace, getDecisionTrace),
+ * with plan and evidence, ordered by number.
+ */
 export async function tasksLinking(
   db: Db,
   project: ProjectRow,
-  requirementKey: string,
+  requirementKeys: string | string[],
 ): Promise<TraceTask[]> {
+  const keys = typeof requirementKeys === 'string' ? [requirementKeys] : requirementKeys;
+  if (!keys.length) return [];
   const rows = await db
     .selectFrom('tasks as t')
-    .select(['t.number', 't.title', 't.status', 't.stale'])
-    .select(
-      sql<number>`(select count(*)::int from task_evidence e where e.task_id = t.id)`.as(
-        'evidence_count',
-      ),
-    )
+    .innerJoin('plans as p', 'p.id', 't.plan_id')
+    .select(['t.id', 't.number', 't.title', 't.status', 't.stale', 'p.number as plan_number'])
     .where('t.project_id', '=', project.id)
-    .where(sql<boolean>`t.requirements @> array[${requirementKey}]::text[]`)
+    .where(sql<boolean>`t.requirements && ${sql.val(keys)}::text[]`)
     .orderBy('t.number')
     .execute();
-  return rows.map((r) => ({
-    key: taskKey(r.number),
-    title: r.title,
-    status: r.status,
-    stale: r.stale,
-    evidence: r.evidence_count,
-  }));
+  const evidence = rows.length
+    ? await db
+        .selectFrom('task_evidence')
+        .select(['task_id', 'type', 'url', 'label'])
+        .where(
+          'task_id',
+          'in',
+          rows.map((r) => r.id),
+        )
+        .orderBy('added_at')
+        .orderBy('id')
+        .execute()
+    : [];
+  return rows.map((r) => {
+    const items = evidence
+      .filter((e) => e.task_id === r.id)
+      .map((e) => ({ type: e.type, url: e.url, label: e.label }));
+    return {
+      key: taskKey(r.number),
+      title: r.title,
+      status: r.status,
+      stale: r.stale,
+      plan: planKey(r.plan_number),
+      evidence: items.length,
+      evidenceItems: items,
+    };
+  });
 }
 
 /**

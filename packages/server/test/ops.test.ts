@@ -80,6 +80,8 @@ describe('OpenAPI (AC-1.19.2)', () => {
     ['get', '/api/v1/projects/{key}/decisions/{adr}/export'],
     ['get', '/api/v1/projects/{key}/requirements/{req}/trace'],
     ['get', '/api/v1/projects/{key}/specs/{spec}/trace'],
+    // docs/ux/traceability-ux.md (B2)
+    ['get', '/api/v1/projects/{key}/decisions/{adr}/trace'],
     ['get', '/api/v1/search'],
     ['get', '/api/v1/projects/{key}/specs/{spec}/external-refs'],
     ['post', '/api/v1/projects/{key}/specs/{spec}/external-refs'],

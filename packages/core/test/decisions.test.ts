@@ -436,6 +436,7 @@ describe('links and traceability (REQ-1.8, AC-1.8.2)', () => {
       specs: ['SPEC-2'],
       requirements: [],
       origin: { kind: 'human', actor: 'Carl', task: null },
+      excerpt: 'Provider A.',
     });
   });
 

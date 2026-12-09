@@ -136,7 +136,15 @@ export const externalRefInputSchema = z.object({
   externalId: z.string().trim().min(1).max(200).nullable().optional(),
 });
 
-export const searchTypeSchema = z.enum(['spec', 'decision', 'requirement', 'task']);
+/** `criterion` and `plan` hits only come from exact key matches (UX B5). */
+export const searchTypeSchema = z.enum([
+  'spec',
+  'decision',
+  'requirement',
+  'task',
+  'criterion',
+  'plan',
+]);
 
 // ---------------------------------------------------------------------------------------------
 // Phase 3: reviews, comments, questions, audit
