@@ -14,26 +14,44 @@ const PERMS: Permission[] = [
   'spec.approve',
   'spec.archive',
   'spec.import',
+  'decision.propose',
+  'decision.edit',
+  'decision.decide',
+  'decision.relink',
+  'decision.import',
+  'external_ref.add',
+  'external_ref.remove',
+];
+
+const CONTRIBUTE: Permission[] = [
+  'spec.create',
+  'spec.edit_draft',
+  'spec.submit',
+  'decision.propose',
+  'decision.edit',
+  'external_ref.add',
 ];
 
 // ADR-8 matrix: which permission each role / scope has.
 const expected: Record<string, Permission[]> = {
   none: [],
   reader: ['project.read'],
-  contributor: ['project.read', 'spec.create', 'spec.edit_draft', 'spec.submit'],
+  contributor: ['project.read', ...CONTRIBUTE],
   maintainer: [
     'project.read',
-    'spec.create',
-    'spec.edit_draft',
-    'spec.submit',
+    ...CONTRIBUTE,
     'spec.approve',
     'spec.archive',
     'spec.import',
+    'decision.decide',
+    'decision.relink',
+    'decision.import',
+    'external_ref.remove',
   ],
   admin: PERMS,
   'agent:none': [],
   'agent:read': ['project.read'],
-  'agent:propose': ['project.read', 'spec.create', 'spec.edit_draft', 'spec.submit'],
+  'agent:propose': ['project.read', ...CONTRIBUTE],
 };
 
 describe('permission matrix (ADR-8)', () => {
@@ -79,6 +97,15 @@ describe('permission matrix (ADR-8)', () => {
       expect.objectContaining({
         code: 'HUMAN_APPROVAL_REQUIRED',
         hint: expect.stringContaining('review'),
+      }),
+    );
+  });
+
+  it('agent accepting a decision -> HUMAN_APPROVAL_REQUIRED with the decision hint', () => {
+    expect(() => assertCan(agent, 'decision.decide', { agentScope: 'propose' })).toThrow(
+      expect.objectContaining({
+        code: 'HUMAN_APPROVAL_REQUIRED',
+        hint: 'A human maintainer must accept it; leave a comment or question instead.',
       }),
     );
   });

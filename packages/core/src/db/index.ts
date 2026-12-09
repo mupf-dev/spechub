@@ -3,6 +3,7 @@ import { Migrator, type Migration, type MigrationProvider } from 'kysely/migrati
 import pg from 'pg';
 import type { Database } from './types.ts';
 import * as m0001 from './migrations/0001_init.ts';
+import * as m0002 from './migrations/0002_decisions_search_refs.ts';
 
 export type Db = Kysely<Database>;
 
@@ -18,6 +19,7 @@ export function createDb(connectionString: string, max = 10): Db {
 /** Migrations are registered explicitly so the order is reviewable in one place. */
 const migrations: Record<string, Migration> = {
   '0001_init': m0001,
+  '0002_decisions_search_refs': m0002,
 };
 
 class StaticProvider implements MigrationProvider {

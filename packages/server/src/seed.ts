@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   createProject,
+  importDecision,
   importSpec,
   listMembers,
   setMember,
@@ -38,7 +39,8 @@ async function sampleUser(db: Db): Promise<HumanActor> {
 
 /**
  * Seeds sample data when no project exists yet: project SPECHUB with the repository's own
- * specs, imported by the system user "SpecHub Sample" (REQ-1.25). Decisions follow in phase 2.
+ * specs (`docs/specs`) and then its decisions (`docs/decisions`, which link REQ keys of those
+ * specs), imported by the system user "SpecHub Sample" (REQ-1.25).
  */
 export async function seedSampleData(
   db: Db,
@@ -77,7 +79,29 @@ export async function seedSampleData(
       );
     }
   }
+  const decisionsDir = join(docsDir, 'decisions');
+  if (!existsSync(decisionsDir)) return;
+  const adrs = (await readdir(decisionsDir))
+    .filter((f) => f.endsWith('.md'))
+    .sort((a, b) => adrNumber(a) - adrNumber(b) || a.localeCompare(b));
+  for (const f of adrs) {
+    try {
+      const d = await importDecision(
+        ctx,
+        SAMPLE_PROJECT_KEY,
+        await readFile(join(decisionsDir, f), 'utf8'),
+      );
+      log.info({ decision: d.key }, 'sample data: decision imported');
+    } catch (err) {
+      log.warn(
+        { file: f, code: (err as { code?: string }).code },
+        'sample data: decision import failed',
+      );
+    }
+  }
 }
+
+const adrNumber = (file: string) => Number(/^ADR-(\d+)/.exec(file)?.[1] ?? Number.MAX_SAFE_INTEGER);
 
 /**
  * Dev-only convenience (DEV_LOGIN=true): every dev-login user becomes maintainer of the
