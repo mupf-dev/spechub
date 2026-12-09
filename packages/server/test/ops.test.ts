@@ -1,0 +1,123 @@
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createDb } from '@spechub/core';
+import { describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app.ts';
+import { expectProblem, LogCapture, makeApp, testConfig } from './helpers.ts';
+
+describe('operations endpoints', () => {
+  it('/health answers without touching the database', async () => {
+    const broken = createDb('postgres://nobody:nothing@127.0.0.1:1/none', 1);
+    const app = await buildApp(testConfig(), broken, { logStream: new LogCapture() });
+    const res = await app.inject({ method: 'GET', url: '/health' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ status: 'ok' });
+    const ready = await app.inject({ method: 'GET', url: '/ready' });
+    expectProblem(ready, 503, 'NOT_READY');
+    await app.close();
+    await broken.destroy();
+  });
+
+  it('/ready reports a migrated, reachable database', async () => {
+    const { app } = await makeApp();
+    const res = await app.inject({ method: 'GET', url: '/ready' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ status: 'ready' });
+    await app.close();
+  });
+
+  it('unknown API routes yield a problem document with request id', async () => {
+    const { app } = await makeApp();
+    const res = await app.inject({ method: 'GET', url: '/api/v1/nope', headers: { 'x-request-id': 'req-123' } });
+    const p = expectProblem(res, 404, 'NOT_FOUND');
+    expect(p.requestId).toBe('req-123');
+    expect(res.headers['x-request-id']).toBe('req-123');
+    await app.close();
+  });
+});
+
+describe('OpenAPI (AC-1.19.2)', () => {
+  // Every /api/v1 route of docs/contracts/phase1.md.
+  const contract: [string, string][] = [
+    ['get', '/api/v1/users'],
+    ['get', '/api/v1/projects'],
+    ['post', '/api/v1/projects'],
+    ['get', '/api/v1/projects/{key}'],
+    ['patch', '/api/v1/projects/{key}'],
+    ['get', '/api/v1/projects/{key}/members'],
+    ['put', '/api/v1/projects/{key}/members/{userId}'],
+    ['delete', '/api/v1/projects/{key}/members/{userId}'],
+    ['get', '/api/v1/projects/{key}/specs'],
+    ['post', '/api/v1/projects/{key}/specs'],
+    ['post', '/api/v1/projects/{key}/specs/import'],
+    ['get', '/api/v1/projects/{key}/specs/{spec}'],
+    ['patch', '/api/v1/projects/{key}/specs/{spec}'],
+    ['post', '/api/v1/projects/{key}/specs/{spec}/archive'],
+    ['get', '/api/v1/projects/{key}/specs/{spec}/revisions'],
+    ['post', '/api/v1/projects/{key}/specs/{spec}/revisions'],
+    ['get', '/api/v1/projects/{key}/specs/{spec}/revisions/{n}'],
+    ['put', '/api/v1/projects/{key}/specs/{spec}/revisions/{n}'],
+    ['post', '/api/v1/projects/{key}/specs/{spec}/revisions/{n}/submit'],
+    ['post', '/api/v1/projects/{key}/specs/{spec}/revisions/{n}/withdraw'],
+    ['post', '/api/v1/projects/{key}/specs/{spec}/revisions/{n}/approve'],
+    ['post', '/api/v1/projects/{key}/specs/{spec}/revisions/{n}/reject'],
+    ['get', '/api/v1/projects/{key}/specs/{spec}/diff'],
+    ['get', '/api/v1/projects/{key}/specs/{spec}/export'],
+  ];
+
+  it('documents exactly the /api/v1 routes of the contract, all registered', async () => {
+    const routes: string[] = [];
+    const { app } = await makeApp();
+    const res = await app.inject({ method: 'GET', url: '/api/v1/openapi.json' });
+    expect(res.statusCode).toBe(200);
+    const doc = res.json() as { openapi: string; paths: Record<string, Record<string, unknown>> };
+    expect(doc.openapi).toMatch(/^3\./);
+    for (const [method, path] of contract) {
+      expect(doc.paths[path]?.[method], `${method.toUpperCase()} ${path}`).toBeDefined();
+    }
+    // The reverse: every documented /api/v1 operation belongs to the contract.
+    for (const [path, ops] of Object.entries(doc.paths)) {
+      if (!path.startsWith('/api/v1')) continue;
+      for (const m of Object.keys(ops)) routes.push(`${m} ${path}`);
+    }
+    expect(routes.sort()).toEqual(contract.map(([m, p]) => `${m} ${p}`).sort());
+    // Every contract route is registered.
+    for (const [method, path] of contract) {
+      expect(app.hasRoute({ method: method.toUpperCase() as 'GET', url: path.replace(/\{(\w+)\}/g, ':$1') })).toBe(true);
+    }
+    // Request schemas are generated from the shared Zod schemas.
+    const create = doc.paths['/api/v1/projects']!.post as { requestBody?: { content: Record<string, { schema: { properties: object } }> } };
+    expect(Object.keys(create.requestBody!.content['application/json']!.schema.properties)).toEqual(
+      expect.arrayContaining(['key', 'name', 'description']),
+    );
+    await app.close();
+  });
+});
+
+describe('static web UI', () => {
+  it('serves files and falls back to index.html for client routes, never for API paths', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'spechub-web-'));
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><title>SpecHub</title>');
+    writeFileSync(join(dir, 'assets', 'app.js'), 'console.log(1)');
+    const { app } = await makeApp({ WEB_DIST: dir });
+
+    const root = await app.inject({ method: 'GET', url: '/' });
+    expect(root.statusCode).toBe(200);
+    expect(root.body).toContain('<title>SpecHub</title>');
+
+    const deep = await app.inject({ method: 'GET', url: '/projects/ABC/specs/SPEC-1' });
+    expect(deep.statusCode).toBe(200);
+    expect(deep.headers['content-type']).toContain('text/html');
+
+    const asset = await app.inject({ method: 'GET', url: '/assets/app.js' });
+    expect(asset.statusCode).toBe(200);
+    expect(asset.body).toBe('console.log(1)');
+
+    expectProblem(await app.inject({ method: 'GET', url: '/assets/missing.js' }), 404, 'NOT_FOUND');
+    expectProblem(await app.inject({ method: 'GET', url: '/api/v1/unknown' }), 404, 'NOT_FOUND');
+    expectProblem(await app.inject({ method: 'GET', url: '/auth/unknown' }), 404, 'NOT_FOUND');
+    await app.close();
+  });
+});
