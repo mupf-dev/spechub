@@ -32,7 +32,8 @@ export const requirementInputSchema = z.object({
   criteria: z.array(criterionInputSchema).max(100).default([]),
 });
 
-export const specContentSchema = z.object({
+/** Strict: unknown top-level keys (e.g. criteria outside a requirement) are rejected, not dropped. */
+export const specContentSchema = z.strictObject({
   context: text.default(''),
   goals: text.default(''),
   nonGoals: text.default(''),

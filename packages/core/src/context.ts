@@ -1,10 +1,22 @@
-import type { Actor, ProjectRole } from './actor.ts';
+import type { Actor, AgentActor, AgentScope, ProjectRole } from './actor.ts';
 import type { Db } from './db/index.ts';
 import type { ProjectRow } from './db/types.ts';
 import { DomainError } from './errors.ts';
 import { assertCan, type Membership, type Permission } from './permissions.ts';
 
 export type ServiceContext = { db: Db; actor: Actor; requestId?: string | undefined };
+
+export type AgentScopeResolver = (db: Db, agent: AgentActor, projectId: string) => Promise<AgentScope | undefined>;
+
+let agentScopeResolver: AgentScopeResolver | null = null;
+
+/**
+ * Hook for the agent module (phase 5): resolves the scope of an agent token in a project.
+ * Without a registered resolver agents have no access to any project.
+ */
+export function setAgentScopeResolver(resolver: AgentScopeResolver | null): void {
+  agentScopeResolver = resolver;
+}
 
 export async function membershipOf(db: Db, actor: Actor, projectId: string): Promise<Membership> {
   if (actor.kind === 'human') {
@@ -17,7 +29,8 @@ export async function membershipOf(db: Db, actor: Actor, projectId: string): Pro
     return { role: row?.role as ProjectRole | undefined };
   }
   // Agent scopes are resolved by the agent module (phase 5); until then agents have no access.
-  return {};
+  if (!agentScopeResolver) return {};
+  return { agentScope: await agentScopeResolver(db, actor, projectId) };
 }
 
 /** Loads a project by key and checks the permission in one step. Unknown and invisible look alike. */

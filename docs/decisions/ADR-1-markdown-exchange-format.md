@@ -79,6 +79,24 @@ Rendering is canonical (normalised whitespace, one blank line between blocks, LF
 endings), so export → import → export is byte-identical. Project-specific fields that change
 on import into another project (none at present) would be documented here.
 
+Canonical details:
+
+- Front matter keys appear in the order listed above. Lists and `origin` use flow style
+  (`[a, b]`, `{kind: …}`). A scalar is written plain if YAML reads it back as the same
+  string (inside flow collections additionally without `,[]{}`), otherwise as a
+  double-quoted JSON string. Timestamps (`approved_at`) are ISO 8601 UTC with milliseconds
+  and therefore quoted; `date` is a plain `YYYY-MM-DD`.
+- Spec sections are always present, also when empty (heading only). In ADRs `Context`,
+  `Options` and `Consequences` are optional and omitted when empty; `Decision` is always
+  present. An option's description precedes its `**Pros**` and `**Cons**` lists.
+- Section text is stored without trailing whitespace and surrounding blank lines.
+
+Import rules: importing a spec file creates a new spec in the target project and keeps the
+`SPEC-<n>` number (a conflict if the number is taken), the revision number, status,
+`based_on`, `approved_at` and `approved_by`, and all requirement and criterion numbers. The
+project and spec counters continue after the highest imported numbers. The importing user
+becomes the revision author.
+
 Answered question objects are not part of the export in this version; the free-text `Open
 Questions` section is.
 

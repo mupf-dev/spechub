@@ -1,0 +1,107 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { sql } from 'kysely';
+import type { HumanActor } from '../actor.ts';
+import type { ServiceContext } from '../context.ts';
+import type { Db } from '../db/index.ts';
+import type { UserRow } from '../db/types.ts';
+import { DomainError } from '../errors.ts';
+
+export type UserView = { id: string; displayName: string; email: string | null; isWorkspaceAdmin: boolean };
+
+const DEFAULT_WORKSPACE_NAME = 'Default';
+
+/** One workspace per installation (ADR-10); created on first use. */
+export async function ensureDefaultWorkspace(db: Db): Promise<{ id: string }> {
+  const existing = await db.selectFrom('workspaces').select('id').orderBy('created_at').limit(1).executeTakeFirst();
+  if (existing) return existing;
+  return db.transaction().execute(async (trx) => {
+    await sql`select pg_advisory_xact_lock(7461002)`.execute(trx);
+    const again = await trx.selectFrom('workspaces').select('id').orderBy('created_at').limit(1).executeTakeFirst();
+    if (again) return again;
+    return trx.insertInto('workspaces').values({ name: DEFAULT_WORKSPACE_NAME }).returning('id').executeTakeFirstOrThrow();
+  });
+}
+
+/**
+ * Creates or refreshes the user behind an OIDC identity (issuer + subject). The user whose
+ * email equals `bootstrapAdminEmail` becomes workspace admin; admin rights are never revoked here.
+ */
+export async function upsertOidcUser(
+  db: Db,
+  p: { issuer: string; subject: string; email: string | null; displayName: string; bootstrapAdminEmail?: string | undefined },
+): Promise<UserRow> {
+  const ws = await ensureDefaultWorkspace(db);
+  const isBootstrapAdmin =
+    !!p.bootstrapAdminEmail && !!p.email && p.email.trim().toLowerCase() === p.bootstrapAdminEmail.trim().toLowerCase();
+  const displayName = p.displayName.trim() || p.email || p.subject;
+  return db
+    .insertInto('users')
+    .values({
+      workspace_id: ws.id,
+      issuer: p.issuer,
+      subject: p.subject,
+      email: p.email,
+      display_name: displayName,
+      is_workspace_admin: isBootstrapAdmin,
+      last_login_at: new Date(),
+    })
+    .onConflict((oc) =>
+      oc.columns(['issuer', 'subject']).doUpdateSet({
+        email: (eb) => eb.ref('excluded.email'),
+        display_name: (eb) => eb.ref('excluded.display_name'),
+        last_login_at: (eb) => eb.ref('excluded.last_login_at'),
+        is_workspace_admin: sql<boolean>`users.is_workspace_admin or excluded.is_workspace_admin`,
+      }),
+    )
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
+/** Creates a session; only the SHA-256 hash of the random token is stored. */
+export async function createSession(db: Db, userId: string, ttlHours: number): Promise<{ token: string; expiresAt: Date }> {
+  const token = randomBytes(32).toString('base64url');
+  const expiresAt = new Date(Date.now() + ttlHours * 3600_000);
+  await db.insertInto('sessions').values({ id_hash: hashToken(token), user_id: userId, expires_at: expiresAt }).execute();
+  return { token, expiresAt };
+}
+
+/** Resolves a session token; expired or idle sessions are deleted and yield null. */
+export async function resolveSession(db: Db, token: string, idleMinutes: number): Promise<HumanActor | null> {
+  if (!token) return null;
+  const idHash = hashToken(token);
+  const row = await db
+    .selectFrom('sessions')
+    .innerJoin('users', 'users.id', 'sessions.user_id')
+    .select(['sessions.expires_at', 'sessions.last_seen_at', 'users.id', 'users.display_name', 'users.is_workspace_admin'])
+    .where('sessions.id_hash', '=', idHash)
+    .executeTakeFirst();
+  if (!row) return null;
+  const now = Date.now();
+  if (row.expires_at.getTime() <= now || row.last_seen_at.getTime() + idleMinutes * 60_000 <= now) {
+    await db.deleteFrom('sessions').where('id_hash', '=', idHash).execute();
+    return null;
+  }
+  await db.updateTable('sessions').set({ last_seen_at: new Date(now) }).where('id_hash', '=', idHash).execute();
+  return { kind: 'human', userId: row.id, displayName: row.display_name, isWorkspaceAdmin: row.is_workspace_admin };
+}
+
+export async function deleteSession(db: Db, token: string): Promise<void> {
+  await db.deleteFrom('sessions').where('id_hash', '=', hashToken(token)).execute();
+}
+
+/** Human users of the caller's workspace (for member pickers). Agents cannot list users. */
+export async function listUsers(ctx: ServiceContext): Promise<UserView[]> {
+  if (ctx.actor.kind !== 'human') throw new DomainError('FORBIDDEN', 'Agents cannot list users.');
+  const me = await ctx.db.selectFrom('users').select('workspace_id').where('id', '=', ctx.actor.userId).executeTakeFirst();
+  if (!me) throw new DomainError('UNAUTHENTICATED', 'Unknown user.');
+  const rows = await ctx.db
+    .selectFrom('users')
+    .select(['id', 'display_name', 'email', 'is_workspace_admin'])
+    .where('workspace_id', '=', me.workspace_id)
+    .orderBy('display_name')
+    .orderBy('id')
+    .execute();
+  return rows.map((r) => ({ id: r.id, displayName: r.display_name, email: r.email, isWorkspaceAdmin: r.is_workspace_admin }));
+}

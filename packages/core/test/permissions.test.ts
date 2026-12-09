@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import type { Actor, ProjectRole } from '../src/actor.ts';
+import { assertCan, can, type Permission } from '../src/permissions.ts';
+
+const human: Actor = { kind: 'human', userId: 'u', displayName: 'U', isWorkspaceAdmin: false };
+const agent: Actor = { kind: 'agent', agentId: 'a', tokenId: 't', displayName: 'A' };
+
+const PERMS: Permission[] = [
+  'project.read',
+  'project.admin',
+  'spec.create',
+  'spec.edit_draft',
+  'spec.submit',
+  'spec.approve',
+  'spec.archive',
+  'spec.import',
+];
+
+// ADR-8 matrix: which permission each role / scope has.
+const expected: Record<string, Permission[]> = {
+  none: [],
+  reader: ['project.read'],
+  contributor: ['project.read', 'spec.create', 'spec.edit_draft', 'spec.submit'],
+  maintainer: ['project.read', 'spec.create', 'spec.edit_draft', 'spec.submit', 'spec.approve', 'spec.archive', 'spec.import'],
+  admin: PERMS,
+  'agent:none': [],
+  'agent:read': ['project.read'],
+  'agent:propose': ['project.read', 'spec.create', 'spec.edit_draft', 'spec.submit'],
+};
+
+describe('permission matrix (ADR-8)', () => {
+  for (const role of ['reader', 'contributor', 'maintainer', 'admin'] as ProjectRole[]) {
+    for (const perm of PERMS) {
+      it(`${role} ${expected[role]!.includes(perm) ? 'may' : 'may not'} ${perm}`, () => {
+        expect(can(human, perm, { role })).toBe(expected[role]!.includes(perm));
+      });
+    }
+  }
+
+  for (const perm of PERMS) {
+    it(`non-member may not ${perm}`, () => {
+      expect(can(human, perm, {})).toBe(false);
+    });
+  }
+
+  for (const [label, scope] of [
+    ['agent:none', undefined],
+    ['agent:read', 'read'],
+    ['agent:propose', 'propose'],
+  ] as const) {
+    for (const perm of PERMS) {
+      it(`${label} ${expected[label]!.includes(perm) ? 'may' : 'may not'} ${perm}`, () => {
+        expect(can(agent, perm, { agentScope: scope })).toBe(expected[label]!.includes(perm));
+      });
+    }
+  }
+
+  it('an agent role never grants anything; only scopes count', () => {
+    expect(can(agent, 'spec.approve', { role: 'admin', agentScope: 'propose' })).toBe(false);
+  });
+
+  it('workspace admins may read and administer projects but not approve without a role', () => {
+    expect(can(human, 'project.read', {}, true)).toBe(true);
+    expect(can(human, 'project.admin', {}, true)).toBe(true);
+    expect(can(human, 'spec.approve', {}, true)).toBe(false);
+    expect(can(human, 'spec.edit_draft', {}, true)).toBe(false);
+  });
+
+  it('error codes: agent approval -> HUMAN_APPROVAL_REQUIRED with a hint', () => {
+    expect(() => assertCan(agent, 'spec.approve', { agentScope: 'propose' })).toThrow(
+      expect.objectContaining({ code: 'HUMAN_APPROVAL_REQUIRED', hint: expect.stringContaining('review') }),
+    );
+  });
+
+  it('error codes: read scope -> SCOPE_INSUFFICIENT, no scope -> FORBIDDEN', () => {
+    expect(() => assertCan(agent, 'spec.edit_draft', { agentScope: 'read' })).toThrow(
+      expect.objectContaining({ code: 'SCOPE_INSUFFICIENT' }),
+    );
+    expect(() => assertCan(agent, 'project.read', {})).toThrow(expect.objectContaining({ code: 'FORBIDDEN' }));
+  });
+
+  it('error codes: non-member -> NOT_FOUND (invisible), member without right -> FORBIDDEN', () => {
+    expect(() => assertCan(human, 'project.read', {})).toThrow(expect.objectContaining({ code: 'NOT_FOUND' }));
+    expect(() => assertCan(human, 'spec.edit_draft', { role: 'reader' })).toThrow(
+      expect.objectContaining({ code: 'FORBIDDEN', hint: expect.stringContaining('contributor') }),
+    );
+  });
+});
