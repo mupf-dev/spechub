@@ -1,11 +1,11 @@
 ---
 id: ADR-24
 title: OSCAL subset, pinned versions and mapping of the NIST and BSI catalogs
-status: Proposed
+status: Accepted
 scope: spec
 specs: [SPEC-2]
 requirements: [REQ-2.7, REQ-2.8, REQ-2.17, REQ-2.6]
-decider: null
+decider: mupf-dev
 date: 2026-12-10
 origin: {kind: agent, actor: claude, task: null}
 supersedes: null

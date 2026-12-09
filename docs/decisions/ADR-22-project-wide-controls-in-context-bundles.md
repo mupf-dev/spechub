@@ -1,11 +1,11 @@
 ---
 id: ADR-22
 title: Project-wide controls appear in every context bundle
-status: Proposed
+status: Accepted
 scope: spec
 specs: [SPEC-2]
 requirements: [REQ-2.12, REQ-2.10, REQ-2.4]
-decider: null
+decider: mupf-dev
 date: 2026-12-10
 origin: {kind: agent, actor: claude, task: null}
 supersedes: null

@@ -1,11 +1,11 @@
 ---
 id: ADR-23
 title: Deviations as applicability status with owner, deadline and approval
-status: Proposed
+status: Accepted
 scope: spec
 specs: [SPEC-2]
 requirements: [REQ-2.13, REQ-2.4, REQ-2.5]
-decider: null
+decider: mupf-dev
 date: 2026-12-10
 origin: {kind: agent, actor: claude, task: null}
 supersedes: null
@@ -58,7 +58,9 @@ registers that the statement of applicability cannot show.
 Applicability status becomes `applicable | not_applicable | deviation`. A deviation stores
 justification, owner (human project member), deadline (date, today < deadline ≤ today + 365
 days), optional ADR and follow-up task, and a state `proposed | approved | overdue | closed`.
-Approval is human-only (maintainer+); in solo mode the owner may approve their own deviation.
+Approval is human-only. Who approves is configurable per project (`deviationApproval`):
+`maintainer` (default; project maintainer+), `compliance_manager` (workspace role) or `both`
+(four-eyes: one of each). In solo mode the owner may approve their own deviation.
 Extending the deadline is a new approval. A daily job in the server process emits
 `compliance.deviation_due` once per deviation when the reminder window (project setting,
 default 14 days) starts, and on the day after the deadline sets `overdue` and emits

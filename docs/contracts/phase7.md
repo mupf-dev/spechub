@@ -66,7 +66,8 @@ controls: string[] }, version }`. Subscribe/change/upgrade/unsubscribe: maintain
   `not_applicable` and `deviation`, AC-2.4.1), `decision: ADR-…|null`, deviation fields
   `owner (human member), deadline (date, today < d ≤ today + 365), followUpTask, state:
 'proposed'|'approved'|'overdue'|'closed', approvedBy, approvedAt, remindedAt`, `stale`,
-  `staleChanges`, `version`. Write: maintainer+ (humans); deviation approval: maintainer+ human,
+  `staleChanges`, `version`. Write: maintainer+ (humans); deviation approval per project setting
+  `deviationApproval` = `maintainer` (default) | `compliance_manager` | `both` (four-eyes), human only;
   in solo mode also the owner for their own deviation; agents → `HUMAN_APPROVAL_REQUIRED`.
   Controls without a row are `unmapped`.
 - **Applicability proposals** (`propose_mapping`): contributor+ or `propose` agents create
