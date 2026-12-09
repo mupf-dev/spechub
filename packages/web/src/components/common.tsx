@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { ApiError } from '../api/client';
 import type {
   ChangeKind,
+  CoverageStatus,
   DecisionScope,
   DecisionStatus,
   Priority,
@@ -53,6 +54,7 @@ export const changeLabel = (c: ChangeKind | 'criteria') => t(`change.${c}` as co
 
 export const decisionStatusLabel = (s: DecisionStatus) => t(`decisionStatus.${s}` as const);
 export const scopeLabel = (s: DecisionScope) => t(`scope.${s}` as const);
+export const coverageLabel = (s: CoverageStatus) => t(`coverage.${s}` as const);
 
 export function DecisionStatusBadge({ status }: { status: DecisionStatus }) {
   return <span className={`badge dstatus-${status}`}>{decisionStatusLabel(status)}</span>;

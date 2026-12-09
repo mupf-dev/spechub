@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import type { PlanView } from '../api/types';
 import { ConflictOrError, ErrorBox, Loading, Markdown } from '../components/common';
 import { useShortcuts } from '../components/shortcuts';
+import { RefChip, TaskChips } from '../components/refs';
 import { StaleBadge, TaskBoard } from '../components/tasks';
 import type { TaskFormValue } from '../components/TaskForm';
 import { formatDate, t } from '../i18n';
@@ -119,6 +120,13 @@ export function PlanPage() {
   const v = query.data;
   const staleTasks = v.tasks.filter((x) => x.stale).map((x) => x.key);
   const changed = diff.data ? changedRequirementKeys(diff.data) : [];
+  // Requirements removed in the latest approved revision and texts there (chips with state).
+  const removedKeys = new Set(
+    (diff.data?.requirements ?? []).filter((r) => r.change === 'removed').map((r) => r.key),
+  );
+  const latestTexts = new Map(
+    (diff.data?.requirements ?? []).map((r) => [r.key, r.after?.text ?? ''] as const),
+  );
   const target = v.latestApprovedRevision;
 
   return (
@@ -170,11 +178,20 @@ export function PlanPage() {
                 t('common.loading')
               ) : changed.length ? (
                 <span className="chips">
-                  {changed.map((k) => (
-                    <code key={k} className="chip">
-                      {k}
-                    </code>
-                  ))}
+                  {changed.map((k) => {
+                    const gone = removedKeys.has(k);
+                    return (
+                      <RefChip
+                        key={k}
+                        project={key}
+                        refKey={k}
+                        spec={v.spec}
+                        title={gone ? null : (latestTexts.get(k) ?? null)}
+                        state={gone ? 'removed' : null}
+                        revision={target}
+                      />
+                    );
+                  })}
                 </span>
               ) : (
                 t('trace.none')
@@ -187,11 +204,11 @@ export function PlanPage() {
           {staleTasks.length > 0 && (
             <p>
               {t('plan.staleTasks')}:{' '}
-              {staleTasks.map((k) => (
-                <Link key={k} className="chip" to={taskPath(key, k)}>
-                  {k}
-                </Link>
-              ))}
+              <TaskChips
+                project={key}
+                keys={staleTasks}
+                tasks={new Map(v.tasks.map((x) => [x.key, x] as const))}
+              />
             </p>
           )}
           {writer && (
@@ -323,7 +340,14 @@ export function PlanPage() {
         {v.tasks.length === 0 ? (
           <p className="muted">{t('plan.noTasks')}</p>
         ) : (
-          <TaskBoard project={key} tasks={v.tasks} layout={layout} />
+          <TaskBoard
+            project={key}
+            tasks={v.tasks}
+            layout={layout}
+            spec={v.spec}
+            removed={removedKeys}
+            revision={target}
+          />
         )}
       </section>
     </section>

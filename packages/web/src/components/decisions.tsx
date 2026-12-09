@@ -1,55 +1,117 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { DecisionOrigin, DecisionSummary } from '../api/types';
 import { formatDate, t } from '../i18n';
 import {
   decisionPath,
   removeKey,
-  requirementPath,
-  specPath,
+  sortKeys,
+  specOfRequirement,
   toggleKey,
   type DecisionForm,
 } from '../lib/decision';
+import { firstLine, limitList, refKindOf } from '../lib/refs';
 import { DecisionStatusBadge, ErrorBox, Loading, scopeLabel } from './common';
+import { RefChip } from './refs';
 
-/** "Agent claude · Aufgabe T-4.2" (AC-1.8.1). */
-export function OriginText({ origin }: { origin: DecisionOrigin }) {
+/** "Agent claude · Aufgabe TASK-4" (AC-1.8.1); a task key becomes a task chip. */
+export function OriginText({ origin, project }: { origin: DecisionOrigin; project?: string }) {
   return (
     <span>
       {origin.actor}
       {origin.kind !== 'human' && (
         <span className={`badge actor-${origin.kind}`}>{t(`origin.${origin.kind}` as const)}</span>
       )}
-      {origin.task && <span className="muted"> · {t('decision.task', { task: origin.task })}</span>}
+      {origin.task &&
+        (project && refKindOf(origin.task) === 'task' ? (
+          <span className="muted">
+            {' '}
+            · <RefChip project={project} refKey={origin.task} kind="task" />
+          </span>
+        ) : (
+          <span className="muted"> · {t('decision.task', { task: origin.task })}</span>
+        ))}
     </span>
   );
 }
 
-/** Read-only spec and requirement links of a decision. */
+/**
+ * Titles of specs and requirements (first text line, latest revision) for the specs that the
+ * given keys refer to; shares the `['spec', project, key, 'latest']` cache with the picker.
+ */
+export function useRefTitles(
+  project: string,
+  keys: string[],
+): { titles: Map<string, string>; removed: Map<string, number> } {
+  const specs = sortKeys(
+    keys
+      .map((k) => (refKindOf(k) === 'spec' ? k : specOfRequirement(k)))
+      .filter((k): k is string => !!k),
+  );
+  const results = useQueries({
+    queries: specs.map((s) => ({
+      // Same cache as the spec page (default = latest approved revision).
+      queryKey: ['spec', project, s, 'default'],
+      queryFn: () => api.spec(project, s),
+      staleTime: 60_000,
+    })),
+  });
+  const titles = new Map<string, string>();
+  const removed = new Map<string, number>();
+  const loaded = new Map<string, number>();
+  for (const r of results) {
+    if (!r.data) continue;
+    titles.set(r.data.key, r.data.title);
+    if (r.data.revision.approved) loaded.set(r.data.key, r.data.revision.number);
+    for (const q of r.data.content.requirements) titles.set(q.key, firstLine(q.text));
+  }
+  // Linked requirements missing from the latest approved revision count as removed there.
+  for (const k of keys) {
+    const s = refKindOf(k) === 'req' ? specOfRequirement(k) : null;
+    const n = s ? loaded.get(s) : undefined;
+    if (n !== undefined && !titles.has(k)) removed.set(k, n);
+  }
+  return { titles, removed };
+}
+
+/**
+ * Spec and requirement links of a decision as chips with titles, numerically sorted; at most
+ * `limit` chips, then „+n“.
+ */
 export function LinkChips({
   project,
   specs,
   requirements,
+  limit,
+  titles,
+  removed,
 }: {
   project: string;
   specs: string[];
   requirements: string[];
+  limit?: number;
+  titles?: Map<string, string>;
+  /** Requirement keys removed in the latest approved revision (key → that revision). */
+  removed?: Map<string, number>;
 }) {
   if (!specs.length && !requirements.length) return <span className="muted">–</span>;
+  const all = [...sortKeys(specs), ...sortKeys(requirements)];
+  const { shown, more } = limit ? limitList(all, limit) : { shown: all, more: 0 };
   return (
     <span className="chips">
-      {specs.map((s) => (
-        <Link key={s} className="chip" to={specPath(project, s)}>
-          {s}
-        </Link>
+      {shown.map((k) => (
+        <RefChip
+          key={k}
+          project={project}
+          refKey={k}
+          title={titles?.get(k)}
+          state={removed?.has(k) ? 'removed' : null}
+          revision={removed?.get(k)}
+        />
       ))}
-      {requirements.map((r) => (
-        <Link key={r} className="chip" to={requirementPath(project, r)}>
-          {r}
-        </Link>
-      ))}
+      {more > 0 && <span className="muted small">{t('decision.more', { n: more })}</span>}
     </span>
   );
 }
@@ -63,6 +125,10 @@ export function DecisionTable({
   items: DecisionSummary[];
   showLinks?: boolean;
 }) {
+  const { titles, removed } = useRefTitles(
+    project,
+    showLinks ? items.flatMap((d) => [...d.specs, ...d.requirements]) : [],
+  );
   return (
     <table className="table">
       <thead>
@@ -78,8 +144,13 @@ export function DecisionTable({
       </thead>
       <tbody>
         {items.map((d) => (
-          <tr key={d.key} className={d.status === 'superseded' ? 'archived' : undefined}>
-            <td>
+          <tr
+            key={d.key}
+            className={
+              d.status === 'superseded' || d.status === 'rejected' ? 'archived' : undefined
+            }
+          >
+            <td className="nowrap">
               <Link to={decisionPath(project, d.key)}>
                 <code>{d.key}</code>
               </Link>
@@ -90,10 +161,22 @@ export function DecisionTable({
             <td>
               <DecisionStatusBadge status={d.status} />
             </td>
-            <td>{scopeLabel(d.scope)}</td>
+            <td className="nowrap">
+              <span className={`scope-tag scope-${d.scope}`}>
+                <span aria-hidden="true">{d.scope === 'project' ? '◆ ' : '▣ '}</span>
+                {scopeLabel(d.scope)}
+              </span>
+            </td>
             {showLinks && (
               <td>
-                <LinkChips project={project} specs={d.specs} requirements={d.requirements} />
+                <LinkChips
+                  project={project}
+                  specs={d.specs}
+                  requirements={d.requirements}
+                  limit={4}
+                  titles={titles}
+                  removed={removed}
+                />
               </td>
             )}
             <td>

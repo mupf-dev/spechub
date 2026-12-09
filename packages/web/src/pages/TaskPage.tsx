@@ -7,6 +7,7 @@ import {
   type AgentView,
   type EvidenceType,
   type MemberView,
+  type DecisionSummary,
   type TaskTraceView,
   type TaskUpdate,
   type TaskView,
@@ -15,7 +16,8 @@ import { ConflictOrError, ErrorBox, Loading, Markdown, priorityLabel } from '../
 import { ContextBundleActions } from '../components/ContextBundle';
 import { agentsInProject } from '../lib/agents';
 import { agentsQuery } from './AgentsPage';
-import { DecisionMiniList } from '../components/decisions';
+import { DecisionGroupsView, projectWideQuery } from '../components/LinksPanel';
+import { RefChip, TaskChips } from '../components/refs';
 import { useShortcuts } from '../components/shortcuts';
 import {
   AssigneeText,
@@ -28,7 +30,8 @@ import {
 import type { TaskFormValue } from '../components/TaskForm';
 import { formatDate, t } from '../i18n';
 import { historyPath } from '../lib/audit';
-import { requirementPath, specPath } from '../lib/decision';
+import { specPath } from '../lib/decision';
+import { applicableKeys, decisionGroups } from '../lib/links';
 import { isContributor, isMaintainerRole } from '../lib/review';
 import {
   assigneeValue,
@@ -40,7 +43,6 @@ import {
   plansTabPath,
   statusOptions,
   taskObjectId,
-  taskPath,
 } from '../lib/tasks';
 import { ExternalRefs } from './spec/ExternalRefs';
 import { QuestionsPanel } from './spec/QuestionsPanel';
@@ -80,6 +82,8 @@ export function TaskPage() {
   const [dirty, setDirty] = useState(false);
   const [formGen, setFormGen] = useState(0);
   const [editingNotes, setEditingNotes] = useState(false);
+  const [linksOpen, setLinksOpen] = useState(true);
+  const projectWide = useQuery(projectWideQuery(key));
 
   const content = useQuery({
     queryKey: ['spec', key, x?.spec, x?.revision],
@@ -129,11 +133,25 @@ export function TaskPage() {
       : [],
     [writer, editing],
   );
+  useShortcuts(
+    [
+      {
+        keys: 'l',
+        label: 'shortcuts.links',
+        run: () => {
+          setLinksOpen((o) => !o);
+          document.getElementById('task-links')?.scrollIntoView({ block: 'nearest' });
+        },
+      },
+    ],
+    [],
+  );
 
   if (query.isPending) return <Loading />;
   if (query.error) return <ErrorBox error={query.error} onRetry={() => void query.refetch()} />;
   const v = query.data;
   const planTasks = plan.data?.tasks ?? [];
+  const planTaskMap = new Map(planTasks.map((x) => [x.key, x] as const));
   const deps = dependencyRows(v.dependsOn, planTasks);
   const openDeps = plan.data ? openDependencies(deps) : [];
   const options = statusOptions(
@@ -167,14 +185,21 @@ export function TaskPage() {
         <dl className="meta">
           <dt>{t('task.plan')}</dt>
           <dd>
-            <Link to={planPath(key, v.plan)}>{v.plan}</Link>
-            {plan.data && ` – ${plan.data.title}`}
+            <RefChip project={key} refKey={v.plan} kind="plan" title={plan.data?.title} />
           </dd>
           <dt>{t('plan.spec')}</dt>
           <dd>
-            <Link to={`${specPath(key, v.spec)}?revision=${v.revision}`}>
-              <code>{v.spec}</code> r{v.revision}
-            </Link>
+            <RefChip project={key} refKey={v.spec} kind="spec" peek={false} className="ref-plain" />{' '}
+            <Link to={`${specPath(key, v.spec)}?revision=${v.revision}`}>r{v.revision}</Link>
+            {trace.data?.revision !== undefined && trace.data.revision !== v.revision && (
+              <span className="muted">
+                {' '}
+                ·{' '}
+                <Link to={`${specPath(key, v.spec)}?revision=${trace.data.revision}`}>
+                  {t('task.textsFrom', { n: trace.data.revision })}
+                </Link>
+              </span>
+            )}
           </dd>
           <dt>{t('task.assignee')}</dt>
           <dd>
@@ -356,10 +381,7 @@ export function TaskPage() {
               <ul className="plain">
                 {deps.map((d) => (
                   <li key={d.key}>
-                    <Link to={taskPath(key, d.key)}>
-                      <code>{d.key}</code> {d.title ?? ''}
-                    </Link>{' '}
-                    {d.status && <TaskStatusBadge status={d.status} />}
+                    <TaskChips project={key} keys={[d.key]} tasks={planTaskMap} />
                     {!d.done && <span className="muted small"> · {t('task.depOpen')}</span>}
                   </li>
                 ))}
@@ -371,16 +393,11 @@ export function TaskPage() {
             {v.dependents.length === 0 ? (
               <p className="muted empty">{t('trace.none')}</p>
             ) : (
-              <ul className="plain">
-                {dependencyRows(v.dependents, planTasks).map((d) => (
-                  <li key={d.key}>
-                    <Link to={taskPath(key, d.key)}>
-                      <code>{d.key}</code> {d.title ?? ''}
-                    </Link>{' '}
-                    {d.status && <TaskStatusBadge status={d.status} />}
-                  </li>
-                ))}
-              </ul>
+              <TaskChips
+                project={key}
+                keys={dependencyRows(v.dependents, planTasks).map((d) => d.key)}
+                tasks={planTaskMap}
+              />
             )}
           </div>
         </div>
@@ -392,6 +409,9 @@ export function TaskPage() {
         trace={trace.data}
         error={trace.error}
         pending={trace.isPending}
+        projectWide={projectWide.data?.items}
+        open={linksOpen}
+        onToggle={() => setLinksOpen((o) => !o)}
       />
 
       <section className="spec-section" aria-labelledby="task-notes">
@@ -536,18 +556,29 @@ function NotesEditor({
   );
 }
 
+/**
+ * „Verknüpfungen von TASK-n“ (UX P1.2/P1.5/P1.6): linked requirements and criteria with texts
+ * (removed ones struck through), and the decisions that apply – linked accepted with excerpt
+ * plus accepted project-wide ones, exactly what the context bundle gives agents (REQ-1.21).
+ */
 function LinkedRequirements({
   project,
   v,
   trace,
   error,
   pending,
+  projectWide,
+  open,
+  onToggle,
 }: {
   project: string;
   v: TaskView;
   trace: TaskTraceView | undefined;
   error: unknown;
   pending: boolean;
+  projectWide: DecisionSummary[] | undefined;
+  open: boolean;
+  onToggle: () => void;
 }) {
   const reqs = trace?.requirements ?? [];
   const crits = [
@@ -555,53 +586,98 @@ function LinkedRequirements({
     ...reqs.flatMap((r) => (r.criteria ?? []).map((c) => ({ ...c, requirement: r.key }))),
   ];
   const reqText = new Map(reqs.map((r) => [r.key, r] as const));
-  const critText = new Map(crits.map((c) => [c.key, c.text] as const));
+  const critInfo = new Map<string, { text: string; removed?: boolean }>(
+    crits.map((c) => [c.key, c] as const),
+  );
+  const latest = trace?.revision;
+  const groups = decisionGroups(trace?.decisions ?? [], projectWide ?? []);
   return (
-    <section className="spec-section" aria-labelledby="task-links">
-      <h2 id="task-links">{t('task.links')}</h2>
-      {pending && <Loading />}
-      <ErrorBox error={error} />
-      {v.requirements.length === 0 && v.criteria.length === 0 && (
-        <p className="muted empty">{t('links.none')}</p>
-      )}
-      {v.requirements.map((k) => {
-        const r = reqText.get(k);
-        const ownCrits = v.criteria.filter((c) => c.startsWith(`AC-${k.slice(4)}.`));
-        return (
-          <div key={k} className="requirement">
-            <h3>
-              <Link to={requirementPath(project, k, v.spec)}>
-                <code>{k}</code>
-              </Link>
-              {r?.priority && (
-                <span className={`badge prio-${r.priority}`}>{priorityLabel(r.priority)}</span>
-              )}
-            </h3>
-            {r ? <Markdown source={r.text} /> : !pending && <p className="muted small">–</p>}
-            {ownCrits.length > 0 && (
-              <div className="criteria">
-                {ownCrits.map((c) => (
-                  <div key={c} className="criterion">
-                    <code>{c}</code>
-                    <Markdown source={critText.get(c) ?? ''} />
+    <section className="spec-section task-links" aria-labelledby="task-links">
+      <div className="section-head">
+        <h2 id="task-links">{t('links.panelTitle', { key: v.key })}</h2>
+        <button type="button" className="ghost small" aria-expanded={open} onClick={onToggle}>
+          {open ? t('links.less') : t('links.more')} <kbd>l</kbd>
+        </button>
+      </div>
+      {open && (
+        <>
+          <h3>{t('task.links')}</h3>
+          {pending && <Loading />}
+          <ErrorBox error={error} />
+          {v.requirements.length === 0 && v.criteria.length === 0 && (
+            <p className="muted empty">{t('links.none')}</p>
+          )}
+          {v.requirements.map((k) => {
+            const r = reqText.get(k);
+            const removed = !!r?.removed;
+            const ownCrits = v.criteria.filter((c) => c.startsWith(`AC-${k.slice(4)}.`));
+            return (
+              <div key={k} className={`requirement${removed ? ' is-removed' : ''}`}>
+                <h3>
+                  <RefChip
+                    project={project}
+                    refKey={k}
+                    kind="req"
+                    spec={v.spec}
+                    state={removed ? 'removed' : null}
+                    revision={latest}
+                  />
+                  {r?.priority && (
+                    <span className={`badge prio-${r.priority}`}>{priorityLabel(r.priority)}</span>
+                  )}
+                  {removed && latest !== undefined && (
+                    <span className="removed-label small">
+                      {t('task.removedReq', { n: latest })}
+                    </span>
+                  )}
+                </h3>
+                {r ? (
+                  <div className={removed ? 'muted' : undefined}>
+                    <Markdown source={r.text} />
                   </div>
-                ))}
+                ) : (
+                  !pending && <p className="muted small">–</p>
+                )}
+                {ownCrits.length > 0 && (
+                  <div className="criteria">
+                    {ownCrits.map((c) => {
+                      const info = critInfo.get(c);
+                      return (
+                        <div key={c} className="criterion">
+                          <RefChip
+                            project={project}
+                            refKey={c}
+                            kind="ac"
+                            spec={v.spec}
+                            state={info?.removed ? 'removed' : null}
+                            revision={latest}
+                          />
+                          <Markdown source={info?.text ?? ''} />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        );
-      })}
-      {/* Criteria whose requirement is not linked (should not happen: criteria imply it). */}
-      {v.criteria
-        .filter((c) => !v.requirements.some((k) => c.startsWith(`AC-${k.slice(4)}.`)))
-        .map((c) => (
-          <div key={c} className="criterion">
-            <code>{c}</code>
-            <Markdown source={critText.get(c) ?? ''} />
-          </div>
-        ))}
-      <h3>{t('trace.decisions')}</h3>
-      <DecisionMiniList project={project} items={trace?.decisions ?? []} />
+            );
+          })}
+          {/* Criteria whose requirement is not linked (should not happen: criteria imply it). */}
+          {v.criteria
+            .filter((c) => !v.requirements.some((k) => c.startsWith(`AC-${k.slice(4)}.`)))
+            .map((c) => (
+              <div key={c} className="criterion">
+                <RefChip project={project} refKey={c} kind="ac" spec={v.spec} />
+                <Markdown source={critInfo.get(c)?.text ?? ''} />
+              </div>
+            ))}
+          <h3>{t('links.section.decisions')}</h3>
+          <p className="muted small context-hint">
+            {t('task.contextHint')} · {t('task.contextCount', { n: applicableKeys(groups).length })}{' '}
+            · <kbd>k</kbd> {t('context.copy')}
+          </p>
+          <DecisionGroupsView project={project} groups={groups} />
+        </>
+      )}
     </section>
   );
 }
