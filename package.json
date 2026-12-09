@@ -8,6 +8,8 @@
   "scripts": {
     "typecheck": "tsc -b",
     "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "test": "vitest run",
     "build": "npm run build --workspaces --if-present",
     "migrate": "node packages/core/src/db/migrate-cli.ts",
@@ -15,11 +17,29 @@
     "start:mcp": "node packages/mcp/src/main.ts"
   },
   "devDependencies": {
+    "@spechub/eslint-config": "*",
     "@types/node": "^24.0.0",
+    "eslint": "^10.16.0",
+    "prettier": "^3.10.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },
+  "overrides": {
+    "ts-api-utils": {
+      "typescript": "npm:typescript@~6.0.3"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "typescript": "npm:typescript@~6.0.3"
+    },
+    "@typescript-eslint/project-service": {
+      "typescript": "npm:typescript@~6.0.3"
+    },
+    "@typescript-eslint/tsconfig-utils": {
+      "typescript": "npm:typescript@~6.0.3"
+    }
+  },
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "tools/*"
   ]
 }
