@@ -8,8 +8,9 @@ import { parseSpecKey, specKey } from '../model.ts';
 import { assertCan, can } from '../permissions.ts';
 import { externalRefInputSchema } from '../schemas.ts';
 import { parseInput } from './input.ts';
+import { taskIdOf } from './plans.ts';
 
-/** External reference (ADR-12) attached to a spec; tasks follow in phase 4. */
+/** External reference (ADR-12) attached to a spec or (phase 4) a task. */
 export type ExternalRefView = {
   id: string;
   system: string;
@@ -18,7 +19,7 @@ export type ExternalRefView = {
   externalId: string | null;
   createdAt: string;
 };
-export type ExternalRefTarget = { spec: string };
+export type ExternalRefTarget = { spec: string } | { task: string };
 export type ExternalRefInput = z.input<typeof externalRefInputSchema>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -34,7 +35,17 @@ function toView(r: ExternalRefRow): ExternalRefView {
   };
 }
 
-async function specOf(db: Db, project: ProjectRow, target: ExternalRefTarget) {
+type ResolvedTarget = { column: 'spec_id' | 'task_id'; id: string; path: string };
+
+/** Resolves the target; `path` is the audit path segment (`SPEC-n` or `TASK-n`). */
+async function targetOf(
+  db: Db,
+  project: ProjectRow,
+  target: ExternalRefTarget,
+): Promise<ResolvedTarget> {
+  if ('task' in target) {
+    return { column: 'task_id', id: await taskIdOf(db, project, target.task), path: target.task };
+  }
   const n = parseSpecKey(target.spec);
   const spec =
     n === null
@@ -46,7 +57,23 @@ async function specOf(db: Db, project: ProjectRow, target: ExternalRefTarget) {
           .where('number', '=', n)
           .executeTakeFirst();
   if (!spec) throw new DomainError('NOT_FOUND', `Spec ${target.spec} not found`);
-  return spec;
+  return { column: 'spec_id', id: spec.id, path: specKey(spec.number) };
+}
+
+/** Audit path segment of an existing reference. */
+async function pathOf(db: Db, row: ExternalRefRow): Promise<string> {
+  if (row.task_id) {
+    const t = await db
+      .selectFrom('tasks')
+      .select('number')
+      .where('id', '=', row.task_id)
+      .executeTakeFirst();
+    return t ? `TASK-${t.number}` : '-';
+  }
+  const spec = row.spec_id
+    ? await db.selectFrom('specs').select('number').where('id', '=', row.spec_id).executeTakeFirst()
+    : undefined;
+  return spec ? specKey(spec.number) : '-';
 }
 
 export async function listExternalRefs(
@@ -55,11 +82,11 @@ export async function listExternalRefs(
   target: ExternalRefTarget,
 ): Promise<ExternalRefView[]> {
   const project = await projectFor(ctx, projectKey, 'project.read');
-  const spec = await specOf(ctx.db, project, target);
+  const t = await targetOf(ctx.db, project, target);
   const rows = await ctx.db
     .selectFrom('external_refs')
     .selectAll()
-    .where('spec_id', '=', spec.id)
+    .where(t.column, '=', t.id)
     .orderBy('created_at')
     .orderBy('id')
     .execute();
@@ -77,12 +104,13 @@ export async function addExternalRef(
   const a = ctx.actor;
   return ctx.db.transaction().execute(async (trx) => {
     const project = await projectFor({ ...ctx, db: trx }, projectKey, 'external_ref.add');
-    const spec = await specOf(trx, project, target);
+    const t = await targetOf(trx, project, target);
     const row = await trx
       .insertInto('external_refs')
       .values({
         project_id: project.id,
-        spec_id: spec.id,
+        spec_id: t.column === 'spec_id' ? t.id : null,
+        task_id: t.column === 'task_id' ? t.id : null,
         system: data.system,
         type: data.type,
         url: data.url,
@@ -99,8 +127,8 @@ export async function addExternalRef(
       projectId: project.id,
       action: 'external_ref.added',
       objectType: 'external_ref',
-      objectId: `${project.key}/${specKey(spec.number)}/${row.id}`,
-      after: { ...view, spec: specKey(spec.number) },
+      objectId: `${project.key}/${t.path}/${row.id}`,
+      after: { ...view, ...('task' in target ? { task: t.path } : { spec: t.path }) },
       requestId: ctx.requestId,
     });
     return view;
@@ -144,20 +172,16 @@ export async function removeExternalRef(
         );
       }
     }
+    const path = await pathOf(trx, row);
     await trx.deleteFrom('external_refs').where('id', '=', row.id).execute();
-    const spec = row.spec_id
-      ? await trx
-          .selectFrom('specs')
-          .select('number')
-          .where('id', '=', row.spec_id)
-          .executeTakeFirst()
-      : undefined;
     await appendAudit(trx, a, {
       projectId: project.id,
       action: 'external_ref.removed',
       objectType: 'external_ref',
-      objectId: `${project.key}/${spec ? specKey(spec.number) : '-'}/${row.id}`,
-      before: { ...toView(row), spec: spec ? specKey(spec.number) : null },
+      objectId: `${project.key}/${path}/${row.id}`,
+      before: row.task_id
+        ? { ...toView(row), task: path }
+        : { ...toView(row), spec: path === '-' ? null : path },
       requestId: ctx.requestId,
     });
   });

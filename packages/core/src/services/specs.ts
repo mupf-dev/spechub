@@ -24,6 +24,7 @@ import {
   updateSpecMetaSchema,
 } from '../schemas.ts';
 import { iso, isUniqueViolation, parseInput } from './input.ts';
+import { markStaleOnApproval } from './plans.ts';
 import {
   approvalBlockedError,
   approvalBlockers,
@@ -1036,6 +1037,11 @@ export async function approveRevision(
         supersededRevision: superseded,
       },
     );
+    // Stale marking of plans and tasks belongs to the approval (ADR-15): same transaction,
+    // one `plan.marked_stale` entry per affected plan after the approval entry.
+    if (complete) {
+      await markStaleOnApproval(w.trx, actor, ctx.requestId, w.project, w.spec, updated.number);
+    }
     return buildView(w.trx, w.spec, updated);
   });
 }

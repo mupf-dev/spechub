@@ -33,3 +33,14 @@ how staleness ends or whether plans move to the new revision.
 
 - `get_context_bundle` always renders requirement text of the latest approved revision and
   shows a warning with the diff when the task is stale.
+- Stale marking runs inside the approval transaction. Besides the approval entry
+  (`spec.revision_approved`) the approval appends one `plan.marked_stale` audit entry per
+  plan bound to an older revision; before/after name the affected tasks and the stored
+  change sets.
+- Marking a task stale bumps its version, so an edit based on the earlier state fails with
+  a version conflict and shows the new stale state.
+- A task created on, or relinked in, a plan that is behind the latest approved revision gets
+  its stale state computed immediately from its own links.
+- Rebasing a plan is refused while a task of the plan is stale, unless a maintainer forces
+  it; non-stale tasks of the plan move to the new revision with it. The plan is not rebased
+  automatically when its last stale task is rebased.

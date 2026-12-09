@@ -28,6 +28,11 @@ const PERMS: Permission[] = [
   'question.answer',
   'question.reopen',
   'audit.read',
+  'plan.edit',
+  'task.edit',
+  'task.work',
+  'task.delete',
+  'task.force',
 ];
 
 const CONTRIBUTE: Permission[] = [
@@ -46,7 +51,14 @@ const CONTRIBUTE: Permission[] = [
 const expected: Record<string, Permission[]> = {
   none: [],
   reader: ['project.read'],
-  contributor: ['project.read', ...CONTRIBUTE, 'question.answer'],
+  contributor: [
+    'project.read',
+    ...CONTRIBUTE,
+    'question.answer',
+    'plan.edit',
+    'task.edit',
+    'task.work',
+  ],
   maintainer: [
     'project.read',
     ...CONTRIBUTE,
@@ -61,11 +73,16 @@ const expected: Record<string, Permission[]> = {
     'comment.moderate',
     'question.reopen',
     'audit.read',
+    'plan.edit',
+    'task.edit',
+    'task.work',
+    'task.delete',
+    'task.force',
   ],
   admin: PERMS,
   'agent:none': [],
   'agent:read': ['project.read'],
-  'agent:propose': ['project.read', ...CONTRIBUTE],
+  'agent:propose': ['project.read', ...CONTRIBUTE, 'task.work'],
 };
 
 describe('permission matrix (ADR-8)', () => {
@@ -130,6 +147,18 @@ describe('permission matrix (ADR-8)', () => {
     );
     expect(can(human, 'audit.read', {}, true)).toBe(true);
     expect(can(human, 'comment.create', {}, true)).toBe(false);
+  });
+
+  it('plans and tasks (ADR-8 row): agents claim/update/evidence only; others FORBIDDEN with hint', () => {
+    expect(can(agent, 'task.work', { agentScope: 'propose' })).toBe(true);
+    for (const perm of ['plan.edit', 'task.edit', 'task.delete', 'task.force'] as Permission[]) {
+      expect(() => assertCan(agent, perm, { agentScope: 'propose' })).toThrow(
+        expect.objectContaining({ code: 'FORBIDDEN', hint: expect.any(String) }),
+      );
+    }
+    expect(() => assertCan(agent, 'task.work', { agentScope: 'read' })).toThrow(
+      expect.objectContaining({ code: 'SCOPE_INSUFFICIENT' }),
+    );
   });
 
   it('error codes: read scope -> SCOPE_INSUFFICIENT, no scope -> FORBIDDEN', () => {

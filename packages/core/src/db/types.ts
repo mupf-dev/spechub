@@ -185,6 +185,7 @@ export interface ExternalRefsTable {
   id: Generated<string>;
   project_id: string;
   spec_id: string | null;
+  task_id: Generated<string | null>;
   system: string;
   type: string;
   url: string;
@@ -279,6 +280,82 @@ export interface QuestionsTable {
   version: Generated<number>;
 }
 
+export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'in_review' | 'done';
+export type EvidenceType = 'pr' | 'commit' | 'test_run' | 'other';
+
+/** One stored change of a stale task (ADR-15): a linked key whose content changed or vanished. */
+export type StaleChangeJson = {
+  key: string;
+  change: 'changed' | 'removed';
+  /** Requirements carry text and priority, criteria only text; null when added/removed. */
+  before: { text: string; priority?: Priority } | null;
+  after: { text: string; priority?: Priority } | null;
+};
+
+export interface PlansTable {
+  id: Generated<string>;
+  project_id: string;
+  spec_id: string;
+  number: number;
+  title: string;
+  approach: Generated<string>;
+  revision: number;
+  stale: Generated<boolean>;
+  stale_since: NullableTimestamp;
+  created_by_kind: ActorKind;
+  created_by_user_id: string | null;
+  created_by_agent_id: string | null;
+  created_by_label: string;
+  version: Generated<number>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface TasksTable {
+  id: Generated<string>;
+  project_id: string;
+  plan_id: string;
+  number: number;
+  title: string;
+  description: Generated<string>;
+  requirements: ColumnType<string[], string[] | undefined, string[]>;
+  criteria: ColumnType<string[], string[] | undefined, string[]>;
+  status: ColumnType<TaskStatus, TaskStatus | undefined, TaskStatus>;
+  assignee_kind: 'human' | 'agent' | null;
+  assignee_id: string | null;
+  assignee_label: string | null;
+  notes: Generated<string>;
+  revision: number;
+  stale: Generated<boolean>;
+  stale_since: NullableTimestamp;
+  stale_changes: ColumnType<StaleChangeJson[], string | undefined, string>;
+  created_by_kind: ActorKind;
+  created_by_user_id: string | null;
+  created_by_agent_id: string | null;
+  created_by_label: string;
+  version: Generated<number>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface TaskDependenciesTable {
+  task_id: string;
+  depends_on_id: string;
+}
+
+export interface TaskEvidenceTable {
+  id: Generated<string>;
+  task_id: string;
+  type: EvidenceType;
+  url: string;
+  label: string | null;
+  added_by_kind: ActorKind;
+  added_by_user_id: string | null;
+  added_by_agent_id: string | null;
+  added_by_label: string;
+  added_at: Timestamp;
+}
+
 export interface Database {
   workspaces: WorkspacesTable;
   users: UsersTable;
@@ -301,6 +378,10 @@ export interface Database {
   comment_threads: CommentThreadsTable;
   comments: CommentsTable;
   questions: QuestionsTable;
+  plans: PlansTable;
+  tasks: TasksTable;
+  task_dependencies: TaskDependenciesTable;
+  task_evidence: TaskEvidenceTable;
 }
 
 export type ProjectRow = Selectable<ProjectsTable>;
@@ -314,3 +395,6 @@ export type CommentThreadRow = Selectable<CommentThreadsTable>;
 export type CommentRow = Selectable<CommentsTable>;
 export type QuestionRow = Selectable<QuestionsTable>;
 export type AuditLogRow = Selectable<AuditLogTable>;
+export type PlanRow = Selectable<PlansTable>;
+export type TaskRow = Selectable<TasksTable>;
+export type TaskEvidenceRow = Selectable<TaskEvidenceTable>;
