@@ -3,5 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "dependencies": { "@spechub/core": "*" }
+  "dependencies": {
+    "@spechub/core": "*"
+  },
+  "license": "FSL-1.1-ALv2"
 }

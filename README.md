@@ -10,3 +10,7 @@ agents (REST API, MCP server).
 - Original brief (German): [`docs/brief.md`](docs/brief.md)
 
 Status: phase 0 (spec, decisions, plan) done; implementation in progress.
+
+## License
+
+[FSL-1.1-ALv2](LICENSE) (Functional Source License 1.1, converts to Apache 2.0 after two years).

@@ -21,5 +21,6 @@
   },
   "workspaces": [
     "packages/*"
-  ]
+  ],
+  "license": "FSL-1.1-ALv2"
 }
