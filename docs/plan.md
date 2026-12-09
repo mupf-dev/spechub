@@ -84,14 +84,24 @@ build box/CI.
 
 ## Phase 7 – Compliance catalogs (SPEC-2, after SPEC-1 acceptance)
 
-| Task  | Title                                                                          | Requirements     | Status |
-| ----- | ------------------------------------------------------------------------------ | ---------------- | ------ |
-| T-7.1 | Catalog model (workspace), revisions, compliance_manager role                  | REQ-2.1, REQ-2.2 | Todo   |
-| T-7.2 | Subscriptions and applicability mappings, bidirectional links                  | REQ-2.3, REQ-2.4 | Todo   |
-| T-7.3 | Compliance coverage view, statement-of-applicability export                    | REQ-2.5          | Todo   |
-| T-7.4 | Staleness on catalog upgrade                                                   | REQ-2.6          | Todo   |
-| T-7.5 | OSCAL import/export (tested with NIST and BSI sources)                         | REQ-2.7          | Todo   |
-| T-7.6 | Update sources and scheduled draft creation                                    | REQ-2.8          | Todo   |
-| T-7.7 | Templates: EU AI Act, BSI Grundschutz++, NIST; ISO skeletons after legal check | REQ-2.9          | Todo   |
-| T-7.8 | REST/MCP access, controls in context bundle                                    | REQ-2.10         | Todo   |
-| T-7.9 | Audit coverage for catalogs and mappings                                       | REQ-2.11         | Todo   |
+Contract: `docs/contracts/phase7.md`. Prerequisite: ADR-22, ADR-23 and ADR-24 accepted,
+migration 0008 (chat decisions) merged.
+
+| Task   | Title                                                                                                              | Requirements                        | Depends on            | Status |
+| ------ | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------- | --------------------- | ------ |
+| T-7.1  | Migration 0009, workspace roles and settings, catalog model, revisions, edits, diff, comments on catalog revisions | REQ-2.1, REQ-2.2                    | –                     | Todo   |
+| T-7.2  | Catalog approval: team/solo with override, chat decisions and catalog mandates, agent catalog scopes               | REQ-2.2, REQ-2.14, REQ-2.15         | T-7.1                 | Todo   |
+| T-7.3  | Migration 0010, subscriptions, applicability (scope, requirement mapping), mapping proposals, bidirectional trace  | REQ-2.3, REQ-2.4, REQ-2.12          | T-7.1                 | Todo   |
+| T-7.4  | Deviations: fields, human approval, daily reminder/overdue job, events                                             | REQ-2.13, REQ-2.15                  | T-7.3                 | Todo   |
+| T-7.5  | Staleness on subscription upgrade and on spec approvals that change mapped requirements                            | REQ-2.6                             | T-7.3                 | Todo   |
+| T-7.6  | Compliance coverage view, statement of applicability (CSV, JSON, Markdown)                                         | REQ-2.5, REQ-2.13                   | T-7.4                 | Todo   |
+| T-7.7  | Context bundle section `## Controls` (mapped and project-wide), requirement trace, search                          | REQ-2.10, REQ-2.12                  | T-7.3                 | Todo   |
+| T-7.8  | OSCAL module: parse/render catalog (subset + passthrough, ADR-24), NIST and BSI fixtures, schema validation        | REQ-2.7                             | –                     | Todo   |
+| T-7.9  | OSCAL import/export wiring, SoA as OSCAL component definition                                                      | REQ-2.7, REQ-2.17                   | T-7.1, T-7.6, T-7.8   | Todo   |
+| T-7.10 | Update sources and scheduled draft creation                                                                        | REQ-2.8                             | T-7.9                 | Todo   |
+| T-7.11 | Templates: EU AI Act, BSI Grundschutz++, NIST SP 800-53; ISO skeletons after legal check                           | REQ-2.9                             | T-7.9                 | Todo   |
+| T-7.12 | REST routes for catalogs and compliance, OpenAPI schemas                                                           | REQ-2.10, REQ-2.16                  | T-7.2, T-7.6          | Todo   |
+| T-7.13 | MCP tools `list_controls`, `get_control`, `propose_catalog_change`, `propose_mapping`                              | REQ-2.16                            | T-7.2, T-7.3          | Todo   |
+| T-7.14 | Web UI: catalog area, workspace admin, project tab "Compliance"                                                    | REQ-2.2–REQ-2.6, REQ-2.13, REQ-2.14 | T-7.12                | Todo   |
+| T-7.15 | Audit coverage for catalogs, subscriptions, applicability and deviations                                           | REQ-2.11                            | T-7.1–T-7.4           | Todo   |
+| T-7.16 | Compliance acceptance flow test                                                                                    | all of SPEC-2                       | T-7.9, T-7.13, T-7.14 | Todo   |

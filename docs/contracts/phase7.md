@@ -1,0 +1,297 @@
+# Phase 7 contract – compliance catalogs, subscriptions, applicability, OSCAL
+
+Conventions from phases 1–6 apply unchanged (problem+json with `code`/`hint`, ETag/If-Match,
+`{ items, nextCursor }`, ISO dates, `X-Requested-With: spechub` for cookie writes, exactly one
+audit entry per write, permissions only in core, domain events via the outbox). SPEC-2
+(revision 1, REQ-2.1 … REQ-2.17) and ADR-17, ADR-18, ADR-19 are binding; ADR-22, ADR-23 and
+ADR-24 are Proposed and must be accepted before the parts that depend on them are merged.
+ADR-20 (solo mode) and ADR-21 (chat decisions, migration 0008) are applied at workspace level
+for catalogs.
+
+## Domain rules
+
+- **Workspace roles** (ADR-17): table `workspace_roles(user_id, role 'compliance_manager')`,
+  granted and revoked by workspace admins (`workspace.role_granted`, `workspace.role_revoked`).
+  A workspace admin is not automatically a compliance manager. Agents never hold the role.
+- **Catalog** (workspace level) `{ key, title, description, kind: 'external'|'internal',
+source: { publisher, url, edition, publishedAt, licence, attribution, textRestricted },
+updateSource, version }`. `key` is 2–12 chars `[A-Z][A-Z0-9]*`, unique per workspace,
+  immutable. `textRestricted: true` (ISO skeletons, ADR-19) forbids control text in templates
+  and exports of templates. Create/edit: compliance manager; agents only through
+  `proposeCatalogChange`.
+- **Catalog revision**: `number`, status `draft|in_review|approved|superseded|rejected` with the
+  spec lifecycle (ADR-7), `basedOn`, author (human or agent), `oscalExtra` (opaque catalog-level
+  JSON, ADR-24). Content: groups `{ id, parentId, class, title, order, extra }` and controls
+  `{ id, groupId, parentControlId, label, class, title, statement, guidance, props, links,
+withdrawn, altId, order, extra }`. Control and group IDs are unique per revision
+  (AC-2.1.1: `CONFLICT` naming the ID). Drafts are edited with `catalogEditsSchema`:
+  `set_metadata`, `add_group`, `update_group`, `remove_group`, `add_control`,
+  `update_control`, `remove_control`, `move_control`. Submitted revisions are frozen.
+- **Catalog diff** between two revisions: groups and controls `added|removed|changed` with
+  before/after of `title`, `statement`, `guidance`, `withdrawn`, `label`; controls match by ID,
+  then by `altId` (reported as `renamed`).
+- **Catalog approval** (REQ-2.2, REQ-2.14, ADR-20): workspace settings
+  `catalogApprovalMode: 'team'|'solo'` (default `team`), `catalogRequiredApprovals` (default 1)
+  and `catalogChatDecisions: 'off'|'confirm'|'delegation'` (default `confirm`; `delegation`
+  only with `solo`), changed by workspace admins (`workspace.settings_updated`). Only
+  compliance managers approve. Team: the author may not approve (`FORBIDDEN`, hint "ask
+  another compliance manager"). Solo: effective required approvals 1, author may approve; open
+  comment threads on the revision need `override: { reason }` (same validation, storage and
+  `APPROVAL_BLOCKED` details as phase 3 "Solo mode", plus `catalog: KEY`). Agents:
+  `HUMAN_APPROVAL_REQUIRED` with the hint to call `request_review`. Approving supersedes the
+  previous approved revision; subscriptions stay pinned (AC-2.3.1).
+- **Catalog comments**: comment threads (phase 3 service) get the target
+  `catalog_revision` with anchors `{ kind: 'catalog' }`, `{ kind: 'group', key }`,
+  `{ kind: 'control', key }`; same resolve rules, compliance managers act as maintainers.
+- **Chat decisions for catalogs** (REQ-2.15, ADR-21): `chat_decisions` and `agent_mandates`
+  (migration 0008) get `project_id` nullable plus `target_kind` `catalog_revision`; a
+  workspace-level mandate (project null) is granted by a compliance manager, max 30 days,
+  actions `catalog.approve`. Confirm mode creates a pending chat decision for the named
+  compliance manager; delegation applies the approval with `decidedBy` human, `recordedBy`
+  agent + token, quote. Deviation approvals use the project's `chatDecisions` setting and
+  the action `deviation.approve`.
+- **Agent catalog scopes** (REQ-2.16): `agent_catalog_scopes(agent_id, catalog_id null = all,
+scope 'read'|'propose')`, set by compliance managers (`agent.catalog_scope_set`). `read`:
+  list/get catalogs and revisions; `propose`: additionally `proposeCatalogChange` and
+  `request_review` on own catalog drafts. Subscribed controls of a project are readable with
+  the project scope alone.
+- **Subscription** (REQ-2.3) `SUB-<catalogKey>` per project and catalog (one per catalog):
+  `{ catalog, revision (approved only), selection: { all: true } | { groups: string[],
+controls: string[] }, version }`. Subscribe/change/upgrade/unsubscribe: maintainer+.
+  Unsubscribing keeps applicability rows (archived) for audit and the SoA history.
+- **Applicability** (REQ-2.4, REQ-2.12, REQ-2.13) one row per project and subscribed control:
+  `status: 'applicable'|'not_applicable'|'deviation'`, `scope: 'requirements'|'project'`
+  (only for `applicable`), `requirements: REQ-…[]` (must exist in an approved revision of a
+  spec of the project; `requirements` scope needs ≥1), `justification` (mandatory for
+  `not_applicable` and `deviation`, AC-2.4.1), `decision: ADR-…|null`, deviation fields
+  `owner (human member), deadline (date, today < d ≤ today + 365), followUpTask, state:
+'proposed'|'approved'|'overdue'|'closed', approvedBy, approvedAt, remindedAt`, `stale`,
+  `staleChanges`, `version`. Write: maintainer+ (humans); deviation approval: maintainer+ human,
+  in solo mode also the owner for their own deviation; agents → `HUMAN_APPROVAL_REQUIRED`.
+  Controls without a row are `unmapped`.
+- **Applicability proposals** (`propose_mapping`): contributor+ or `propose` agents create
+  `{ id, control, proposed: ApplicabilityInput, note, proposedBy, state:
+'open'|'accepted'|'rejected' }`; accept (maintainer+ human, applies the input as one write,
+  audit `applicability.proposal_accepted` with the proposal) or reject with reason. Open
+  proposals do not change coverage (AC-2.16.2).
+- **Staleness** (REQ-2.6, ADR-15): `upgradeSubscription` in one transaction computes the
+  catalog diff for the selected controls; rows of changed or removed controls get `stale =
+true` and `staleChanges = [{ control, change, before, after }]`; new controls appear
+  unmapped. Approving a spec revision that removes or changes a mapped requirement marks the
+  applicability rows mapped to it stale (same transaction as the approval, like tasks).
+  `confirmApplicability` (maintainer+) clears stale.
+- **Deviation job** (ADR-23): runs daily in the server process (next to the outbox worker,
+  advisory lock so only one instance runs). Reminder: once per deviation when
+  `deadline - reminderDays` (project setting `deviationReminderDays`, default 14) is reached →
+  event `compliance.deviation_due`. Overdue: the day after the deadline → state `overdue`,
+  event `compliance.deviation_overdue`. Both audited with the `system` actor.
+- **Coverage** (REQ-2.5) per project and control: `unmapped`, `not_applicable`,
+  `project_wide` (applicable, project scope, no requirement), `mapped_uncovered` (no task
+  links any mapped requirement), `covered` (≥1 non-done task), `done`, `evidenced` (as in
+  phase 4), `deviation`, `deviation_overdue`, `proposed_deviation`; plus `stale` flag. Gaps =
+  `unmapped + mapped_uncovered + deviation_overdue + stale`.
+- **Context bundle** (REQ-2.10, REQ-2.12, ADR-22): new section `## Controls` after
+  `## Decisions`: mapped controls of the target's requirements (catalog key, revision, ID,
+  label, title, statement, guidance omitted, mapping), then project-wide controls in short
+  form, each control once, sorted by catalog key and control order; deviations show
+  `DEVIATION until YYYY-MM-DD` (or `OVERDUE`). Parameter insertions are rendered with the
+  parameter label or values (ADR-24). `meta.controls` lists the control keys.
+- **Requirement trace**: `getRequirementTrace` gains `controls: [{ catalog, revision, id,
+label, title, status, scope }]`; the control page shows mapped requirements (AC-2.4.2).
+- **Update sources** (REQ-2.8): `{ kind: 'url', url (https), format: 'oscal-json', interval:
+'daily'|'weekly' }` per catalog (compliance manager). The check fetches with the webhook SSRF
+  guard, max 64 MiB, compares SHA-256 with the last seen document; on change it imports into
+  a new draft revision based on the latest approved revision, stores the diff and emits
+  `catalog.update_available`; at most one open update draft per catalog (AC-2.8.1).
+- **Templates** (REQ-2.9, ADR-19): `templates/catalogs/<KEY>/catalog.json` (OSCAL) plus
+  `NOTICE.md` (source, edition, licence, attribution). `installCatalogTemplate` creates the
+  catalog with a draft revision 1. Templates with `textRestricted` contain no control text;
+  `exportCatalog` of such a catalog with `asTemplate: true` refuses customer text.
+- **Search**: controls of approved catalog revisions are indexed (`type: 'control'`, title +
+  statement + label), visible to all workspace members.
+- **Audit** object types and ids: `catalog` `CATALOG/<KEY>`, `catalog_revision`
+  `CATALOG/<KEY>/r<n>`, `subscription` `<PROJECT>/SUB-<KEY>`, `applicability`
+  `<PROJECT>/<KEY>/<controlId>`. Workspace-level entries have no project. Actions:
+  `catalog.created`, `catalog.updated`, `catalog.imported`, `catalog.revision_created`,
+  `catalog.revision_edited`, `catalog.revision_submitted`, `catalog.revision_approved`,
+  `catalog.revision_rejected`, `catalog.update_checked`, `subscription.created`,
+  `subscription.updated`, `subscription.upgraded`, `subscription.removed`,
+  `applicability.set`, `applicability.confirmed`, `applicability.marked_stale`,
+  `applicability.proposed`, `applicability.proposal_accepted`,
+  `applicability.proposal_rejected`, `deviation.approved`, `deviation.reminded`,
+  `deviation.overdue`, `deviation.closed` (REQ-2.11: before/after, agent + token).
+- **Domain events** (outbox, project-scoped): `catalog.revision.approved` (one event per
+  subscribed project: "upgrade available"), `catalog.update_available` (to projects
+  subscribed to the catalog), `compliance.deviation_due`, `compliance.deviation_overdue`,
+  `compliance.applicability_proposed`.
+
+## Core exports (additions)
+
+```ts
+// catalogs (services/catalogs.ts)
+createCatalog(ctx, input: CatalogInput): Promise<CatalogView>
+listCatalogs(ctx, filter?: { kind? }): Promise<CatalogSummary[]>
+getCatalog(ctx, catalogKey): Promise<CatalogView>                 // incl. revisions summary
+updateCatalog(ctx, catalogKey, input: Partial<CatalogInput>, expectedVersion): Promise<CatalogView>
+createCatalogRevision(ctx, catalogKey, input: { basedOn?: number; edits?: CatalogEdit[]; document?: CatalogDocument }): Promise<CatalogRevisionView>
+getCatalogRevision(ctx, catalogKey, revision?: number | 'latest'): Promise<CatalogRevisionView>   // default latest approved
+editCatalogRevision(ctx, catalogKey, revision, edits: CatalogEdit[], expectedVersion): Promise<CatalogRevisionView>
+submitCatalogRevision / withdrawCatalogRevision / rejectCatalogRevision(ctx, catalogKey, revision, …)
+approveCatalogRevision(ctx, catalogKey, revision, opts?: { override?: { reason: string } }): Promise<CatalogRevisionView>
+diffCatalogRevisions(ctx, catalogKey, from, to): Promise<CatalogDiff>
+getControl(ctx, catalogKey, controlId, opts?: { revision?; project? }): Promise<ControlView>
+proposeCatalogChange(ctx, catalogKey, input: { basedOn?; edits: CatalogEdit[]; note? }): Promise<CatalogRevisionView>
+setWorkspaceRole / getWorkspaceSettings / updateWorkspaceSettings(ctx, …)
+setAgentCatalogScope(ctx, agentId, catalogKey | null, scope | null): Promise<void>
+// oscal (packages/core/src/oscal/, pure functions, no DB)
+parseOscalCatalog(json: unknown): CatalogDocument          // throws VALIDATION_FAILED with path + hint
+renderOscalCatalog(doc: CatalogDocument, meta): OscalCatalog
+renderOscalComponentDefinition(soa: StatementOfApplicability): OscalComponentDefinition
+importCatalog(ctx, input: { catalog?: string; oscal: unknown; source?: Partial<CatalogSource> }): Promise<CatalogRevisionView>
+exportCatalog(ctx, catalogKey, revision, format: 'oscal'|'markdown', opts?: { asTemplate? }): Promise<string>
+installCatalogTemplate(ctx, templateKey): Promise<CatalogRevisionView>
+checkCatalogUpdate(ctx | system, catalogKey): Promise<{ changed: boolean; revision?: number }>
+// compliance (services/compliance.ts)
+subscribe(ctx, projectKey, input: { catalog; revision; selection? }): Promise<SubscriptionView>
+updateSubscription / upgradeSubscription(ctx, projectKey, catalogKey, input, expectedVersion): Promise<SubscriptionView>
+unsubscribe(ctx, projectKey, catalogKey, expectedVersion): Promise<void>
+listControls(ctx, projectKey, filter?: { catalog?; status?: CoverageStatus[]; requirement?; stale?; scope? }): Promise<ProjectControlSummary[]>
+setApplicability(ctx, projectKey, catalogKey, controlId, input: ApplicabilityInput, expectedVersion?): Promise<ApplicabilityView>
+confirmApplicability(ctx, projectKey, catalogKey, controlId, expectedVersion): Promise<ApplicabilityView>
+approveDeviation(ctx, projectKey, catalogKey, controlId, expectedVersion, opts?: { override? }): Promise<ApplicabilityView>
+proposeMapping(ctx, projectKey, catalogKey, controlId, input: ApplicabilityInput & { note? }): Promise<ApplicabilityProposalView>
+listMappingProposals / acceptMappingProposal / rejectMappingProposal(ctx, projectKey, …)
+getComplianceCoverage(ctx, projectKey, filter?): Promise<ComplianceCoverageView>
+exportStatementOfApplicability(ctx, projectKey, format: 'csv'|'json'|'markdown'|'oscal'): Promise<string>
+runDeviationCheck(db, now: Date): Promise<{ reminded: number; overdue: number }>
+// ApplicabilityInput = { status; scope?; requirements?; justification?; decision?; deviation?: { owner: userId; deadline: 'YYYY-MM-DD'; followUpTask? } }
+// CatalogDocument / GroupDoc / ControlDoc: the OSCAL-independent interchange shape of ADR-24
+//   ControlDoc = { id, class?, label?, title, statement, guidance, props, links, withdrawn, altId?, controls: ControlDoc[], extra? }
+```
+
+## REST (additions)
+
+| Method       | Path                                                                            | Service                                     |
+| ------------ | ------------------------------------------------------------------------------- | ------------------------------------------- |
+| GET/PATCH    | /api/v1/workspace/settings                                                      | get/updateWorkspaceSettings (admin)         |
+| PUT/DELETE   | /api/v1/workspace/roles/:userId/compliance_manager                              | setWorkspaceRole (admin)                    |
+| GET/POST     | /api/v1/catalogs                                                                | listCatalogs / createCatalog                |
+| GET/PATCH    | /api/v1/catalogs/:catalog                                                       | getCatalog / updateCatalog (If-Match)       |
+| POST         | /api/v1/catalogs/import (`{ catalog?, oscal, source? }`)                        | importCatalog                               |
+| GET/POST     | /api/v1/catalogs/templates · /api/v1/catalogs/templates/:template/install       | list / installCatalogTemplate               |
+| GET/POST     | /api/v1/catalogs/:catalog/revisions                                             | list / createCatalogRevision                |
+| GET/PATCH    | /api/v1/catalogs/:catalog/revisions/:n (`edits`)                                | getCatalogRevision / editCatalogRevision    |
+| POST         | /api/v1/catalogs/:catalog/revisions/:n/{submit,withdraw,approve,reject}         | lifecycle (`approve` body `{ override? }`)  |
+| GET          | /api/v1/catalogs/:catalog/diff?from=&to=                                        | diffCatalogRevisions                        |
+| GET          | /api/v1/catalogs/:catalog/revisions/:n/export?format=oscal\|markdown            | exportCatalog                               |
+| GET          | /api/v1/catalogs/:catalog/controls/:control?revision=&project=                  | getControl                                  |
+| PUT/DELETE   | /api/v1/catalogs/:catalog/update-source · POST …/update-source/check            | update source / checkCatalogUpdate          |
+| PUT/DELETE   | /api/v1/agents/:id/catalog-scope (`{ catalog?, scope }`)                        | setAgentCatalogScope                        |
+| GET/POST     | /api/v1/projects/:key/subscriptions                                             | list / subscribe                            |
+| PATCH/DELETE | /api/v1/projects/:key/subscriptions/:catalog                                    | updateSubscription / unsubscribe (If-Match) |
+| POST         | /api/v1/projects/:key/subscriptions/:catalog/upgrade `{ revision }`             | upgradeSubscription (If-Match)              |
+| GET          | /api/v1/projects/:key/controls (`?catalog=&status=&requirement=&stale=&scope=`) | listControls                                |
+| PUT          | /api/v1/projects/:key/controls/:catalog/:control/applicability                  | setApplicability (If-Match when it exists)  |
+| POST         | /api/v1/projects/:key/controls/:catalog/:control/{confirm,approve-deviation}    | confirmApplicability / approveDeviation     |
+| GET/POST     | /api/v1/projects/:key/mapping-proposals                                         | list / proposeMapping                       |
+| POST         | /api/v1/projects/:key/mapping-proposals/:id/{accept,reject}                     | accept / reject                             |
+| GET          | /api/v1/projects/:key/compliance/coverage                                       | getComplianceCoverage                       |
+| GET          | /api/v1/projects/:key/compliance/soa?format=csv\|json\|markdown\|oscal          | exportStatementOfApplicability              |
+
+Control IDs in paths are URL-encoded (`Art.13`, `ac-2.1`, `GC.1.1`). Chat decisions for
+catalog revisions and deviations reuse the phase routes of migration 0008 with
+`target: { catalog, revision }` or `target: { project, catalog, control }`.
+
+## MCP tools (additions, REQ-2.16)
+
+`list_controls` (`project` → subscribed controls with status, scope, mapped requirements,
+deviation; or `catalog` + `revision?` → controls of an approved revision; filters as REST;
+does not return proposals), `get_control` (`catalog`, `control`, `revision?`, `project?`),
+`propose_catalog_change` (`catalog`, `edits` from `catalogEditsSchema`, `basedOn?`, `note`;
+needs catalog scope `propose`; result hints `request_review`), `propose_mapping` (`project`,
+`catalog`, `control`, `status`, `scope?`, `requirements?`, `justification?`, `deviation?`,
+`note`; creates a proposal, never an applicability row). `request_review` accepts
+`{ catalog, revision }`. `get_context_bundle` includes controls (no new parameter). No approve
+tools; `unknownToolHint` covers `approve_catalog*`/`approve_deviation*`.
+
+## UI
+
+- Top-level area "Kataloge" (`/catalogs`, shortcut `g k`): list with source, edition, licence
+  badge, latest approved revision, open drafts. Catalog page: group/control tree with filters
+  (props such as `sec_level`, withdrawn hidden by default), control detail with statement,
+  guidance, props, links and "in Projekten zugeordnet"; revision list, diff view (reuses the
+  spec diff components), draft editor for controls/groups, review with comments anchored at
+  controls, approve with solo override dialog, "Im Chat entschieden – bestätigen" list,
+  import dialog (OSCAL JSON upload, preview counts before import), update source settings,
+  template gallery with licence notice, export buttons.
+- Workspace admin page: compliance managers, catalog approval settings, agent catalog scopes.
+- Project tab "Compliance" (`?tab=compliance`, shortcut `g c`): subscriptions (subscribe,
+  selection, upgrade with diff preview), control table with status filter, applicability
+  editor (status, scope "projektweit", requirement picker over approved revisions,
+  justification, ADR link, deviation owner/deadline/follow-up task), stale banner with
+  control diff and "bestätigen", proposals inbox (accept/reject), coverage summary with gap
+  count, SoA export (CSV, JSON, Markdown, OSCAL), deviation list sorted by deadline with
+  overdue highlighted.
+- Requirement trace panel and spec coverage show mapped controls; the context bundle preview
+  shows the `## Controls` section; search groups hits `type: 'control'` as "Controls".
+
+## Migration outline
+
+- `0009_catalogs`: `workspace_roles`, workspace settings columns (`catalog_approval_mode`,
+  `catalog_required_approvals`, `catalog_chat_decisions`), `catalogs`, `catalog_revisions`,
+  `catalog_groups`, `catalog_controls` (unique `(revision_id, control_id)`, tsvector + GIN),
+  `catalog_revision_approvals` (override jsonb, via_chat jsonb), `agent_catalog_scopes`,
+  `catalog_update_sources`; comment threads gain target `catalog_revision`; `agent_mandates`
+  and `chat_decisions` get nullable `project_id` and the catalog target kind; counters.
+- `0010_compliance`: `catalog_subscriptions`, `control_applicability` (deviation columns,
+  stale, version), `applicability_proposals`, project column `deviation_reminder_days`,
+  indexes for the deviation job (`deadline`, `state`).
+- Both migrations are additive; phase 1–6 data stays valid (ADR-17).
+
+## Test plan
+
+- Unit (core, no DB): `catalogEditsSchema`, catalog diff incl. `altId` rename, coverage status
+  derivation, deviation date rules (boundaries today, +365, +366), context bundle rendering of
+  `## Controls` (golden file), parameter insertion rendering.
+- OSCAL fixtures in `packages/core/test/fixtures/oscal/` (gzip, with `NOTICE.md` naming source,
+  commit, SHA-256 and licence; BSI file CC BY-SA 4.0 with attribution):
+  `nist-sp800-53-rev5-catalog.json.gz` from usnistgov/oscal-content commit f0de6d8
+  (`NIST_SP-800-53_rev5_catalog.json`, 10,448,237 bytes, about 0.73 MB gzipped, sha256
+  `64ca6b4161de51ab…`), `bsi-grundschutzpp-resolved-catalog.json.gz` from
+  BSI-Bund/Stand-der-Technik-Bibliothek commit 685defc
+  (`control_layer/Grundschutz++/Grundschutz++-resolved_catalog.json`, 5,405,371 bytes, about
+  0.52 MB gzipped, sha256 `23a6151516247f91…`), the OSCAL v1.2.3 release assets
+  `oscal_catalog_schema.json` (55,199 bytes) and `oscal_component_schema.json` (82,323 bytes),
+  and a hand-written `small-catalog.json` (< 10 KB: nested groups, nested controls,
+  duplicate ID, withdrawn control, params, unknown fields).
+- OSCAL tests: NIST import → 20 groups, 1196 controls, 182 withdrawn, `ac-1` label `AC-1`;
+  BSI import → 20 top groups, 140 subgroups, 1001 controls, `GC.1.1` with `sec_level`
+  `normal-SdT` and `alt-identifier`; export of an unchanged import equals the source after key
+  normalisation except `uuid`, `metadata.last-modified` and `oscal-version` (AC-2.7.1) and
+  validates against the v1.2.3 catalog schema (ajv, dev dependency); SoA OSCAL export
+  validates against the component schema (AC-2.17.1); `oscal-version` 2.0.0 is rejected;
+  NIST import finishes in < 30 s on the build box.
+- Integration (real Postgres): AC-2.1.1, AC-2.2.1, AC-2.3.1, AC-2.4.1, AC-2.4.2, AC-2.5.1,
+  AC-2.6.1, AC-2.8.1 (local HTTP server serving a changed fixture), AC-2.9.1, AC-2.10.1,
+  AC-2.11.1, AC-2.12.1/2, AC-2.13.1–3 (deviation job with injected `now`), AC-2.14.1/2,
+  AC-2.15.1/2, AC-2.16.1/2 (MCP SDK client over HTTP), AC-2.17.1; permission matrix rows for
+  compliance manager, maintainer, contributor, reader, `read`/`propose` agents.
+- Acceptance flow (extends `acceptance.test.ts` or a new `compliance-acceptance.test.ts`):
+  import BSI fixture → approve (solo override) → subscribe → agent proposes a mapping via MCP
+  → human accepts → task bundle contains the control → deviation passes its deadline →
+  coverage shows the gap → SoA OSCAL export validates.
+- The markdown round-trip, seed and decision-count tests are updated whenever ADRs are added.
+
+## Implementation split (parallel agents)
+
+| Agent               | Scope                                                                                                                                                                                                            | Depends on                                                                                |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| A – backend catalog | M1: migration 0009, workspace roles/settings, catalogs, revisions, edits, diff, approval (solo, chat), comments target, agent catalog scopes, REST for catalogs, audit, search                                   | phase 6 merged, migration 0008 (chat decisions) merged                                    |
+|                     | M2: migration 0010, subscriptions, applicability, proposals, deviations + job, staleness, coverage, SoA (CSV/JSON/Markdown), context bundle section, requirement trace, REST for projects, events                | M1                                                                                        |
+| B – OSCAL           | `packages/core/src/oscal/` pure parse/render against `CatalogDocument` (starts at once), fixtures + schema tests; then `importCatalog`/`exportCatalog`, SoA OSCAL, update sources, templates (NIST, BSI, AI Act) | contract only for the pure module; A-M1 for wiring; A-M2 for SoA OSCAL                    |
+| C – web UI          | catalog area, workspace admin, project tab "Compliance", trace/bundle/search additions, i18n; works against the contract with UI notes like earlier phases                                                       | A-M1 routes for catalogs, A-M2 routes for projects                                        |
+| D – MCP             | four tools, `request_review` for catalogs, unknown-tool hints, MCP integration tests                                                                                                                             | A-M1 (`get_control`, `propose_catalog_change`), A-M2 (`list_controls`, `propose_mapping`) |
+
+A starts first; B starts in parallel with the pure OSCAL module; C and D start when A-M1 is
+merged. The acceptance flow test is written by A after B, C and D are merged. ISO skeletons
+(T-7.7) stay blocked until the legal check.
