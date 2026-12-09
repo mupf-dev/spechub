@@ -12,7 +12,7 @@ ADR-16 (errors) are binding; ADR-11 is updated in this phase with the verified S
   Set/remove by project admins. `membershipOf` for agents resolves through this table
   (`setAgentScopeResolver` hook in context.ts is the integration point).
 - `agent_tokens(id, agent_id, prefix, secret_hash, name, created_by, created_at, expires_at,
-  last_used_at, revoked_at)`. Token string `sh_<prefix>_<secret>`: prefix 8 base32 chars (lookup),
+last_used_at, revoked_at)`. Token string `sh_<prefix>_<secret>`: prefix 8 base32 chars (lookup),
   secret 32 random bytes base64url; only SHA-256(secret) stored; constant-time compare; expiry
   mandatory, max 365 days; revocation immediate; `last_used_at` updated at most once per minute.
   The plaintext token is returned exactly once on creation.
@@ -43,6 +43,7 @@ Markdown layout (headings fixed, English, deterministic order):
 ## Answered questions (answered questions on the spec/task related to these requirements)
 ## References      (external refs)
 ```
+
 Requirement and criterion texts come from the latest approved revision (ADR-15); for a stale
 task the header warning lists the changes. REST `GET /api/v1/projects/:key/tasks/:task/context`
 and `GET /api/v1/projects/:key/specs/:spec/context?revision=` return `text/markdown`
