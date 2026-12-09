@@ -64,6 +64,7 @@ variables (never their values).
 | `OIDC_ISSUER`           | –                                   | OIDC issuer URL (discovery via `/.well-known/openid-configuration`). OIDC is enabled when `OIDC_ISSUER` and `OIDC_CLIENT_ID` are set. |
 | `OIDC_CLIENT_ID`        | –                                   | Client (application) ID.                                                                                                              |
 | `OIDC_CLIENT_SECRET`    | –                                   | Client secret (confidential client). Secret: pass via the environment or a secret store, never commit it.                             |
+| `SESSION_SECRET`        | dev: random per process             | Signs the OIDC state cookie. Required in production, at least 32 characters (`openssl rand -hex 32`). Secret.                         |
 | `OIDC_SCOPES`           | `openid profile email`              | Requested scopes.                                                                                                                     |
 | `BOOTSTRAP_ADMIN_EMAIL` | –                                   | The first user signing in with this e-mail becomes workspace admin (ADR-6). Without it nobody is workspace admin.                     |
 | `SEED_SAMPLE_DATA`      | `false` (compose: `true`)           | Import `docs/specs` and `docs/decisions` as sample data on first start _(planned, T-6.3)_.                                            |

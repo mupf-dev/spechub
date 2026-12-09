@@ -46,11 +46,11 @@ build box/CI.
 
 | Task  | Title                                                                                  | Requirements       | Status |
 | ----- | -------------------------------------------------------------------------------------- | ------------------ | ------ |
-| T-3.1 | Review requests with named reviewers, approvals, project approval settings             | REQ-1.13, REQ-1.14 | Todo   |
-| T-3.2 | Anchored comments with replies and resolve                                             | REQ-1.13           | Todo   |
-| T-3.3 | Approval gate (open comments, blocking questions, author rule, base check, human-only) | REQ-1.5, REQ-1.14  | Todo   |
-| T-3.4 | Questions (open/answered, blocking), answer → ADR draft / change proposal              | REQ-1.15           | Todo   |
-| T-3.5 | Audit log UI per object, project filter, CSV/JSON export, hash-chain verify            | REQ-1.18           | Todo   |
+| T-3.1 | Review requests with named reviewers, approvals, project approval settings             | REQ-1.13, REQ-1.14 | Done   |
+| T-3.2 | Anchored comments with replies and resolve                                             | REQ-1.13           | Done   |
+| T-3.3 | Approval gate (open comments, blocking questions, author rule, base check, human-only) | REQ-1.5, REQ-1.14  | Done   |
+| T-3.4 | Questions (open/answered, blocking), answer → ADR draft / change proposal              | REQ-1.15           | Done   |
+| T-3.5 | Audit log UI per object, project filter, CSV/JSON export, hash-chain verify            | REQ-1.18           | Done   |
 
 ## Phase 4 – Plans, tasks, stale marking, coverage
 
