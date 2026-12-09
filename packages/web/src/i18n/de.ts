@@ -952,4 +952,28 @@ export const de = {
   'users.confirmDisable': '{name} deaktivieren? Alle Sitzungen und API-Schlüssel enden sofort.',
   'users.enable': 'Aktivieren',
   'users.disable': 'Deaktivieren',
+  // Personal API keys (ADR-25)
+  'users.apiKeys': 'API-Schlüssel',
+  'apiKeys.title': 'API-Schlüssel',
+  'apiKeys.lead':
+    'Persönliche Schlüssel für Skripte und Werkzeuge, gesendet als „Authorization: Bearer <Schlüssel>“. Sie handeln mit Ihren Rechten, laufen nach höchstens 365 Tagen ab und lassen sich jederzeit widerrufen.',
+  'apiKeys.none': 'Keine API-Schlüssel.',
+  'apiKeys.prefix': 'Schlüssel',
+  'apiKeys.name': 'Name',
+  'apiKeys.created': 'Erstellt',
+  'apiKeys.expires': 'Läuft ab',
+  'apiKeys.lastUsed': 'Zuletzt benutzt',
+  'apiKeys.neverUsed': 'nie',
+  'apiKeys.state': 'Status',
+  'apiKeys.state.active': 'aktiv',
+  'apiKeys.state.expired': 'abgelaufen',
+  'apiKeys.state.revoked': 'widerrufen',
+  'apiKeys.revoke': 'Widerrufen',
+  'apiKeys.confirmRevoke':
+    'API-Schlüssel „{name}“ widerrufen? Skripte damit funktionieren sofort nicht mehr.',
+  'apiKeys.days': 'Gültig für Tage (1–{max})',
+  'apiKeys.create': 'Schlüssel erzeugen',
+  'apiKeys.onceTitle': 'API-Schlüssel „{name}“',
+  'apiKeys.onceHint':
+    'Kopieren und sicher ablegen. Gespeichert wird nur ein Hash; der Schlüssel lässt sich nicht erneut anzeigen.',
 } satisfies Record<string, string>;

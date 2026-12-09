@@ -1,5 +1,11 @@
 import {
   changeOwnPassword,
+  createOwnApiKey,
+  createTokenSchema,
+  listOwnApiKeys,
+  listUserApiKeys,
+  revokeOwnApiKey,
+  revokeUserApiKey,
   changePasswordSchema,
   createPasswordResetLink,
   DomainError,
@@ -32,6 +38,23 @@ export const adminUserView = z.object({
   lastLoginAt: z.string().nullable(),
   createdAt: z.string(),
 });
+
+const apiKeyView = z.object({
+  id: z.string(),
+  userId: z.string(),
+  name: z.string(),
+  prefix: z.string().describe('Public part: shu_<prefix>_…'),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+  lastUsedAt: z.string().nullable(),
+  revokedAt: z.string().nullable(),
+  status: z.enum(['active', 'expired', 'revoked']),
+});
+const createdApiKey = apiKeyView.extend({
+  key: z.string().describe('The API key; returned only once, never stored'),
+});
+const keyParams = z.object({ keyId: z.string().min(1).max(64) });
+const userKeyParams = z.object({ id: z.string().min(1).max(64), keyId: z.string().min(1).max(64) });
 
 const linkView = z.object({
   url: z.string().describe('One-time link; shown once, hand it over yourself (no e-mail is sent)'),
@@ -153,5 +176,74 @@ export function registerAccountRoutes(app: FastifyInstance, config: Config, db: 
       const keep = sessionOnly(req);
       return logoutOtherSessions(ctx(req), keep);
     },
+  );
+
+  // Personal API keys (ADR-25)
+  const K = '/api/v1/me/api-keys';
+  r.get(
+    K,
+    {
+      schema: {
+        tags,
+        summary: "The caller's personal API keys (never the secret)",
+        response: { 200: pageOf(apiKeyView) },
+      },
+    },
+    async (req) => ({ items: await listOwnApiKeys(ctx(req)), nextCursor: null }),
+  );
+  r.post(
+    K,
+    {
+      schema: {
+        tags,
+        summary:
+          'Create a personal API key (expiry max 365 days, browser session only); the key is returned once',
+        body: createTokenSchema,
+        response: { 201: createdApiKey },
+      },
+    },
+    async (req, reply) => {
+      sessionOnly(req);
+      reply.header('Cache-Control', 'no-store');
+      return reply.code(201).send(await createOwnApiKey(ctx(req), req.body));
+    },
+  );
+  r.post(
+    `${K}/:keyId/revoke`,
+    {
+      schema: {
+        tags,
+        summary: "Revoke one of the caller's API keys immediately",
+        params: keyParams,
+        body: z.object({}).optional(),
+        response: { 200: apiKeyView },
+      },
+    },
+    async (req) => revokeOwnApiKey(ctx(req), req.params.keyId),
+  );
+  r.get(
+    `${U}/:id/api-keys`,
+    {
+      schema: {
+        tags,
+        summary: 'API keys of a user (workspace admin)',
+        params: userParams,
+        response: { 200: pageOf(apiKeyView) },
+      },
+    },
+    async (req) => ({ items: await listUserApiKeys(ctx(req), req.params.id), nextCursor: null }),
+  );
+  r.post(
+    `${U}/:id/api-keys/:keyId/revoke`,
+    {
+      schema: {
+        tags,
+        summary: 'Revoke any API key of a user (workspace admin)',
+        params: userKeyParams,
+        body: z.object({}).optional(),
+        response: { 200: apiKeyView },
+      },
+    },
+    async (req) => revokeUserApiKey(ctx(req), req.params.id, req.params.keyId),
   );
 }

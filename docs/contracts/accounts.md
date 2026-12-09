@@ -2,7 +2,7 @@
 
 Conventions from phases 1–6 apply unchanged (problem+json with `code`/`hint`, `{ items,
 nextCursor }`, ISO dates, `X-Requested-With: spechub` for cookie writes, permissions only in
-core). Migration `0009_local_accounts`.
+core). Migrations `0009_local_accounts`, `0010_user_api_keys`.
 
 ## Configuration
 
@@ -73,6 +73,30 @@ dev-login user is invited for conversion. Password links for OIDC users → `INV
 The last enabled workspace admin can neither lose admin rights nor be disabled, and admins
 cannot disable themselves (`INVALID_TRANSITION`). A wrong current password is
 `VALIDATION_FAILED` (path `currentPassword`); changing it ends the other sessions.
+
+## Personal API keys (`user_api_keys`)
+
+`shu_<prefix>_<secret>` (prefix 8 base32 characters, secret 32 random bytes base64url); stored
+like agent tokens: prefix + SHA-256 of the secret, constant-time comparison, `last_used_at` at
+most once per minute. Expiry mandatory, at most 365 days (`createTokenSchema`: `name` +
+`expiresInDays` or `expiresAt`). Sent as `Authorization: Bearer shu_…` on `/api` and `/auth`, a key
+acts as its human with the human's roles (no CSRF header needed). Revoked or expired keys and
+keys of disabled users → 401 (hint names Konto → API-Schlüssel). Disabling a user revokes all
+their keys; re-enabling does not restore them. Audit entries written with a key carry its id in
+`actor_token_id` (`AuditEntryView.actor.tokenId`).
+
+| Endpoint                                              | Who                 | Result                     |
+| ----------------------------------------------------- | ------------------- | -------------------------- |
+| `GET /api/v1/me/api-keys`                             | human               | page of `ApiKeyView`       |
+| `POST /api/v1/me/api-keys`                            | human, session only | 201 `ApiKeyView & { key }` |
+| `POST /api/v1/me/api-keys/:keyId/revoke`              | owner               | `ApiKeyView`               |
+| `GET /api/v1/admin/users/:id/api-keys`                | workspace admin     | page of `ApiKeyView`       |
+| `POST /api/v1/admin/users/:id/api-keys/:keyId/revoke` | workspace admin     | `ApiKeyView`               |
+
+`ApiKeyView = { id, userId, name, prefix, createdAt, expiresAt, lastUsedAt, revokedAt, status }`
+(`active` | `expired` | `revoked`). A key cannot create keys, change the password or end
+sessions (`FORBIDDEN`). Audit: `user.api_key_created`, `user.api_key_revoked` (`object_type`
+`api_key`, `object_id` `<userId>/<keyId>`; name, prefix, expiry, revoked flag – never the key).
 
 ## Audit
 

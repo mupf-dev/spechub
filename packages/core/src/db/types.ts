@@ -65,6 +65,19 @@ export interface UsersTable {
   locked_until: NullableTimestamp;
 }
 
+export interface UserApiKeysTable {
+  id: Generated<string>;
+  user_id: string;
+  prefix: string;
+  secret_hash: string;
+  name: string;
+  created_at: Timestamp;
+  expires_at: Timestamp;
+  last_used_at: NullableTimestamp;
+  revoked_at: NullableTimestamp;
+  revoked_by: string | null;
+}
+
 export type AccountTokenKind = 'setup' | 'invite' | 'reset';
 
 export interface AccountTokensTable {
@@ -541,6 +554,7 @@ export interface Database {
   users: UsersTable;
   sessions: SessionsTable;
   account_tokens: AccountTokensTable;
+  user_api_keys: UserApiKeysTable;
   projects: ProjectsTable;
   project_members: ProjectMembersTable;
   project_counters: ProjectCountersTable;

@@ -163,6 +163,11 @@ describe('OpenAPI (AC-1.19.2)', () => {
     ['post', '/api/v1/admin/users/{id}/password-link'],
     ['post', '/api/v1/me/password'],
     ['post', '/api/v1/me/sessions/end-others'],
+    ['get', '/api/v1/me/api-keys'],
+    ['post', '/api/v1/me/api-keys'],
+    ['post', '/api/v1/me/api-keys/{keyId}/revoke'],
+    ['get', '/api/v1/admin/users/{id}/api-keys'],
+    ['post', '/api/v1/admin/users/{id}/api-keys/{keyId}/revoke'],
   ];
 
   it('documents exactly the /api/v1 routes of the contract, all registered', async () => {

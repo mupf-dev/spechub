@@ -26,6 +26,8 @@ export type HumanActor = {
   userId: string;
   displayName: string;
   isWorkspaceAdmin: boolean;
+  /** Set when the request was authenticated with a personal API key (ADR-25). */
+  apiKeyId?: string | undefined;
   /** Present only while a chat decision is applied on this human's behalf (ADR-21). */
   onBehalf?: ChatOrigin | undefined;
 };

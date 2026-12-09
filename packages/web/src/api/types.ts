@@ -57,6 +57,19 @@ export type AdminUserView = {
   lastLoginAt: string | null;
   createdAt: string;
 };
+/** Personal API key (ADR-25); the plaintext `key` only in the create response. */
+export type ApiKeyView = {
+  id: string;
+  userId: string;
+  name: string;
+  prefix: string;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  status: 'active' | 'expired' | 'revoked';
+};
+export type CreatedApiKey = ApiKeyView & { key: string };
 /** A one-time link (invitation, password reset); shown once. */
 export type AccountLinkView = { url: string; expiresAt: string };
 export type AccountLinkInfo = {

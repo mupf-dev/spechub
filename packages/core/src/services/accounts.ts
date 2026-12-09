@@ -13,6 +13,7 @@ import {
   PASSWORD_MAX_LENGTH,
   verifyPassword,
 } from '../passwords.ts';
+import { revokeAllApiKeys } from './api-keys.ts';
 import { iso, parseInput } from './input.ts';
 import { ensureDefaultWorkspace } from './users.ts';
 
@@ -802,6 +803,7 @@ export async function updateWorkspaceUser(
         .where('user_id', '=', before.id)
         .where('used_at', 'is', null)
         .execute();
+      await revokeAllApiKeys(trx, before.id, admin.userId);
     }
     const actions = [
       disable && 'user.disabled',

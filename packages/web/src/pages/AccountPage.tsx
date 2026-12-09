@@ -3,12 +3,13 @@ import { Link } from 'react-router';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { Me } from '../api/types';
+import { OwnApiKeys } from '../components/ApiKeys';
 import { ErrorBox } from '../components/common';
 import { useToast } from '../components/toast';
 import { t } from '../i18n';
 import { passwordIssue, PASSWORD_MIN_LENGTH } from '../lib/accounts';
 
-/** "Konto" (ADR-25): own password, other sessions. */
+/** "Konto" (ADR-25): own password, other sessions, personal API keys. */
 export function AccountPage({ me }: { me: Me }) {
   return (
     <section>
@@ -26,6 +27,7 @@ export function AccountPage({ me }: { me: Me }) {
       </dl>
       {me.hasPassword && <ChangePassword />}
       <OtherSessions />
+      <OwnApiKeys />
     </section>
   );
 }
