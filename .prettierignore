@@ -10,3 +10,8 @@ docs/specs
 docs/decisions
 # Original brief, kept verbatim.
 docs/brief.md
+# Generated design mockups and tokens (docs/design/build.py), vendored fonts.
+docs/design/*/*.html
+docs/design/*/tokens.css
+docs/design/*/contrast.md
+docs/design/fonts
