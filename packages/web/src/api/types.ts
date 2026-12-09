@@ -19,6 +19,8 @@ export type Problem = {
   detail?: string;
   code?: string;
   hint?: string;
+  /** Machine-readable extra data, e.g. `APPROVAL_BLOCKED` gate reasons (phase 3). */
+  details?: unknown;
 };
 
 export type Me = {
@@ -267,3 +269,117 @@ export type ExternalRefView = {
   createdAt: string;
 };
 export type ExternalRefInput = { system: string; type: string; url: string; externalId?: string };
+
+/* Phase 3 (docs/contracts/phase3.md): reviews, comments, questions, audit. */
+
+export type AnchorKind = 'section' | 'requirement' | 'criterion';
+export type Anchor = { kind: AnchorKind; key: string };
+
+export type ReviewerView = { userId: string; displayName: string; approvedAt: string | null };
+export type ReviewView = {
+  revision: number;
+  reviewers: ReviewerView[];
+  requiredApprovals: number;
+  approvals: number;
+  open: boolean;
+  requestedBy: string;
+  requestedAt: string;
+};
+
+/** Shape not fixed by the contract; see "UI notes" in docs/contracts/phase3.md. */
+export type MyReviewItem = {
+  project: string;
+  spec: string;
+  revision: number;
+  title?: string;
+  requestedBy?: string;
+  requestedAt?: string;
+  approvals?: number;
+  requiredApprovals?: number;
+  approvedByMe?: boolean;
+};
+
+export type ActorKind = 'human' | 'agent' | 'system';
+
+export type CommentView = {
+  id: string;
+  threadId: string;
+  parentId: string | null;
+  anchor: Anchor;
+  body: string;
+  author: string;
+  /** Optional, see "UI notes": lets the UI recognise own comments without name matching. */
+  authorId?: string;
+  authorKind: ActorKind | string;
+  createdAt: string;
+  editedAt: string | null;
+  version: number;
+};
+
+export type CommentThreadView = {
+  id: string;
+  anchor: Anchor;
+  resolved: boolean;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+  comments: CommentView[];
+};
+
+export type QuestionStatus = 'open' | 'answered';
+export type FollowUp = { type: 'decision' | 'revision'; key: string };
+export type QuestionView = {
+  id: string;
+  spec: string | null;
+  task: string | null;
+  anchor: Anchor | null;
+  text: string;
+  blocking: boolean;
+  status: QuestionStatus;
+  askedBy: string;
+  askedByKind: ActorKind | string;
+  askedAt: string;
+  answer: string | null;
+  answeredBy: string | null;
+  answeredAt: string | null;
+  followUps: FollowUp[];
+  version: number;
+};
+
+export type QuestionFilter = {
+  spec?: string;
+  task?: string;
+  status?: QuestionStatus;
+  blocking?: boolean;
+};
+
+export type AuditActor = {
+  kind: ActorKind | string;
+  id: string | null;
+  label: string;
+  tokenId: string | null;
+};
+export type AuditEntryView = {
+  id: string;
+  at: string;
+  projectKey: string | null;
+  actor: AuditActor;
+  action: string;
+  objectType: string;
+  objectId: string;
+  before: unknown;
+  after: unknown;
+  requestId: string | null;
+};
+
+export type AuditFilter = {
+  actorKind?: 'human' | 'agent' | '';
+  actorId?: string;
+  action?: string;
+  objectType?: string;
+  objectId?: string;
+  /** ISO timestamps. */
+  from?: string;
+  to?: string;
+};
+
+export type AuditVerifyResult = { ok: boolean; checked: number; firstBrokenId: string | null };

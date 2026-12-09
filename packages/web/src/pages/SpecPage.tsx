@@ -2,13 +2,23 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../api/client';
-import type { ProjectRole, RevisionSummary, SpecView } from '../api/types';
+import type { Anchor, ProjectRole, RevisionSummary, SpecView, TextSection } from '../api/types';
+import {
+  AnchorThreads,
+  CommentMarker,
+  CommentsProvider,
+  type CommentsState,
+} from '../components/comments';
 import { ErrorBox, Loading, Markdown, priorityLabel, StatusBadge } from '../components/common';
 import { DecisionMiniList } from '../components/decisions';
 import { useShortcuts } from '../components/shortcuts';
 import { formatDate, t } from '../i18n';
+import { anchorDomId, anchorKey, groupThreads, parseAnchorKey } from '../lib/anchors';
+import { historyPath, revisionObjectId, specObjectId } from '../lib/audit';
 import { decisionPath } from '../lib/decision';
 import { ExternalRefs } from './spec/ExternalRefs';
+import { QuestionsPanel } from './spec/QuestionsPanel';
+import { ReviewPanel } from './spec/ReviewPanel';
 import { proposePath, TracePanel } from './spec/TracePanel';
 
 const canWrite = (r: ProjectRole | null | undefined) =>
@@ -38,6 +48,15 @@ export function SpecPage() {
   const trace = useQuery({
     queryKey: ['specTrace', key, spec],
     queryFn: () => api.specTrace(key, spec),
+  });
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me, staleTime: 60_000 });
+  const [showResolved, setShowResolved] = useState(false);
+  const [composing, setComposing] = useState<string | null>(null);
+  const shownRev = view.data?.revision.number;
+  const comments = useQuery({
+    queryKey: ['comments', key, spec, shownRev, showResolved],
+    queryFn: () => api.comments(key, spec, shownRev!, showResolved),
+    enabled: shownRev !== undefined,
   });
   const reqParam = params.get('req');
   const openTrace = (req: string | null) =>
@@ -99,6 +118,27 @@ export function SpecPage() {
       : [],
     [editable, current?.revision.number, base],
   );
+  const mayComment = canWrite(role);
+  useShortcuts(
+    mayComment
+      ? [
+          {
+            keys: 'c',
+            label: 'shortcuts.comment',
+            run: () => {
+              // The anchor containing the focused element; else the requirement opened in trace.
+              const el = document.activeElement?.closest<HTMLElement>('[data-anchor]');
+              const k =
+                el?.dataset.anchor ??
+                (reqParam ? anchorKey({ kind: 'requirement', key: reqParam }) : null);
+              if (parseAnchorKey(k)) setComposing(k);
+              else window.alert(t('comments.noAnchor'));
+            },
+          },
+        ]
+      : [],
+    [mayComment, reqParam],
+  );
 
   // Scroll to a requirement on navigation with a hash (search hit, decision link).
   const loaded = !!view.data;
@@ -113,6 +153,18 @@ export function SpecPage() {
   const r = s.revision;
   const actionError = transition.error ?? newDraft.error ?? archive.error;
   const busy = transition.isPending || newDraft.isPending || archive.isPending;
+  const commentsState: CommentsState = {
+    project: key,
+    spec,
+    revision: r.number,
+    revisionAuthor: r.author,
+    me: me.data,
+    role,
+    byAnchor: groupThreads(comments.data ?? []),
+    showResolved,
+    composing,
+    setComposing,
+  };
   const run = (action: Transition) => {
     if (action === 'reject' && !window.confirm(t('spec.confirmReject', { n: r.number }))) return;
     transition.mutate({ action, s });
@@ -205,14 +257,6 @@ export function SpecPage() {
             <>
               <button
                 type="button"
-                className="primary"
-                disabled={busy}
-                onClick={() => run('approve')}
-              >
-                {t('spec.approve')}
-              </button>
-              <button
-                type="button"
                 className="danger"
                 disabled={busy}
                 onClick={() => run('reject')}
@@ -229,6 +273,15 @@ export function SpecPage() {
           <a className="button" href={api.exportUrl(key, spec, r.number)} download>
             {t('spec.export')}
           </a>
+          <Link className="button" to={historyPath(key, 'spec', specObjectId(key, s.key))}>
+            {t('history.spec')}
+          </Link>
+          <Link
+            className="button"
+            to={historyPath(key, 'spec_revision', revisionObjectId(key, s.key, r.number))}
+          >
+            {t('history.revision', { n: r.number })}
+          </Link>
           {isMaintainer(role) && !s.archived && (
             <button
               type="button"
@@ -260,16 +313,50 @@ export function SpecPage() {
           <ErrorBox error={actionError} />
         )}
 
-        <SpecContentView
-          s={s}
-          project={key}
-          decisionsByReq={decisionsByReq}
-          activeReq={reqParam}
-          onTrace={(req) => openTrace(req === reqParam ? null : req)}
-        />
+        <div className="toolbar small comments-bar">
+          <label className="inline">
+            <input
+              type="checkbox"
+              checked={showResolved}
+              onChange={(e) => setShowResolved(e.target.checked)}
+            />
+            {t('comments.showResolved')}
+          </label>
+          {comments.data && (
+            <span className="muted">
+              {t('comments.openTotal', { n: comments.data.filter((th) => !th.resolved).length })}
+            </span>
+          )}
+          {mayComment && (
+            <span className="muted">
+              <kbd>c</kbd> {t('comments.add')}
+            </span>
+          )}
+        </div>
+        <ErrorBox error={comments.error} />
+        <CommentsProvider value={commentsState}>
+          <SpecContentView
+            s={s}
+            project={key}
+            decisionsByReq={decisionsByReq}
+            activeReq={reqParam}
+            onTrace={(req) => openTrace(req === reqParam ? null : req)}
+          />
+        </CommentsProvider>
+        <QuestionsPanel project={key} s={s} role={role} />
         <ExternalRefs project={key} spec={spec} role={role} />
       </div>
       <aside className="spec-side">
+        {project.data && (
+          <ReviewPanel
+            project={project.data}
+            s={s}
+            onApproved={async (v) => {
+              await refreshAll(v);
+              navigate(`${base}?revision=${v.revision.number}`, { replace: true });
+            }}
+          />
+        )}
         {reqParam && (
           <TracePanel
             project={key}
@@ -303,11 +390,22 @@ export function SpecPage() {
   );
 }
 
-function Section({ id, title, body }: { id: string; title: string; body: string }) {
+function Section({ id, title, body }: { id: TextSection; title: string; body: string }) {
+  const anchor: Anchor = { kind: 'section', key: id };
   return (
-    <section className="spec-section" aria-labelledby={`sec-${id}`}>
-      <h2 id={`sec-${id}`}>{title}</h2>
+    <section
+      className="spec-section"
+      aria-labelledby={anchorDomId(anchor)}
+      data-anchor={anchorKey(anchor)}
+    >
+      <div className="section-head">
+        <h2 id={anchorDomId(anchor)} tabIndex={-1}>
+          {title}
+        </h2>
+        <CommentMarker anchor={anchor} />
+      </div>
       <Markdown source={body} />
+      <AnchorThreads anchor={anchor} />
     </section>
   );
 }
@@ -340,6 +438,8 @@ function SpecContentView({
             key={req.key}
             className={`requirement${activeReq === req.key ? ' active' : ''}`}
             id={req.key}
+            tabIndex={-1}
+            data-anchor={anchorKey({ kind: 'requirement', key: req.key })}
           >
             <h3>
               <button
@@ -361,15 +461,25 @@ function SpecContentView({
                   ))}
                 </span>
               )}
+              <CommentMarker anchor={{ kind: 'requirement', key: req.key }} />
             </h3>
             <Markdown source={req.text} />
+            <AnchorThreads anchor={{ kind: 'requirement', key: req.key }} />
             <div className="criteria" aria-label={t('section.criteria')}>
               <h4>{t('section.criteria')}</h4>
               {req.criteria.length === 0 && <p className="muted empty">{t('common.empty')}</p>}
               {req.criteria.map((ac) => (
-                <div key={ac.key} className="criterion" id={ac.key}>
+                <div
+                  key={ac.key}
+                  className="criterion"
+                  id={ac.key}
+                  tabIndex={-1}
+                  data-anchor={anchorKey({ kind: 'criterion', key: ac.key })}
+                >
                   <code>{ac.key}</code>
+                  <CommentMarker anchor={{ kind: 'criterion', key: ac.key }} />
                   <Markdown source={ac.text} />
+                  <AnchorThreads anchor={{ kind: 'criterion', key: ac.key }} />
                 </div>
               ))}
             </div>

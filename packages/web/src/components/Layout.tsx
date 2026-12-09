@@ -1,9 +1,10 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { Me } from '../api/types';
 import { getLocale, setLocale, t } from '../i18n';
+import { myReviewsQuery } from '../pages/MyReviewsPage';
 import { applyTheme, loadTheme, nextTheme, type ThemeMode } from '../lib/theme';
 import { SearchBox } from './SearchBox';
 import { useShortcuts } from './shortcuts';
@@ -13,6 +14,8 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
   const qc = useQueryClient();
   const [theme, setTheme] = useState<ThemeMode>(loadTheme);
   const search = useRef<HTMLInputElement>(null);
+  const reviews = useQuery(myReviewsQuery);
+  const reviewCount = reviews.data?.filter((r) => !r.approvedByMe).length ?? 0;
 
   const toggleTheme = () => {
     const next = nextTheme(theme);
@@ -23,6 +26,7 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
   useShortcuts(
     [
       { keys: 'g p', label: 'shortcuts.projects', run: () => navigate('/projects') },
+      { keys: 'g r', label: 'shortcuts.myReviews', run: () => navigate('/reviews') },
       { keys: '/', label: 'shortcuts.search', run: () => search.current?.focus() },
       { keys: 't', label: 'shortcuts.theme', run: toggleTheme },
     ],
@@ -55,6 +59,14 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
         </Link>
         <nav aria-label={t('nav.main')}>
           <NavLink to="/projects">{t('nav.projects')}</NavLink>
+          <NavLink
+            to="/reviews"
+            title={t('nav.myReviewsCount', { n: reviewCount })}
+            aria-label={t('nav.myReviewsCount', { n: reviewCount })}
+          >
+            {t('nav.myReviews')}
+            {reviewCount > 0 && <span className="badge count">{reviewCount}</span>}
+          </NavLink>
         </nav>
         <SearchBox ref={search} />
         <span className="spacer" />

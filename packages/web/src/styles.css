@@ -879,3 +879,137 @@ mark {
   border-top: 1px solid var(--border);
   padding-top: 0.25rem;
 }
+
+/* Phase 3: reviews, comments, questions, audit */
+.badge.count {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+}
+.badge.blocking {
+  background: var(--del-bg);
+  color: var(--del-fg);
+  font-weight: 600;
+}
+.badge.actor-agent {
+  background: var(--chg-bg);
+  color: var(--chg-fg);
+}
+button.comment-marker {
+  font-size: 0.75rem;
+  padding: 0 0.35rem;
+  margin-left: 0.4rem;
+  color: var(--fg-muted);
+  font-weight: normal;
+}
+button.comment-marker.has-open {
+  color: var(--chg-fg);
+  background: var(--chg-bg);
+  border-color: var(--warn-border);
+}
+.requirement:focus,
+.criterion:focus,
+.thread:focus,
+.comment:focus,
+.question:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.threads {
+  margin: 0.3rem 0 0.4rem;
+}
+.thread {
+  border: 1px solid var(--warn-border);
+  border-left-width: 3px;
+  border-radius: 4px;
+  background: var(--bg-alt);
+  padding: 0.25rem 0.6rem;
+  margin: 0.3rem 0;
+}
+.thread.resolved {
+  border-color: var(--border);
+  opacity: 0.8;
+}
+.comment + .comment {
+  border-top: 1px dashed var(--border);
+  margin-top: 0.25rem;
+  padding-top: 0.25rem;
+  margin-left: 0.8rem;
+}
+.comment header button {
+  margin-left: 0.4rem;
+  padding: 0 0.3rem;
+}
+.comment-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0.3rem 0;
+}
+.comment-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.comments-bar {
+  border-top: 1px solid var(--border);
+  padding-top: 0.3rem;
+}
+.review-panel h3 {
+  font-size: 0.9rem;
+  margin: 0.4rem 0 0.1rem;
+}
+.reviewer-picker fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.3rem 0.5rem;
+  margin: 0.3rem 0;
+}
+.seg {
+  display: inline-flex;
+  gap: 0.15rem;
+}
+.question-list > li {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 0.3rem 0.6rem;
+  margin: 0.35rem 0;
+}
+.question .answer {
+  border-left: 3px solid var(--ok);
+  padding-left: 0.6rem;
+  margin: 0.25rem 0;
+}
+.question .chip {
+  margin: 0 0.3rem;
+}
+.alert.ok-box {
+  border-color: var(--ok);
+  background: var(--add-bg);
+}
+.audit-filter input.short {
+  width: 10rem;
+}
+.table.audit td {
+  vertical-align: top;
+}
+.audit-details summary {
+  cursor: pointer;
+}
+.json-diff td {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  word-break: break-all;
+  max-width: 28rem;
+}
+.json-diff del {
+  background: var(--del-bg);
+  color: var(--del-fg);
+}
+.json-diff ins {
+  background: var(--add-bg);
+  color: var(--add-fg);
+}

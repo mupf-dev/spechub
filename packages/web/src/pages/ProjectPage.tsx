@@ -49,6 +49,12 @@ export function ProjectPage() {
         </h1>
         <span className="muted">
           {t('projects.myRole')}: {p.myRole ? roleLabel(p.myRole) : '–'}
+          {isMaintainer(p.myRole) && (
+            <>
+              {' · '}
+              <Link to={`/projects/${encodeURIComponent(p.key)}/audit`}>{t('audit.link')}</Link>
+            </>
+          )}
         </span>
       </div>
       {p.description && <p className="lead">{p.description}</p>}

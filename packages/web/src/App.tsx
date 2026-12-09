@@ -7,8 +7,11 @@ import { Layout } from './components/Layout';
 import { ShortcutProvider } from './components/shortcuts';
 import { t } from './i18n';
 import { DecisionPage } from './pages/DecisionPage';
+import { AuditPage } from './pages/AuditPage';
 import { DiffPage } from './pages/DiffPage';
+import { HistoryPage } from './pages/HistoryPage';
 import { LoginPage } from './pages/LoginPage';
+import { MyReviewsPage } from './pages/MyReviewsPage';
 import { ProjectPage } from './pages/ProjectPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { SpecPage } from './pages/SpecPage';
@@ -50,6 +53,9 @@ export function App() {
               />
               <Route path="/projects/:key/specs/:spec/diff" element={<DiffPage />} />
               <Route path="/projects/:key/decisions/:adr" element={<DecisionPage />} />
+              <Route path="/projects/:key/audit" element={<AuditPage />} />
+              <Route path="/projects/:key/history/:objectType/*" element={<HistoryPage />} />
+              <Route path="/reviews" element={<MyReviewsPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>

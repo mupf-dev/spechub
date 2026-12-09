@@ -1,5 +1,16 @@
+import { auditQuery } from '../lib/audit';
 import type {
+  Anchor,
+  AuditEntryView,
+  AuditFilter,
+  AuditVerifyResult,
   AuthConfig,
+  CommentThreadView,
+  CommentView,
+  MyReviewItem,
+  QuestionFilter,
+  QuestionView,
+  ReviewView,
   DecisionFilter,
   DecisionInput,
   DecisionSummary,
@@ -214,7 +225,105 @@ export const api = {
     request<ExternalRefView>(`${S(key, spec)}/external-refs`, { method: 'POST', body: input }),
   removeExternalRef: (key: string, id: string) =>
     request<unknown>(`${P(key)}/external-refs/${enc(id)}`, { method: 'DELETE' }),
+
+  // Phase 3: reviews, comments, questions, audit.
+  review: async (key: string, spec: string, n: number) => {
+    try {
+      // `null` or 404 both mean "no review requested yet".
+      return (await request<ReviewView | null>(`${S(key, spec)}/revisions/${n}/review`)) ?? null;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
+  },
+  requestReview: (key: string, spec: string, n: number, reviewers: string[]) =>
+    request<ReviewView>(`${S(key, spec)}/revisions/${n}/review`, {
+      method: 'POST',
+      body: { reviewers },
+    }),
+  myReviews: async () =>
+    items(await request<Page<MyReviewItem> | MyReviewItem[]>('/api/v1/me/reviews')),
+
+  comments: async (key: string, spec: string, n: number, includeResolved: boolean) =>
+    items(
+      await request<Page<CommentThreadView> | CommentThreadView[]>(
+        `${S(key, spec)}/revisions/${n}/comments${includeResolved ? '?includeResolved=true' : ''}`,
+      ),
+    ),
+  addComment: (
+    key: string,
+    spec: string,
+    n: number,
+    input: { anchor: Anchor; body: string; parentId?: string },
+  ) =>
+    request<CommentView>(`${S(key, spec)}/revisions/${n}/comments`, {
+      method: 'POST',
+      body: input,
+    }),
+  editComment: (key: string, id: string, body: string, version: number) =>
+    request<CommentView>(`${P(key)}/comments/${enc(id)}`, {
+      method: 'PATCH',
+      body: { body },
+      ifMatch: version,
+    }),
+  resolveThread: (key: string, threadId: string, resolved: boolean) =>
+    request<CommentThreadView>(`${P(key)}/comment-threads/${enc(threadId)}/resolve`, {
+      method: 'POST',
+      body: { resolved },
+    }),
+
+  questions: async (key: string, filter: QuestionFilter = {}) =>
+    items(
+      await request<Page<QuestionView> | QuestionView[]>(
+        `${P(key)}/questions${queryString({
+          spec: filter.spec,
+          task: filter.task,
+          status: filter.status,
+          blocking: filter.blocking === undefined ? undefined : String(filter.blocking),
+        })}`,
+      ),
+    ),
+  askQuestion: (
+    key: string,
+    input: { spec: string; anchor?: Anchor | null; text: string; blocking: boolean },
+  ) =>
+    request<QuestionView>(`${P(key)}/questions`, {
+      method: 'POST',
+      body: input.anchor ? input : { spec: input.spec, text: input.text, blocking: input.blocking },
+    }),
+  answerQuestion: (key: string, id: string, answer: string, version: number) =>
+    request<QuestionView>(`${P(key)}/questions/${enc(id)}/answer`, {
+      method: 'POST',
+      body: { answer },
+      ifMatch: version,
+    }),
+  reopenQuestion: (key: string, id: string, version: number) =>
+    request<QuestionView>(`${P(key)}/questions/${enc(id)}/reopen`, {
+      method: 'POST',
+      ifMatch: version,
+    }),
+  decisionFromQuestion: (key: string, id: string) =>
+    request<DecisionView>(`${P(key)}/questions/${enc(id)}/decision`, { method: 'POST' }),
+  draftFromQuestion: (key: string, id: string) =>
+    request<SpecView>(`${P(key)}/questions/${enc(id)}/draft`, { method: 'POST' }),
+
+  audit: (key: string, filter: AuditFilter, cursor?: string | null, limit = 50) =>
+    request<Page<AuditEntryView>>(`${P(key)}/audit${auditQuery(filter, { cursor, limit })}`),
+  auditExportUrl: (key: string, filter: AuditFilter, format: 'csv' | 'json') =>
+    `${P(key)}/audit/export${auditQuery(filter, { format })}`,
+  history: async (key: string, objectType: string, objectId: string) =>
+    items(
+      await request<Page<AuditEntryView> | AuditEntryView[]>(
+        `${P(key)}/history/${enc(objectType)}/${enc(objectId)}`,
+      ),
+    ),
+  verifyAudit: () => request<AuditVerifyResult>('/api/v1/audit/verify'),
 };
+
+/** List endpoints may answer `{ items, nextCursor }` or a bare array; accept both. */
+function items<T>(res: Page<T> | T[]): T[] {
+  return Array.isArray(res) ? res : res.items;
+}
 
 /** `?a=1&b=2` from defined, non-empty values; empty string when nothing is set. */
 export function queryString(params: Record<string, string | number | undefined | null>): string {

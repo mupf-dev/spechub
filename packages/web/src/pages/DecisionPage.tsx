@@ -14,6 +14,7 @@ import {
 import { LinkChips, LinkPicker, OriginText } from '../components/decisions';
 import { useShortcuts } from '../components/shortcuts';
 import { formatDate, t } from '../i18n';
+import { decisionObjectId, historyPath } from '../lib/audit';
 import { decisionActions, decisionPath, fromView, sortKeys } from '../lib/decision';
 
 const DecisionForm = lazy(() => import('../components/DecisionForm'));
@@ -205,6 +206,9 @@ export function DecisionPage() {
         <a className="button" href={api.decisionExportUrl(key, v.key)} download>
           {t('decision.export')}
         </a>
+        <Link className="button" to={historyPath(key, 'decision', decisionObjectId(key, v.key))}>
+          {t('history.decision')}
+        </Link>
       </div>
 
       {actions.decide && !editing && candidates.length > 0 && (
