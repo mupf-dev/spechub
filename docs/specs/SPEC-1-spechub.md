@@ -439,6 +439,31 @@ steps 1–9) runs on a fresh installation.
 Given a fresh installation, when the automated acceptance test runs, then all nine steps
 pass.
 
+### REQ-1.28 [Must]
+
+A project can be run by a single person (solo mode). A project admin can enable it per
+project: the author may approve their own revisions and accept their own decisions, one
+approval suffices, and unresolved comments or open blocking questions do not block an
+approval but require an explicit override with a reason. The override and its reason are
+recorded in the audit log and shown on the revision. Agents never get these rights. The
+default remains team mode.
+
+#### AC-1.28.1
+
+Given solo mode and an unresolved comment by the author, when the author approves their own
+revision with an override reason, then the revision is approved and the audit entry contains
+the override and the reason.
+
+#### AC-1.28.2
+
+Given solo mode, when the override is requested without a reason, then the approval is
+rejected with a hint to give a reason or resolve the comments.
+
+#### AC-1.28.3
+
+Given solo mode, when an agent tries to approve or accept, then it is rejected with
+`HUMAN_APPROVAL_REQUIRED`.
+
 ## Constraints
 
 - TypeScript throughout, single repository.
