@@ -59,10 +59,20 @@ fix was needed. (The first UI attempt failed in the harness only: Chromium upgra
 requests to non-localhost host names to https; the browser now runs in the app container's
 network namespace and reaches the UI as `http://localhost:3000`.)
 
-**c) Manual checks on an internet-facing test instance** (not automated, no recorded evidence in
-this repository): approval flow with two real users, solo-mode override, MCP access from outside
-with an agent token, webhook SSRF block for private targets. These were carried out by hand during
-development and behaved as specified.
+**c) Scripted checks against an internet-facing test instance** (behind a reverse proxy with basic
+auth; run with curl from outside, results not stored in this repository):
+
+- Approval flow with two dev-login users: author approval rejected, approval blocked by an open
+  comment, approved after resolving it; audit lists all 7 steps with the right person.
+- Solo mode: approval with an open own comment rejected with `APPROVAL_BLOCKED` without a reason,
+  approved with an override reason (`approvedWithOverride: true`).
+- Plans/coverage: plan and task created, coverage reported 1 of 3 requirements covered.
+- MCP from outside: 401 without token; with a `propose` token 15 tools listed and
+  `get_context_bundle` returned the bundle (MCP protocol version 2025-06-18; a hand-made request
+  with the 2026-07-28 header but without the required `_meta` envelope was rejected by the SDK, as
+  the spec demands). The test token was revoked afterwards.
+- Webhooks: a private target address was rejected (`VALIDATION_FAILED`); security headers (CSP,
+  HSTS) present.
 
 ## 3. Decisions still `Proposed`
 
@@ -127,4 +137,4 @@ with 11 requirements / 12 criteria) and **20 decisions** (ADR-1 … ADR-20). The
   directly on the build box. The CI path (job container joins the compose network) is untested.
 - **Load and multi-instance operation**, backup/restore procedure and upgrade migrations across
   versions were not exercised.
-- **Manual checks (section 2c)** have no automated record.
+- **Checks against the test instance (section 2c)** are scripted curl runs whose output is not stored in the repository.
