@@ -103,9 +103,16 @@ function HelpOverlay({ shortcuts, onClose }: { shortcuts: Shortcut[]; onClose: (
             .map((r) => (
               <tr key={r.keys}>
                 <td>
-                  {r.keys.split(' ').map((k, i) => (
-                    <kbd key={i}>{k}</kbd>
-                  ))}
+                  {r.keys.split(' ').map((k, i) =>
+                    /^[A-Z]$/.test(k) ? (
+                      // Shifted letters (e.g. `J`): shown as Shift + j.
+                      <span key={i}>
+                        <kbd>{t('keys.shift')}</kbd>+<kbd>{k.toLowerCase()}</kbd>
+                      </span>
+                    ) : (
+                      <kbd key={i}>{k}</kbd>
+                    ),
+                  )}
                 </td>
                 <td>{t(r.label)}</td>
               </tr>

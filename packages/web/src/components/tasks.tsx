@@ -9,7 +9,6 @@ import type {
   TaskSummary,
 } from '../api/types';
 import { formatDate, t } from '../i18n';
-import { requirementPath } from '../lib/decision';
 import {
   boardMove,
   groupByStatus,
@@ -23,6 +22,7 @@ import {
 } from '../lib/tasks';
 import { ChangeBadge, priorityLabel } from './common';
 import { TextDiff } from './diff';
+import { RefChip } from './refs';
 
 export const taskStatusLabel = (s: TaskStatus) => t(`taskStatus.${s}` as const);
 
@@ -71,31 +71,38 @@ export function EvidenceTypeTag({ type }: { type: EvidenceType }) {
   );
 }
 
-/** Requirement/criterion keys as chips linking to the spec page (trace panel). */
+/**
+ * Requirement/criterion keys as reference chips linking to the spec page (Verknüpfungen
+ * panel); `removed` keys are struck through and link to the spec's orphan block.
+ */
 export function TaskLinkChips({
   project,
   spec,
   keys,
+  removed,
+  revision,
+  tabIndex,
 }: {
   project: string;
   spec: string;
   keys: string[];
+  removed?: Set<string>;
+  revision?: number | null;
+  tabIndex?: number;
 }) {
   if (!keys.length) return <span className="muted">–</span>;
   return (
     <span className="chips">
       {keys.map((k) => (
-        <Link
+        <RefChip
           key={k}
-          className="chip"
-          to={
-            k.startsWith('REQ-')
-              ? requirementPath(project, k, spec)
-              : `/projects/${encodeURIComponent(project)}/specs/${encodeURIComponent(spec)}#${encodeURIComponent(k)}`
-          }
-        >
-          {k}
-        </Link>
+          project={project}
+          refKey={k}
+          spec={spec}
+          state={removed?.has(k) ? 'removed' : null}
+          revision={revision}
+          tabIndex={tabIndex}
+        />
       ))}
     </span>
   );
@@ -110,10 +117,19 @@ export function TaskBoard({
   project,
   tasks,
   layout,
+  spec,
+  removed,
+  revision,
 }: {
   project: string;
   tasks: TaskSummary[];
   layout: BoardLayout;
+  /** Spec of the plan (requirement chips). */
+  spec?: string;
+  /** Requirement keys that the latest approved revision no longer contains. */
+  removed?: Set<string>;
+  /** Latest approved revision (for the „In r{n} entfernt“ text). */
+  revision?: number | null;
 }) {
   const groups = groupByStatus(tasks);
   const sizes = groups.map((g) => g.tasks.length);
@@ -168,35 +184,46 @@ export function TaskBoard({
                 const isActive = active.col === col && active.row === row;
                 return (
                   <li key={x.key}>
-                    <Link
-                      ref={(el) => {
-                        if (el) refs.current.set(`${col}:${row}`, el);
-                        else refs.current.delete(`${col}:${row}`);
-                      }}
-                      to={taskPath(project, x.key)}
-                      className={`task-card${x.stale ? ' is-stale' : ''}`}
-                      tabIndex={isActive ? 0 : -1}
-                      onFocus={() => setPos({ col, row })}
-                      onKeyDown={(e) => onKeyDown(e, { col, row })}
-                    >
-                      <span className="task-card-head">
-                        <code>{x.key}</code>
-                        {x.stale && <StaleBadge />}
-                        {x.evidenceCount > 0 && (
-                          <span
-                            className="badge ev-count"
-                            title={t('task.evidenceCount', { n: x.evidenceCount })}
-                          >
-                            ✓ {x.evidenceCount}
-                          </span>
-                        )}
-                      </span>
-                      <span className="task-card-title">{x.title}</span>
+                    <div className={`task-card${x.stale ? ' is-stale' : ''}`}>
+                      <Link
+                        ref={(el) => {
+                          if (el) refs.current.set(`${col}:${row}`, el);
+                          else refs.current.delete(`${col}:${row}`);
+                        }}
+                        to={taskPath(project, x.key)}
+                        className="task-card-link"
+                        tabIndex={isActive ? 0 : -1}
+                        onFocus={() => setPos({ col, row })}
+                        onKeyDown={(e) => onKeyDown(e, { col, row })}
+                      >
+                        <span className="task-card-head">
+                          <code>{x.key}</code>
+                          {x.stale && <StaleBadge />}
+                          {x.evidenceCount > 0 && (
+                            <span
+                              className="badge ev-count"
+                              title={t('task.evidenceCount', { n: x.evidenceCount })}
+                            >
+                              ✓ {x.evidenceCount}
+                            </span>
+                          )}
+                        </span>
+                        <span className="task-card-title">{x.title}</span>
+                      </Link>
                       <span className="task-card-meta muted small">
                         <AssigneeText assignee={x.assignee} />
-                        {x.requirements.length > 0 && ` · ${x.requirements.join(', ')}`}
+                        {x.requirements.length > 0 && spec && (
+                          <TaskLinkChips
+                            project={project}
+                            spec={spec}
+                            keys={x.requirements}
+                            removed={removed}
+                            revision={revision}
+                            tabIndex={isActive ? 0 : -1}
+                          />
+                        )}
                       </span>
-                    </Link>
+                    </div>
                   </li>
                 );
               })}

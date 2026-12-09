@@ -9,14 +9,13 @@ import type {
   RevisionSummary,
   SpecContent,
 } from '../../api/types';
-import { ErrorBox, Loading, Markdown, priorityLabel } from '../../components/common';
+import { coverageLabel, ErrorBox, Loading, Markdown, priorityLabel } from '../../components/common';
 import { t } from '../../i18n';
-import { requirementPath } from '../../lib/decision';
 import { coverageSegments, coverageSummary, filterCoverage } from '../../lib/coverage';
 import { isContributor } from '../../lib/review';
-import { taskPath } from '../../lib/tasks';
+import { RefChip, TaskChips } from '../../components/refs';
 
-export const coverageLabel = (s: CoverageStatus) => t(`coverage.${s}` as const);
+export { coverageLabel };
 
 function CoverageBadge({ status }: { status: CoverageStatus }) {
   return <span className={`badge cov-${status}`}>{coverageLabel(status)}</span>;
@@ -52,19 +51,6 @@ function SummaryBar({ title, counts }: { title: string; counts: CoverageCounts }
   );
 }
 
-function TaskLinks({ project, tasks }: { project: string; tasks: string[] }) {
-  if (!tasks.length) return null;
-  return (
-    <span className="chips">
-      {tasks.map((k) => (
-        <Link key={k} className="chip" to={taskPath(project, k)}>
-          {k}
-        </Link>
-      ))}
-    </span>
-  );
-}
-
 /**
  * Coverage of a spec revision (REQ-1.12): summary bars, requirement rows with nested criteria
  * coloured uncovered/covered/done/evidenced, filter "only uncovered", links to tasks.
@@ -92,6 +78,11 @@ export function CoveragePanel({
     enabled: latestApproved !== null,
   });
   const revNo = coverage.data?.revision ?? shown;
+  const tasks = useQuery({
+    queryKey: ['tasks', project, { spec }],
+    queryFn: () => api.tasks(project, { spec }),
+  });
+  const taskMap = new Map((tasks.data ?? []).map((x) => [x.key, x] as const));
   const content = useQuery({
     queryKey: ['spec', project, spec, revNo],
     queryFn: () => api.revision(project, spec, revNo!),
@@ -164,12 +155,10 @@ export function CoveragePanel({
           {rows.map((r) => (
             <li key={r.key} className={`cov-row cov-row-${r.status}`}>
               <div className="cov-head">
-                <Link to={requirementPath(project, r.key, spec)}>
-                  <code>{r.key}</code>
-                </Link>{' '}
+                <RefChip project={project} refKey={r.key} kind="req" spec={spec} />{' '}
                 <span className={`badge prio-${r.priority}`}>{priorityLabel(r.priority)}</span>
                 <CoverageBadge status={r.status} />
-                <TaskLinks project={project} tasks={r.tasks} />
+                <TaskChips project={project} keys={r.tasks} tasks={taskMap} />
               </div>
               {texts.get(r.key) && <Markdown source={texts.get(r.key)!} className="small" />}
               {r.criteria.length > 0 && (
@@ -177,8 +166,9 @@ export function CoveragePanel({
                   {r.criteria.map((c) => (
                     <li key={c.key} className={`cov-row cov-row-${c.status}`}>
                       <div className="cov-head">
-                        <code>{c.key}</code> <CoverageBadge status={c.status} />
-                        <TaskLinks project={project} tasks={c.tasks} />
+                        <RefChip project={project} refKey={c.key} kind="ac" spec={spec} />{' '}
+                        <CoverageBadge status={c.status} />
+                        <TaskChips project={project} keys={c.tasks} tasks={taskMap} />
                       </div>
                       {texts.get(c.key) && (
                         <Markdown source={texts.get(c.key)!} className="small" />

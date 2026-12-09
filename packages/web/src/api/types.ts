@@ -250,6 +250,8 @@ export type DecisionSummary = {
   specs: string[];
   requirements: string[];
   origin: DecisionOrigin;
+  /** Plain-text excerpt of the decision text (UX B1); optional for older servers. */
+  excerpt?: string;
 };
 
 export type DecisionFilter = {
@@ -259,17 +261,28 @@ export type DecisionFilter = {
   scope?: DecisionScope;
 };
 
+/**
+ * Where a requirement stands (UX B2/B3): in the latest approved revision, only in earlier
+ * approved ones, or only in never-approved revisions.
+ */
+export type RequirementState = 'current' | 'removed' | 'draft_only';
+
 export type RequirementTrace = {
   key: string;
   spec: string;
   priority: Priority;
   text: string;
   revision: number;
+  /** UX B3; optional for older servers. */
+  latestApprovedRevision?: number | null;
+  state?: RequirementState;
   criteria: { key: string; text: string }[];
   decisions: DecisionSummary[];
   /** Phase 4; optional so a phase-3 server still renders. */
   tasks?: RequirementTraceTask[];
 };
+
+export type TraceEvidence = { type: EvidenceType; url: string; label: string | null };
 
 /** `evidence` is read as count, boolean or list (not fixed by the contract, see UI notes). */
 export type RequirementTraceTask = {
@@ -278,6 +291,24 @@ export type RequirementTraceTask = {
   stale: boolean;
   evidence: number | boolean | unknown[];
   title?: string;
+  /** UX B4. */
+  plan?: string;
+  evidenceItems?: TraceEvidence[];
+};
+
+/** What a decision affects (UX B2, `GET …/decisions/:adr/trace`). */
+export type DecisionTrace = {
+  decision: DecisionSummary;
+  specs: { key: string; title: string; latestApprovedRevision: number | null }[];
+  requirements: {
+    key: string;
+    spec: string;
+    priority: Priority;
+    text: string;
+    revision: number;
+    state: RequirementState;
+  }[];
+  tasks: RequirementTraceTask[];
 };
 
 export type SpecTrace = {
@@ -286,8 +317,16 @@ export type SpecTrace = {
   requirements: { key: string; decisions: string[] }[];
 };
 
-export type SearchType = 'spec' | 'decision' | 'requirement' | 'task';
-export const SEARCH_TYPES: SearchType[] = ['spec', 'requirement', 'decision', 'task'];
+/** `criterion` and `plan` hits only come from exact key matches (UX B5). */
+export type SearchType = 'spec' | 'decision' | 'requirement' | 'task' | 'criterion' | 'plan';
+export const SEARCH_TYPES: SearchType[] = [
+  'spec',
+  'requirement',
+  'criterion',
+  'decision',
+  'plan',
+  'task',
+];
 export type SearchHit = {
   type: SearchType;
   key: string;
@@ -579,13 +618,23 @@ export type CoverageView = {
  */
 export type TaskTraceView = {
   task?: TaskView;
+  /** Revision the texts come from (latest approved). */
+  revision?: number;
   requirements?: {
     key: string;
     priority?: Priority;
     text: string;
     criteria?: { key: string; text: string }[];
+    revision?: number;
+    removed?: boolean;
   }[];
-  criteria?: { key: string; text: string; requirement?: string }[];
+  criteria?: {
+    key: string;
+    text: string;
+    requirement?: string;
+    revision?: number;
+    removed?: boolean;
+  }[];
   decisions?: DecisionSummary[];
 };
 

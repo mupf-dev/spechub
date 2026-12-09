@@ -59,6 +59,11 @@ export type DecisionSummary = {
   specs: string[];
   requirements: string[];
   origin: DecisionOrigin;
+  /**
+   * Plain-text excerpt of the "Decision" section: its first paragraph (or first list item),
+   * Markdown stripped, at most 280 characters (`…` when cut). Empty when there is no text.
+   */
+  excerpt: string;
 };
 
 export type DecisionFilter = {
@@ -136,7 +141,76 @@ export function toDecisionSummary(d: DecisionRow): DecisionSummary {
     specs: d.specs,
     requirements: d.requirements,
     origin: originOf(d),
+    excerpt: decisionExcerpt(d.decision),
   };
+}
+
+export const EXCERPT_MAX = 280;
+
+/** Inline Markdown → plain text (links/images keep their text, emphasis and code marks go). */
+function stripInline(s: string): string {
+  return s
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]*)\]\[[^\]]*\]/g, '$1')
+    .replace(/<[^>]+>/g, '')
+    .replace(/`+([^`]*)`+/g, '$1')
+    .replace(/(\*\*|__)(.+?)\1/g, '$2')
+    .replace(/(^|[^\w*])[*_]([^*_\s][^*_]*?)[*_](?=[^\w*]|$)/g, '$1$2')
+    .replace(/~~(.+?)~~/g, '$1')
+    .replace(/\\([\\`*_{}[\]()#+\-.!>~|])/g, '$1');
+}
+
+const LIST_ITEM = /^\s{0,3}(?:[-*+]|\d{1,9}[.)])\s+/;
+
+/**
+ * Plain-text excerpt of a decision text (B1, docs/ux/traceability-ux.md): the first paragraph,
+ * or the first item of a list when the first block is a list. Headings, fenced code, block
+ * quote marks and tables are skipped or stripped; cut at a word boundary with `…`.
+ */
+export function decisionExcerpt(markdown: string, max = EXCERPT_MAX): string {
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  const block: string[] = [];
+  let fence: string | null = null;
+  let list = false;
+  for (const raw of lines) {
+    const f = /^\s{0,3}(`{3,}|~{3,})/.exec(raw);
+    if (fence) {
+      if (f && f[1]![0] === fence[0] && f[1]!.length >= fence.length) fence = null;
+      continue;
+    }
+    if (f) {
+      if (block.length) break;
+      fence = f[1]!;
+      continue;
+    }
+    const line = raw.replace(/^\s{0,3}>\s?/, '');
+    if (line.trim() === '') {
+      if (block.length) break;
+      continue;
+    }
+    if (/^\s{0,3}#{1,6}(\s|$)/.test(line) || /^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) {
+      if (block.length) break;
+      continue;
+    }
+    if (/^\s*\|/.test(line) || /^\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(line)) {
+      if (block.length) break;
+      continue;
+    }
+    if (LIST_ITEM.test(line)) {
+      if (block.length && list) break; // next item: the excerpt is the first item only
+      if (block.length) break;
+      list = true;
+      block.push(line.replace(LIST_ITEM, ''));
+      continue;
+    }
+    block.push(line.trim());
+  }
+  const text = stripInline(block.join(' ')).replace(/\s+/g, ' ').trim();
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:.\-–]+$/, '')}…`;
 }
 
 function toDocument(v: DecisionView): DecisionDocument {
@@ -162,7 +236,7 @@ function toDocument(v: DecisionView): DecisionDocument {
 // ---------------------------------------------------------------------------------------------
 // Loading and guards
 
-async function loadDecision(
+export async function loadDecision(
   db: Exec,
   project: ProjectRow,
   key: string,

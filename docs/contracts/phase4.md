@@ -155,3 +155,11 @@ criteria?: [{ key, text, requirement? }], decisions?: DecisionSummary[] }`; miss
     revision selector offers approved and superseded revisions. Requirement/criterion texts
     come from `GET .../revisions/:n` (coverage rows carry no texts).
 13. **Search**: hits with `type: 'task'` are grouped as "Aufgaben" and open the task page.
+14. **Traceability UX additions** (docs/ux/traceability-ux.md, B3/B4, additive):
+    `RequirementTrace` gains `latestApprovedRevision: number | null` and
+    `state: 'current' | 'removed' | 'draft_only'` (current = in the latest approved revision;
+    removed = only in earlier approved ones; draft_only = never approved) and accepts
+    `?revision=n` (texts and criteria from revision n, 404 when the requirement is not in it).
+    Without `revision` the texts come from the latest approved revision containing it, else
+    the latest revision. `TraceTask` (requirement and decision traces) gains `plan` and
+    `evidenceItems: [{ type, url, label }]`; `evidence` stays the count.

@@ -829,7 +829,15 @@ describe('traceability, questions, references, search, history', () => {
     });
     const trace = await getRequirementTrace(ctx(t.reader), t.key, 'REQ-1.2');
     expect(trace.tasks).toEqual([
-      { key: 'TASK-1', title: 'Invoices', status: 'todo', stale: false, evidence: 1 },
+      {
+        key: 'TASK-1',
+        title: 'Invoices',
+        status: 'todo',
+        stale: false,
+        plan: 'PLAN-1',
+        evidence: 1,
+        evidenceItems: [{ type: 'pr', url: 'https://git.example/pr/2', label: null }],
+      },
     ]);
     expect((await getRequirementTrace(ctx(t.reader), t.key, 'REQ-1.1')).tasks).toEqual([]);
     const d = await proposeDecision(ctx(t.contributor), t.key, {

@@ -290,7 +290,7 @@ describe('search and external references via REST', () => {
       expect.objectContaining({ type: 'decision', key: 'ADR-1', project: key }),
     ]);
     expectProblem(
-      await call(app, rita, 'GET', `/api/v1/search?q=x&types=plan`),
+      await call(app, rita, 'GET', `/api/v1/search?q=x&types=bogus`),
       400,
       'VALIDATION_FAILED',
     );

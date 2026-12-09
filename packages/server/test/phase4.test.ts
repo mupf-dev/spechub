@@ -367,7 +367,15 @@ describe('plans and tasks (REST)', () => {
 
     const trace = await call(app, rita, 'GET', `${P()}/requirements/REQ-1.2/trace`);
     expect(trace.json().tasks).toEqual([
-      { key: 'TASK-1', title: 'Invoices', status: 'todo', stale: false, evidence: 0 },
+      {
+        key: 'TASK-1',
+        title: 'Invoices',
+        status: 'todo',
+        stale: false,
+        plan: 'PLAN-1',
+        evidence: 0,
+        evidenceItems: [],
+      },
     ]);
     const tt = await call(app, rita, 'GET', `${P()}/tasks/TASK-1/trace`);
     expect(tt.json()).toMatchObject({

@@ -22,6 +22,7 @@ import type {
   ExternalRefInput,
   ExternalRefView,
   RequirementTrace,
+  DecisionTrace,
   SearchHit,
   SearchType,
   SpecTrace,
@@ -241,8 +242,11 @@ export const api = {
     request<DecisionView>(`${D(key, adr)}/links`, { method: 'PUT', body: links, ifMatch: version }),
   decisionExportUrl: (key: string, adr: string) => `${D(key, adr)}/export`,
 
-  requirementTrace: (key: string, req: string) =>
-    request<RequirementTrace>(`${P(key)}/requirements/${enc(req)}/trace`),
+  requirementTrace: (key: string, req: string, revision?: number) =>
+    request<RequirementTrace>(
+      `${P(key)}/requirements/${enc(req)}/trace${revision !== undefined ? `?revision=${revision}` : ''}`,
+    ),
+  decisionTrace: (key: string, adr: string) => request<DecisionTrace>(`${D(key, adr)}/trace`),
   specTrace: (key: string, spec: string) => request<SpecTrace>(`${S(key, spec)}/trace`),
 
   search: async (q: string, opts: { project?: string; types?: SearchType[] } = {}) => {

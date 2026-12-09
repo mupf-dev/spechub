@@ -6,6 +6,7 @@ import { api } from '../api/client';
 import { t } from '../i18n';
 import { flattenGroups, groupHits, hitPath, isSearchable, snippetParts } from '../lib/search';
 import { ErrorBox, Loading } from './common';
+import { RefChip } from './refs';
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -45,7 +46,7 @@ export const SearchBox = forwardRef<HTMLInputElement>(function SearchBox(_props,
     enabled: open && isSearchable(debounced),
     staleTime: 30_000,
   });
-  const groups = groupHits(result.data ?? []);
+  const groups = groupHits(result.data ?? [], debounced);
   const flat = flattenGroups(groups);
   // Hits without a project only resolve against the project they were searched in.
   const pathOf = (h: SearchHit) => hitPath(h, scope ?? null);
@@ -130,7 +131,9 @@ export const SearchBox = forwardRef<HTMLInputElement>(function SearchBox(_props,
             {groups.map((g) => (
               <div key={g.type} role="group" aria-labelledby={`${listId}-${g.type}`}>
                 <div className="search-group" id={`${listId}-${g.type}`} role="presentation">
-                  {t(`search.group.${g.type}` as const)} ({g.hits.length})
+                  {g.type === 'goto'
+                    ? t('search.group.goto')
+                    : `${t(`search.group.${g.type}` as const)} (${g.hits.length})`}
                 </div>
                 {g.hits.map((h) => {
                   const i = flat.indexOf(h);
@@ -146,13 +149,29 @@ export const SearchBox = forwardRef<HTMLInputElement>(function SearchBox(_props,
                       onMouseEnter={() => setActive(i)}
                       onClick={() => go(h)}
                     >
-                      <div>
-                        <code>{h.key}</code> {h.title}
-                        {h.project && h.project !== project && (
-                          <span className="badge">{h.project}</span>
-                        )}
-                      </div>
-                      {h.snippet && (
+                      {g.type === 'goto' ? (
+                        <div className="search-goto">
+                          <strong>{t('search.goto', { key: h.key })}</strong>{' '}
+                          <RefChip
+                            project={h.project ?? scope ?? ''}
+                            refKey={h.key}
+                            title={h.title}
+                            noLink
+                            peek={false}
+                          />
+                          {h.project && h.project !== project && (
+                            <span className="badge">{h.project}</span>
+                          )}
+                        </div>
+                      ) : (
+                        <div>
+                          <code>{h.key}</code> {h.title}
+                          {h.project && h.project !== project && (
+                            <span className="badge">{h.project}</span>
+                          )}
+                        </div>
+                      )}
+                      {g.type !== 'goto' && h.snippet && (
                         <div className="muted small snippet">
                           {snippetParts(h.snippet).map((p, j) =>
                             p.mark ? <mark key={j}>{p.text}</mark> : <span key={j}>{p.text}</span>,
