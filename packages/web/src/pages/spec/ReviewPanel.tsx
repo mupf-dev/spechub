@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../api/client';
 import type { ProjectView, SpecView } from '../../api/types';
@@ -6,7 +6,17 @@ import { anchorLabel } from '../../components/comments';
 import { ConflictOrError, ErrorBox, Loading } from '../../components/common';
 import { formatDate, t } from '../../i18n';
 import { anchorDomId, commentDomId, questionDomId, threadDomId } from '../../lib/anchors';
-import { eligibleReviewers, gateReasons, isContributor, isMaintainerRole } from '../../lib/review';
+import {
+  canOverride,
+  eligibleReviewers,
+  gateReasons,
+  isContributor,
+  isMaintainerRole,
+  isSolo,
+  MAX_OVERRIDE_REASON,
+  overrideReason,
+  overrides,
+} from '../../lib/review';
 
 /** Scrolls to and focuses the first existing element of `ids`; false if none is on the page. */
 export function focusFirst(ids: string[]): boolean {
@@ -19,6 +29,68 @@ export function focusFirst(ids: string[]): boolean {
     }
   }
   return false;
+}
+
+/** Dialog asking for the reason of a solo-mode override (REQ-1.28, ADR-20). */
+function OverrideDialog({
+  pending,
+  error,
+  onConfirm,
+  onClose,
+}: {
+  pending: boolean;
+  error: unknown;
+  onConfirm: (reason: string) => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [text, setText] = useState('');
+  const [touched, setTouched] = useState(false);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open && typeof d.showModal === 'function') d.showModal();
+  }, []);
+  const reason = overrideReason(text);
+  return (
+    <dialog ref={ref} className="dialog" onClose={onClose} aria-labelledby="override-title">
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setTouched(true);
+          if (reason) onConfirm(reason);
+        }}
+      >
+        <h2 id="override-title">{t('review.overrideTitle')}</h2>
+        <p className="small">{t('review.overrideExplain')}</p>
+        <label>
+          {t('review.overrideReason')}
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={4}
+            maxLength={MAX_OVERRIDE_REASON}
+            required
+            autoFocus
+          />
+        </label>
+        {touched && !reason && (
+          <p className="error small" role="alert">
+            {t('review.overrideReasonRequired')}
+          </p>
+        )}
+        <ErrorBox error={error} />
+        <div className="actions">
+          <button type="submit" className="primary" disabled={pending}>
+            {t('review.overrideApprove')}
+          </button>
+          <button type="button" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
 }
 
 /**
@@ -42,6 +114,8 @@ export function ReviewPanel({
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [missing, setMissing] = useState<string | null>(null);
+  const [overriding, setOverriding] = useState(false);
+  const solo = isSolo(project);
 
   const reviewKey = ['review', key, s.key, r.number];
   const review = useQuery({
@@ -63,8 +137,9 @@ export function ReviewPanel({
     },
   });
   const approve = useMutation({
-    mutationFn: () => api.transition(key, s.key, r.number, 'approve', r.version),
+    mutationFn: (reason?: string) => api.approve(key, s.key, r.number, r.version, reason),
     onSuccess: async (v) => {
+      setOverriding(false);
       await qc.invalidateQueries({ queryKey: reviewKey });
       await qc.invalidateQueries({ queryKey: ['myReviews'] });
       await onApproved(v);
@@ -76,6 +151,8 @@ export function ReviewPanel({
   const required = v?.requiredApprovals ?? project.requiredApprovals;
   const approvals = v?.approvals ?? r.approvedBy.length;
   const gate = gateReasons(approve.error);
+  const overridable = solo && canOverride(approve.error, project);
+  const overridden = overrides(r.approvals);
 
   const startPicking = () => {
     setPicked(v?.reviewers.map((x) => x.userId) ?? []);
@@ -95,6 +172,20 @@ export function ReviewPanel({
           {t('review.approvals', { x: approvals, y: required })}
         </span>
       </div>
+      {solo && <p className="muted small">{t('review.soloNote')}</p>}
+      {r.approvedWithOverride && (
+        <div className="alert warn" role="note">
+          <span className="badge status-approved">{t('review.soloOverrideBadge')}</span>
+          <ul className="plain">
+            {overridden.map((a) => (
+              <li key={a.userId}>
+                {t('review.overrideBy', { who: a.displayName, date: formatDate(a.approvedAt) })}{' '}
+                <q>{a.overrideReason}</q>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {review.isPending && review.fetchStatus !== 'idle' && <Loading />}
       <ErrorBox error={review.error} />
       {!review.isPending && !v && <p className="muted small">{t('review.none')}</p>}
@@ -180,7 +271,7 @@ export function ReviewPanel({
             disabled={approve.isPending}
             onClick={() => {
               setMissing(null);
-              approve.mutate();
+              approve.mutate(undefined);
             }}
           >
             {t('spec.approve')}
@@ -188,8 +279,8 @@ export function ReviewPanel({
         </div>
       )}
       {gate ? (
-        <div className="alert error" role="alert">
-          <strong>{t('review.blocked')}</strong>
+        <div className={`alert ${overridable ? 'warn' : 'error'}`} role="alert">
+          <strong>{overridable ? t('review.soloOpenPoints') : t('review.blocked')}</strong>
           <ul className="plain">
             {gate.openComments.map((c) => {
               const label = c.anchor
@@ -233,10 +324,27 @@ export function ReviewPanel({
               );
             })}
           </ul>
-          {approve.error instanceof ApiError && approve.error.problem.hint && (
-            <p>
-              <span className="muted">{t('error.hint')}:</span> {approve.error.problem.hint}
-            </p>
+          {overridable ? (
+            <>
+              <p>{t('review.soloHint')}</p>
+              <div className="actions">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={approve.isPending}
+                  onClick={() => setOverriding(true)}
+                >
+                  {t('review.overrideApprove')}
+                </button>
+              </div>
+            </>
+          ) : (
+            approve.error instanceof ApiError &&
+            approve.error.problem.hint && (
+              <p>
+                <span className="muted">{t('error.hint')}:</span> {approve.error.problem.hint}
+              </p>
+            )
           )}
           {missing && <p className="small">{t('review.notFound', { id: missing })}</p>}
         </div>
@@ -248,6 +356,14 @@ export function ReviewPanel({
             approve.reset();
             void qc.invalidateQueries({ queryKey: ['spec', key, s.key] });
           }}
+        />
+      )}
+      {overriding && (
+        <OverrideDialog
+          pending={approve.isPending}
+          error={gate ? null : approve.error}
+          onConfirm={(reason) => approve.mutate(reason)}
+          onClose={() => setOverriding(false)}
         />
       )}
     </section>

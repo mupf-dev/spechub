@@ -19,6 +19,17 @@ dates, `X-Requested-With: spechub`, one audit entry per write, permissions only 
   comment thread on the revision is unresolved or any open blocking question exists on the spec.
   Human-only and base checks stay as in phase 1. When the last required approval arrives, the
   revision becomes `approved` (supersede logic unchanged).
+- **Solo mode** (REQ-1.28, ADR-20, migration 0005): project setting `approvalMode: 'team'|'solo'`
+  (default `team`; `PATCH /projects/:key`, admin only, audited as `project.updated`). In `solo`
+  the effective required approvals is 1 and the author may approve (stored `requiredApprovals`/
+  `authorMayApprove` stay for switching back). Open points then need
+  `approveRevision(..., { override: { reason } })` (REST body `{ override: { reason } }`; reason
+  trimmed, 1..2000 chars, else `VALIDATION_FAILED` with hint). Without override →
+  `APPROVAL_BLOCKED` with the usual details plus `solo: true, overrideAllowed: true` and a solo
+  hint. Override in team mode → `VALIDATION_FAILED`. The override (reason, open points snapshot)
+  is stored on `revision_approvals` and written to the audit entry's `after.override`; it is only
+  recorded if there were open points. Agents: always `HUMAN_APPROVAL_REQUIRED`. Decisions have no
+  self-accept restriction, so the proposer may accept in both modes.
 - **Comments** anchored at `{ kind: 'section', key: 'context'|'goals'|'nonGoals'|'constraints'|'openQuestions' }`,
   `{ kind: 'requirement', key: 'REQ-n.m' }` or `{ kind: 'criterion', key: 'AC-n.m.k' }` on a
   specific revision. Threads: root comment + replies; resolve/reopen on the thread (by author
@@ -68,7 +79,9 @@ getObjectHistory(ctx, projectKey, objectType, objectId): Promise<AuditEntryView[
 exportAudit(ctx, projectKey | null, filter, format: 'csv'|'json'): AsyncIterable<string>
 verifyAuditChain(ctx): Promise<{ ok: boolean; checked: number; firstBrokenId: string | null }>  // workspace admin
 // Anchor = { kind: 'section'|'requirement'|'criterion'; key: string }
-// ReviewView = { revision, reviewers: {userId, displayName, approvedAt: string|null}[], requiredApprovals, approvals: number, open: boolean, requestedBy, requestedAt }
+// ReviewView = { revision, reviewers: {userId, displayName, approvedAt: string|null, override, overrideReason}[], requiredApprovals (effective), approvals: number, approvalDetails: ApprovalView[], approvedWithOverride, approvalMode, open: boolean, requestedBy, requestedAt }
+// ApprovalView = { userId, displayName, approvedAt, override: boolean, overrideReason: string|null, openPoints: {openComments, blockingQuestions}|null }
+// SpecView.revision additionally carries approvals: ApprovalView[] and approvedWithOverride: boolean
 // CommentView = { id, threadId, parentId, anchor, body, author, authorKind, createdAt, editedAt, version }
 // CommentThreadView = { id, anchor, resolved, resolvedBy, resolvedAt, comments: CommentView[] }
 // QuestionView = { id, spec: string|null, task: string|null, anchor: Anchor|null, text, blocking, status, askedBy, askedByKind, askedAt, answer, answeredBy, answeredAt, followUps: {type, key}[], version }

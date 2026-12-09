@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import type { ProjectRole } from '../actor.ts';
 import { appendAudit } from '../audit.ts';
 import { checkVersion, membershipOf, projectFor, type ServiceContext } from '../context.ts';
-import type { ProjectRow } from '../db/types.ts';
+import type { ApprovalMode, ProjectRow } from '../db/types.ts';
 import { DomainError, validation } from '../errors.ts';
 import { createProjectSchema, roleSchema, updateProjectSchema } from '../schemas.ts';
 import { isUniqueViolation, parseInput } from './input.ts';
@@ -13,6 +13,8 @@ export type ProjectView = {
   description: string;
   requiredApprovals: number;
   authorMayApprove: boolean;
+  /** `solo`: one approval suffices and the author may approve (REQ-1.28, ADR-20). */
+  approvalMode: ApprovalMode;
   version: number;
   createdAt: string;
   myRole: ProjectRole | null;
@@ -32,6 +34,7 @@ function toView(p: ProjectRow, myRole: ProjectRole | null): ProjectView {
     description: p.description,
     requiredApprovals: p.required_approvals,
     authorMayApprove: p.author_may_approve,
+    approvalMode: p.approval_mode,
     version: p.version,
     createdAt: p.created_at.toISOString(),
     myRole,
@@ -180,6 +183,7 @@ export async function updateProject(
         ...(data.description !== undefined && { description: data.description }),
         ...(data.requiredApprovals !== undefined && { required_approvals: data.requiredApprovals }),
         ...(data.authorMayApprove !== undefined && { author_may_approve: data.authorMayApprove }),
+        ...(data.approvalMode !== undefined && { approval_mode: data.approvalMode }),
         version: before.version + 1,
       })
       .where('id', '=', before.id)

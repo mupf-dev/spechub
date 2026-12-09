@@ -44,9 +44,28 @@ export type ProjectView = {
   description: string;
   requiredApprovals: number;
   authorMayApprove: boolean;
+  /** REQ-1.28: `solo` = one approval, author may approve, open points can be overridden. */
+  approvalMode: ApprovalMode;
   version: number;
   createdAt: string;
   myRole: ProjectRole | null;
+};
+
+export type ApprovalMode = 'team' | 'solo';
+
+export type OpenPoints = {
+  openComments: { id: string; anchor: Anchor }[];
+  blockingQuestions: { id: string }[];
+};
+
+/** One recorded approval, with a solo-mode override if any (REQ-1.28, ADR-20). */
+export type ApprovalView = {
+  userId: string;
+  displayName: string;
+  approvedAt: string;
+  override: boolean;
+  overrideReason: string | null;
+  openPoints: OpenPoints | null;
 };
 
 export type MemberView = {
@@ -103,6 +122,11 @@ export type RevisionView = {
   version: number;
 };
 
+export type RevisionDetailView = RevisionView & {
+  approvals: ApprovalView[];
+  approvedWithOverride: boolean;
+};
+
 export type SpecView = {
   key: string;
   number: number;
@@ -111,7 +135,7 @@ export type SpecView = {
   tags: string[];
   archived: boolean;
   version: number;
-  revision: RevisionView;
+  revision: RevisionDetailView;
   content: SpecContent;
   latestApprovedRevision: number | null;
 };
@@ -286,12 +310,21 @@ export type ExternalRefInput = { system: string; type: string; url: string; exte
 export type AnchorKind = 'section' | 'requirement' | 'criterion';
 export type Anchor = { kind: AnchorKind; key: string };
 
-export type ReviewerView = { userId: string; displayName: string; approvedAt: string | null };
+export type ReviewerView = {
+  userId: string;
+  displayName: string;
+  approvedAt: string | null;
+  override?: boolean;
+  overrideReason?: string | null;
+};
 export type ReviewView = {
   revision: number;
   reviewers: ReviewerView[];
   requiredApprovals: number;
   approvals: number;
+  approvalDetails?: ApprovalView[];
+  approvedWithOverride?: boolean;
+  approvalMode?: ApprovalMode;
   open: boolean;
   requestedBy: string;
   requestedAt: string;

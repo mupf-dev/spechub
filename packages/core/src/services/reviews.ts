@@ -7,7 +7,13 @@ import { parseInput } from './input.ts';
 import { buildReviewView, setReviewers, type ReviewView } from './review-store.ts';
 import { loadRevision, loadSpec, withRevision } from './specs.ts';
 
-export type { Anchor, ReviewView, ReviewerView, ApprovalBlockers } from './review-store.ts';
+export type {
+  Anchor,
+  ApprovalView,
+  ReviewView,
+  ReviewerView,
+  ApprovalBlockers,
+} from './review-store.ts';
 
 export type MyReviewItem = {
   project: string;
@@ -97,6 +103,7 @@ export async function listMyReviews(ctx: ServiceContext): Promise<MyReviewItem[]
     .select((eb) => [
       'p.key as projectKey',
       'p.required_approvals',
+      'p.approval_mode',
       's.number as specNumber',
       's.title as specTitle',
       'r.number as revision',
@@ -123,7 +130,7 @@ export async function listMyReviews(ctx: ServiceContext): Promise<MyReviewItem[]
     requestedBy: r.requested_by_label,
     requestedAt: r.requested_at.toISOString(),
     approvals: Number(r.approvals ?? 0),
-    requiredApprovals: r.required_approvals,
+    requiredApprovals: r.approval_mode === 'solo' ? 1 : r.required_approvals,
     approvedByMe: r.approved_at !== null,
   }));
 }

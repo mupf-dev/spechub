@@ -139,7 +139,10 @@ export const api = {
   updateProject: (
     key: string,
     input: Partial<
-      Pick<ProjectView, 'name' | 'description' | 'requiredApprovals' | 'authorMayApprove'>
+      Pick<
+        ProjectView,
+        'name' | 'description' | 'requiredApprovals' | 'authorMayApprove' | 'approvalMode'
+      >
     >,
     version: number,
   ) => request<ProjectView>(P(key), { method: 'PATCH', body: input, ifMatch: version }),
@@ -182,6 +185,13 @@ export const api = {
     request<SpecView>(`${S(key, spec)}/revisions/${n}/${action}`, {
       method: 'POST',
       ifMatch: version,
+    }),
+  /** Approve; `overrideReason` only in solo mode to override open points (REQ-1.28). */
+  approve: (key: string, spec: string, n: number, version: number, overrideReason?: string) =>
+    request<SpecView>(`${S(key, spec)}/revisions/${n}/approve`, {
+      method: 'POST',
+      ifMatch: version,
+      body: overrideReason === undefined ? {} : { override: { reason: overrideReason } },
     }),
   archive: (key: string, spec: string, version: number) =>
     request<SpecView>(`${S(key, spec)}/archive`, { method: 'POST', ifMatch: version }),

@@ -52,7 +52,7 @@ export function updateProject(
 ): Promise<ProjectView>; // admin
 export function listMembers(ctx, key): Promise<MemberView[]>;
 export function setMember(ctx, key, userId: string, role: ProjectRole | null): Promise<void>; // admin; null removes; last admin cannot be removed
-// ProjectView = { key, name, description, requiredApprovals, authorMayApprove, version, createdAt, myRole: ProjectRole | null }
+// ProjectView = { key, name, description, requiredApprovals, authorMayApprove, approvalMode: 'team'|'solo', version, createdAt, myRole: ProjectRole | null }  // approvalMode: REQ-1.28, see phase3.md "Solo mode"
 // MemberView = { userId, displayName, email, role }
 
 // specs (services/specs.ts)

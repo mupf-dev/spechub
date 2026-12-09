@@ -3,6 +3,7 @@ import type { ServiceContext } from '../context.ts';
 import type { Db } from '../db/index.ts';
 import type {
   AnchorKind,
+  ApprovalMode,
   Database,
   ProjectRow,
   ReviewRequestRow,
@@ -19,13 +20,35 @@ type Exec = Db | Transaction<Database>;
 
 export type Anchor = { kind: AnchorKind; key: string };
 
-export type ReviewerView = { userId: string; displayName: string; approvedAt: string | null };
+export type ReviewerView = {
+  userId: string;
+  displayName: string;
+  approvedAt: string | null;
+  /** True if this reviewer approved with a solo-mode override (REQ-1.28). */
+  override: boolean;
+  overrideReason: string | null;
+};
+
+/** One recorded approval of a revision, including a solo-mode override (ADR-20). */
+export type ApprovalView = {
+  userId: string;
+  displayName: string;
+  approvedAt: string;
+  override: boolean;
+  overrideReason: string | null;
+  /** Open points at the time of the override; null without override. */
+  openPoints: ApprovalBlockers | null;
+};
 
 export type ReviewView = {
   revision: number;
   reviewers: ReviewerView[];
   requiredApprovals: number;
   approvals: number;
+  /** Recorded approvals with their override data (REQ-1.28). */
+  approvalDetails: ApprovalView[];
+  approvedWithOverride: boolean;
+  approvalMode: ApprovalMode;
   open: boolean;
   requestedBy: string;
   requestedAt: string;
@@ -35,6 +58,43 @@ export type ApprovalBlockers = {
   openComments: { id: string; anchor: Anchor }[];
   blockingQuestions: { id: string }[];
 };
+
+/** Approvals needed to approve a revision: always 1 in solo mode (REQ-1.28, ADR-20). */
+export function effectiveRequiredApprovals(project: ProjectRow): number {
+  return project.approval_mode === 'solo' ? 1 : project.required_approvals;
+}
+
+/** Whether the author may approve their own revision: always in solo mode (ADR-20). */
+export function effectiveAuthorMayApprove(project: ProjectRow): boolean {
+  return project.approval_mode === 'solo' || project.author_may_approve;
+}
+
+/** Recorded approvals of a revision, oldest first. */
+export async function listApprovals(db: Exec, revisionId: string): Promise<ApprovalView[]> {
+  const rows = await db
+    .selectFrom('revision_approvals as a')
+    .innerJoin('users as u', 'u.id', 'a.user_id')
+    .select([
+      'a.user_id',
+      'u.display_name',
+      'a.approved_at',
+      'a.override',
+      'a.override_reason',
+      'a.open_points',
+    ])
+    .where('a.revision_id', '=', revisionId)
+    .orderBy('a.approved_at')
+    .orderBy('a.user_id')
+    .execute();
+  return rows.map((r) => ({
+    userId: r.user_id,
+    displayName: r.display_name,
+    approvedAt: r.approved_at.toISOString(),
+    override: r.override,
+    overrideReason: r.override_reason,
+    openPoints: r.open_points,
+  }));
+}
 
 /** The open review request of a revision, if any. */
 export async function openReview(
@@ -145,20 +205,26 @@ export async function buildReviewView(
     .leftJoin('revision_approvals as a', (j) =>
       j.onRef('a.user_id', '=', 'rr.user_id').on('a.revision_id', '=', rev.id),
     )
-    .select(['rr.user_id', 'u.display_name', 'a.approved_at'])
+    .select(['rr.user_id', 'u.display_name', 'a.approved_at', 'a.override', 'a.override_reason'])
     .where('rr.review_id', '=', review.id)
     .orderBy('u.display_name')
     .orderBy('rr.user_id')
     .execute();
+  const approvalDetails = await listApprovals(db, rev.id);
   return {
     revision: rev.number,
     reviewers: reviewers.map((r) => ({
       userId: r.user_id,
       displayName: r.display_name,
       approvedAt: iso(r.approved_at),
+      override: r.override ?? false,
+      overrideReason: r.override_reason ?? null,
     })),
-    requiredApprovals: project.required_approvals,
-    approvals: await countApprovals(db, rev.id),
+    requiredApprovals: effectiveRequiredApprovals(project),
+    approvals: approvalDetails.length,
+    approvalDetails,
+    approvedWithOverride: approvalDetails.some((a) => a.override),
+    approvalMode: project.approval_mode,
     open: review.closed_at === null,
     requestedBy: review.requested_by_label,
     requestedAt: review.requested_at.toISOString(),
@@ -202,8 +268,19 @@ export async function approvalBlockers(db: Exec, rev: RevisionRow): Promise<Appr
   };
 }
 
-/** APPROVAL_BLOCKED (REQ-1.14) naming every open comment thread and blocking question. */
-export function approvalBlockedError(what: string, b: ApprovalBlockers): DomainError {
+export function hasBlockers(b: ApprovalBlockers): boolean {
+  return b.openComments.length > 0 || b.blockingQuestions.length > 0;
+}
+
+/**
+ * APPROVAL_BLOCKED (REQ-1.14) naming every open comment thread and blocking question. In solo
+ * mode the hint points to the override with a reason (REQ-1.28); details carry `solo: true`.
+ */
+export function approvalBlockedError(
+  what: string,
+  b: ApprovalBlockers,
+  mode: ApprovalMode = 'team',
+): DomainError {
   const parts: string[] = [];
   if (b.openComments.length) {
     parts.push(
@@ -217,6 +294,16 @@ export function approvalBlockedError(what: string, b: ApprovalBlockers): DomainE
       `open blocking question${b.blockingQuestions.length > 1 ? 's' : ''} ${b.blockingQuestions
         .map((q) => q.id)
         .join(', ')}`,
+    );
+  }
+  if (mode === 'solo') {
+    return new DomainError(
+      'APPROVAL_BLOCKED',
+      `${what} cannot be approved without override: ${parts.join('; ')}.`,
+      {
+        hint: 'Solo mode: override with a reason (override.reason) or resolve the open points, then approve again.',
+        details: { ...b, solo: true, overrideAllowed: true },
+      },
     );
   }
   return new DomainError('APPROVAL_BLOCKED', `${what} cannot be approved: ${parts.join('; ')}.`, {

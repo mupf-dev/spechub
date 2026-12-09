@@ -10,6 +10,8 @@ type NullableTimestamp = ColumnType<
 export type RevisionStatus = 'draft' | 'in_review' | 'approved' | 'superseded' | 'rejected';
 export type Priority = 'must' | 'should' | 'could';
 export type ActorKind = 'human' | 'agent' | 'system';
+/** Project approval mode (REQ-1.28, ADR-20). */
+export type ApprovalMode = 'team' | 'solo';
 
 export interface WorkspacesTable {
   id: Generated<string>;
@@ -45,6 +47,7 @@ export interface ProjectsTable {
   description: Generated<string>;
   required_approvals: Generated<number>;
   author_may_approve: Generated<boolean>;
+  approval_mode: Generated<ApprovalMode>;
   version: Generated<number>;
   created_at: Timestamp;
   archived_at: NullableTimestamp;
@@ -226,7 +229,16 @@ export interface RevisionApprovalsTable {
   revision_id: string;
   user_id: string;
   approved_at: Timestamp;
+  override: Generated<boolean>;
+  override_reason: string | null;
+  /** Open points at the time of an override approval (solo mode), else null. */
+  open_points: ColumnType<OpenPointsJson | null, string | null | undefined, string | null>;
 }
+
+export type OpenPointsJson = {
+  openComments: { id: string; anchor: { kind: AnchorKind; key: string } }[];
+  blockingQuestions: { id: string }[];
+};
 
 export interface CommentThreadsTable {
   id: Generated<string>;

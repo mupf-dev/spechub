@@ -16,6 +16,7 @@ import { formatDate, t } from '../i18n';
 import { anchorDomId, anchorKey, groupThreads, parseAnchorKey } from '../lib/anchors';
 import { historyPath, revisionObjectId, specObjectId } from '../lib/audit';
 import { decisionPath } from '../lib/decision';
+import { isSolo } from '../lib/review';
 import { CoveragePanel } from './spec/CoveragePanel';
 import { ExternalRefs } from './spec/ExternalRefs';
 import { QuestionsPanel } from './spec/QuestionsPanel';
@@ -201,6 +202,11 @@ export function SpecPage() {
         <header className="spec-head">
           <h1>
             <code>{s.key}</code> {s.title}
+            {isSolo(project.data) && (
+              <span className="badge solo" title={t('spec.soloModeHelp')}>
+                {t('spec.soloMode')}
+              </span>
+            )}
           </h1>
           <dl className="meta">
             <dt>{t('spec.owner')}</dt>

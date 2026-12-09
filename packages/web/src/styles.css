@@ -414,6 +414,12 @@ tr.archived td {
   color: var(--fg-muted);
   font-style: italic;
 }
+.badge.solo {
+  font-size: 0.7rem;
+  font-weight: normal;
+  background: var(--chg-bg);
+  color: var(--chg-fg);
+}
 .prio-must {
   font-weight: 600;
 }

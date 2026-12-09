@@ -16,6 +16,12 @@ export const updateProjectSchema = z.object({
   description: z.string().max(20000).optional(),
   requiredApprovals: z.number().int().min(1).max(10).optional(),
   authorMayApprove: z.boolean().optional(),
+  approvalMode: z.enum(['team', 'solo']).optional(),
+});
+
+/** Override of open points on an approval in solo mode (REQ-1.28, ADR-20). */
+export const approvalOverrideSchema = z.object({
+  reason: z.string().trim().max(2000).default(''),
 });
 
 export const roleSchema = z.enum(['admin', 'maintainer', 'contributor', 'reader']);

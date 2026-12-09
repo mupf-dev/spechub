@@ -18,6 +18,7 @@ import { normalizeBlock, parseSpec, renderSpec } from '../markdown/index.ts';
 import { acKey, parseSpecKey, reqKey, specKey, type SpecContent } from '../model.ts';
 import { assertCan, type Permission } from '../permissions.ts';
 import {
+  approvalOverrideSchema,
   createSpecSchema,
   reviewersSchema,
   specContentSchema,
@@ -31,7 +32,12 @@ import {
   buildReviewView,
   closeOpenReview,
   countApprovals,
+  effectiveAuthorMayApprove,
+  effectiveRequiredApprovals,
+  hasBlockers,
+  listApprovals,
   setReviewers,
+  type ApprovalView,
 } from './review-store.ts';
 
 export type SpecContentInput = z.input<typeof specContentSchema>;
@@ -67,6 +73,11 @@ export type RevisionView = {
   approvedBy: string[];
   version: number;
 };
+/** Revision of a spec view: with recorded approvals and solo-mode overrides (REQ-1.28). */
+export type RevisionDetailView = RevisionView & {
+  approvals: ApprovalView[];
+  approvedWithOverride: boolean;
+};
 export type SpecView = {
   key: string;
   number: number;
@@ -75,7 +86,7 @@ export type SpecView = {
   tags: string[];
   archived: boolean;
   version: number;
-  revision: RevisionView;
+  revision: RevisionDetailView;
   content: SpecContentView;
   latestApprovedRevision: number | null;
 };
@@ -254,6 +265,7 @@ function contentView(specNo: number, c: SpecContent): SpecContentView {
 export async function buildView(db: Exec, spec: SpecRow, rev: RevisionRow): Promise<SpecView> {
   const latestApproved = await latestApprovedNo(db, spec.id);
   const content = await loadContent(db, rev);
+  const approvals = await listApprovals(db, rev.id);
   return {
     key: specKey(spec.number),
     number: spec.number,
@@ -262,7 +274,11 @@ export async function buildView(db: Exec, spec: SpecRow, rev: RevisionRow): Prom
     tags: spec.tags,
     archived: spec.archived_at !== null,
     version: spec.version,
-    revision: revisionView(rev, latestApproved),
+    revision: {
+      ...revisionView(rev, latestApproved),
+      approvals,
+      approvedWithOverride: approvals.some((a) => a.override),
+    },
     content: contentView(spec.number, content),
     latestApprovedRevision: latestApproved,
   };
@@ -938,9 +954,16 @@ function humanApprovalRequired(): DomainError {
   });
 }
 
+export type ApproveOptions = {
+  /** Solo mode only: approve despite open points, with a reason (REQ-1.28, ADR-20). */
+  override?: { reason: string } | undefined;
+};
+
 /**
  * Records the caller's approval. When the project's required number of approvals is reached
  * the revision becomes approved and the previously approved one superseded, in this transaction.
+ * In solo mode one approval suffices, the author may approve, and open points need an override
+ * with a reason that is stored with the approval and written to the audit entry (ADR-20).
  */
 export async function approveRevision(
   ctx: ServiceContext,
@@ -948,10 +971,32 @@ export async function approveRevision(
   specKeyStr: string,
   revision: number,
   expectedVersion: number | undefined,
+  opts: ApproveOptions = {},
 ): Promise<SpecView> {
   const actor = ctx.actor;
   if (actor.kind !== 'human') throw humanApprovalRequired();
+  const overrideReason =
+    opts.override === undefined
+      ? undefined
+      : parseInput(approvalOverrideSchema, opts.override).reason;
+  if (overrideReason !== undefined && overrideReason === '') {
+    throw new DomainError(
+      'VALIDATION_FAILED',
+      'override.reason: a reason is required for an override.',
+      {
+        hint: 'Give a reason for the override, or resolve the open comments and blocking questions.',
+        details: { issues: [{ path: 'override.reason', message: 'Required' }] },
+      },
+    );
+  }
   return withRevision(ctx, projectKey, specKeyStr, revision, 'spec.approve', async (w) => {
+    const solo = w.project.approval_mode === 'solo';
+    if (overrideReason !== undefined && !solo) {
+      throw new DomainError('VALIDATION_FAILED', 'override is only allowed in solo mode.', {
+        hint: 'Resolve the open comments and blocking questions, or let a project admin switch the project to solo mode.',
+        details: { issues: [{ path: 'override', message: 'override only in solo mode' }] },
+      });
+    }
     const what = `${specKey(w.spec.number)} revision ${w.rev.number}`;
     assertStatus(
       w.rev,
@@ -961,7 +1006,7 @@ export async function approveRevision(
       w.rev.status === 'draft' ? 'Submit the revision for review first.' : undefined,
     );
     checkVersion(w.rev.version, expectedVersion, what);
-    if (!w.project.author_may_approve && w.rev.author_user_id === actor.userId) {
+    if (!effectiveAuthorMayApprove(w.project) && w.rev.author_user_id === actor.userId) {
       throw new DomainError('FORBIDDEN', `The author of ${what} may not approve it.`, {
         hint: 'Ask another maintainer to approve, or let a project admin allow author approval.',
       });
@@ -987,20 +1032,32 @@ export async function approveRevision(
         hint: 'Each person approves once; another maintainer has to add the next approval.',
       });
     }
-    // Approval gate (REQ-1.14): no unresolved comment, no open blocking question.
+    // Approval gate (REQ-1.14): no unresolved comment, no open blocking question. In solo mode
+    // open points can be overridden with a reason (REQ-1.28); the override is recorded only
+    // when there was something to override.
     const blockers = await approvalBlockers(w.trx, w.rev);
-    if (blockers.openComments.length || blockers.blockingQuestions.length) {
-      throw approvalBlockedError(what, blockers);
+    const blocked = hasBlockers(blockers);
+    if (blocked && overrideReason === undefined) {
+      throw approvalBlockedError(what, blockers, w.project.approval_mode);
     }
+    const override = blocked ? { reason: overrideReason!, openPoints: blockers } : null;
     const now = new Date();
     await w.trx
       .insertInto('revision_approvals')
-      .values({ revision_id: w.rev.id, user_id: actor.userId, approved_at: now })
+      .values({
+        revision_id: w.rev.id,
+        user_id: actor.userId,
+        approved_at: now,
+        override: override !== null,
+        override_reason: override?.reason ?? null,
+        open_points: override ? JSON.stringify(override.openPoints) : null,
+      })
       .execute();
     // approved_by stays as derived display names (export format, ADR-1).
     const approvedBy = [...w.rev.approved_by, actor.displayName];
     const approvals = await countApprovals(w.trx, w.rev.id);
-    const complete = approvals >= w.project.required_approvals;
+    const requiredApprovals = effectiveRequiredApprovals(w.project);
+    const complete = approvals >= requiredApprovals;
     let superseded: number | null = null;
     if (complete && latest !== null) {
       // Supersede first: the partial unique index allows only one approved revision per spec.
@@ -1033,8 +1090,10 @@ export async function approveRevision(
       {
         ...revisionView(updated, latestAfter),
         approvals,
-        requiredApprovals: w.project.required_approvals,
+        requiredApprovals,
+        approvalMode: w.project.approval_mode,
         supersededRevision: superseded,
+        ...(override && { override }),
       },
     );
     // Stale marking of plans and tasks belongs to the approval (ADR-15): same transaction,
