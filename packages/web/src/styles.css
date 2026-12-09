@@ -1756,6 +1756,8 @@ ul.side-decisions li {
 }
 .ref-draft .ref-state {
   color: var(--fg-muted);
+}
+
 /* Phase 6: webhook delivery log */
 .badge.delivery-succeeded {
   background: var(--add-bg);
