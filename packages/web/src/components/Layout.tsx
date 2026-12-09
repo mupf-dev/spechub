@@ -6,6 +6,7 @@ import type { Me } from '../api/types';
 import { getLocale, setLocale, t } from '../i18n';
 import { mayManageAgents, useAdminProjects } from '../pages/AgentsPage';
 import { myReviewsQuery } from '../pages/MyReviewsPage';
+import { pendingChatQuery } from '../pages/ChatDecisionsPage';
 import { applyTheme, loadTheme, nextTheme, type ThemeMode } from '../lib/theme';
 import { SearchBox } from './SearchBox';
 import { useShortcuts } from './shortcuts';
@@ -17,6 +18,8 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
   const search = useRef<HTMLInputElement>(null);
   const reviews = useQuery(myReviewsQuery);
   const reviewCount = reviews.data?.filter((r) => !r.approvedByMe).length ?? 0;
+  const chat = useQuery(pendingChatQuery);
+  const chatCount = chat.data?.length ?? 0;
   const adminProjects = useAdminProjects();
   const showAgents = mayManageAgents(me, adminProjects.adminKeys);
 
@@ -69,6 +72,14 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
           >
             {t('nav.myReviews')}
             {reviewCount > 0 && <span className="badge count">{reviewCount}</span>}
+          </NavLink>
+          <NavLink
+            to="/chat-decisions"
+            title={t('nav.chatDecisionsCount', { n: chatCount })}
+            aria-label={t('nav.chatDecisionsCount', { n: chatCount })}
+          >
+            {t('nav.chatDecisions')}
+            {chatCount > 0 && <span className="badge count">{chatCount}</span>}
           </NavLink>
           {showAgents && <NavLink to="/agents">{t('nav.agents')}</NavLink>}
         </nav>

@@ -4,6 +4,7 @@ import type { Db } from '../db/index.ts';
 import type {
   AnchorKind,
   ApprovalMode,
+  ChatOriginJson,
   Database,
   ProjectRow,
   ReviewRequestRow,
@@ -38,6 +39,8 @@ export type ApprovalView = {
   overrideReason: string | null;
   /** Open points at the time of the override; null without override. */
   openPoints: ApprovalBlockers | null;
+  /** Set when the approval was decided in a chat with an agent (REQ-1.29, ADR-21). */
+  viaChat: ChatOriginJson | null;
 };
 
 export type ReviewView = {
@@ -81,6 +84,7 @@ export async function listApprovals(db: Exec, revisionId: string): Promise<Appro
       'a.override',
       'a.override_reason',
       'a.open_points',
+      'a.via_chat',
     ])
     .where('a.revision_id', '=', revisionId)
     .orderBy('a.approved_at')
@@ -93,6 +97,7 @@ export async function listApprovals(db: Exec, revisionId: string): Promise<Appro
     override: r.override,
     overrideReason: r.override_reason,
     openPoints: r.open_points,
+    viaChat: r.via_chat ?? null,
   }));
 }
 

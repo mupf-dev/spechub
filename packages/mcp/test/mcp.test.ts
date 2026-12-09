@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import {
   approveRevision,
+  confirmChatDecision,
   createAgent,
   createAgentToken,
   createDb,
@@ -11,8 +12,13 @@ import {
   createProject,
   createSpec,
   createTask,
+  getProject,
+  getSpec,
+  grantMandate,
+  listChatDecisions,
   setMember,
   submitRevision,
+  updateProject,
   upsertOidcUser,
   type HumanActor,
   type ServiceContext,
@@ -484,6 +490,98 @@ describe('tools', () => {
     expect(invalid.hint).toMatch(/input schema of get_spec/);
     expect(invalid.message).toMatch(/project|spec/);
     await other.close();
+    await c.close();
+  });
+});
+
+describe('record_human_decision (REQ-1.29, ADR-21)', () => {
+  it('confirm mode: recorded as pending; the human confirms in SpecHub', async () => {
+    const s = await createSpec(ctx(carl), key, {
+      title: 'Refunds',
+      content: { requirements: [{ priority: 'must', text: 'Refund by card' }] },
+    });
+    await submitRevision(ctx(carl), key, s.key, 1, 1);
+    const c = await connect(proposeToken);
+    // Unknown approve-like tools point to record_human_decision when the project allows it.
+    const approve = await fails(c, 'approve_spec', { project: key, spec: s.key }, 'UNKNOWN_TOOL');
+    expect(approve.hint).toMatch(/humans only.*record_human_decision/);
+    const r = await ok(c, 'record_human_decision', {
+      project: key,
+      humanUserId: bob.userId,
+      action: 'approve_revision',
+      target: { spec: s.key, revision: 1 },
+      quote: 'Ja, Refunds abnehmen.',
+    });
+    expect(r.texts[0]).toMatch(/PENDING.*must confirm it in SpecHub/);
+    expect(r.data).toMatchObject({
+      status: 'pending',
+      mode: 'confirm',
+      agent: { id: proposeAgentId, name: 'claude' },
+      quote: 'Ja, Refunds abnehmen.',
+    });
+    // Missing quote / wrong target are validation errors with hints.
+    await fails(
+      c,
+      'record_human_decision',
+      {
+        project: key,
+        humanUserId: bob.userId,
+        action: 'approve_revision',
+        target: { spec: s.key },
+      },
+      'VALIDATION_FAILED',
+    );
+    const pending = await listChatDecisions(ctx(bob), { status: 'pending' });
+    expect(pending.map((p) => p.id)).toContain(r.data.id);
+    await confirmChatDecision(ctx(bob), r.data.id);
+    const after = await getSpec(ctx(bob), key, s.key, { revision: 1 });
+    expect(after.revision.status).toBe('approved');
+    expect(after.revision.approvals[0]!.viaChat).toMatchObject({ quote: 'Ja, Refunds abnehmen.' });
+    await c.close();
+  });
+
+  it('delegation mode: applied at once under a mandate; refused without one', async () => {
+    const s = await createSpec(ctx(carl), key, {
+      title: 'Vouchers',
+      content: { requirements: [{ priority: 'must', text: 'Vouchers' }] },
+    });
+    await submitRevision(ctx(carl), key, s.key, 1, 1);
+    const p = await getProject(ctx(alice), key);
+    await updateProject(
+      ctx(alice),
+      key,
+      { approvalMode: 'solo', chatDecisions: 'delegation' },
+      p.version,
+    );
+    const c = await connect(proposeToken);
+    const args = {
+      project: key,
+      humanUserId: bob.userId,
+      action: 'approve_revision',
+      target: { spec: s.key, revision: 1 },
+      quote: 'Vouchers freigeben.',
+    };
+    const refused = await fails(c, 'record_human_decision', args, 'FORBIDDEN');
+    expect(refused.hint).toMatch(/mandate/);
+    await grantMandate(ctx(bob), key, {
+      agentId: proposeAgentId,
+      actions: ['approve_revision'],
+      expiresInDays: 1,
+    });
+    const r = await ok(c, 'record_human_decision', args);
+    expect(r.texts[0]).toMatch(/^Applied/);
+    expect(r.data).toMatchObject({ status: 'applied', mode: 'delegation' });
+    expect((await getSpec(ctx(bob), key, s.key, { revision: 1 })).revision).toMatchObject({
+      status: 'approved',
+      approvedBy: ['Bob'],
+    });
+    const p2 = await getProject(ctx(alice), key);
+    await updateProject(
+      ctx(alice),
+      key,
+      { approvalMode: 'team', chatDecisions: 'confirm' },
+      p2.version,
+    );
     await c.close();
   });
 });

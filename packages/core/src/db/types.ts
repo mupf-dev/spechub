@@ -12,6 +12,34 @@ export type Priority = 'must' | 'should' | 'could';
 export type ActorKind = 'human' | 'agent' | 'system';
 /** Project approval mode (REQ-1.28, ADR-20). */
 export type ApprovalMode = 'team' | 'solo';
+/** Decisions taken in a chat with an agent (REQ-1.29, ADR-21). */
+export type ChatDecisionsMode = 'off' | 'confirm' | 'delegation';
+export type ChatDecisionAction =
+  'approve_revision' | 'accept_decision' | 'reject_decision' | 'resolve_thread' | 'answer_question';
+export type ChatDecisionStatus = 'pending' | 'confirmed' | 'discarded' | 'applied';
+/** Chat origin stored with an approval or a decided decision (ADR-21). */
+export type ChatOriginJson = {
+  chatDecisionId: string;
+  mode: 'confirm' | 'delegation';
+  agentId: string;
+  agentLabel: string;
+  tokenId: string;
+  quote: string;
+  recordedAt: string;
+};
+export type ChatDecisionTargetJson = {
+  spec?: string;
+  revision?: number;
+  decision?: string;
+  thread?: string;
+  question?: string;
+};
+export type ChatDecisionPayloadJson = {
+  overrideReason?: string;
+  supersedes?: string;
+  reason?: string;
+  answer?: string;
+};
 
 export interface WorkspacesTable {
   id: Generated<string>;
@@ -48,6 +76,7 @@ export interface ProjectsTable {
   required_approvals: Generated<number>;
   author_may_approve: Generated<boolean>;
   approval_mode: Generated<ApprovalMode>;
+  chat_decisions: Generated<ChatDecisionsMode>;
   version: Generated<number>;
   created_at: Timestamp;
   archived_at: NullableTimestamp;
@@ -179,6 +208,7 @@ export interface DecisionsTable {
   supersedes: number | null;
   superseded_by: number | null;
   rejection_reason: string | null;
+  decided_via_chat: ColumnType<ChatOriginJson | null, string | null | undefined, string | null>;
   version: Generated<number>;
   created_at: Timestamp;
   updated_at: Timestamp;
@@ -233,6 +263,7 @@ export interface RevisionApprovalsTable {
   override_reason: string | null;
   /** Open points at the time of an override approval (solo mode), else null. */
   open_points: ColumnType<OpenPointsJson | null, string | null | undefined, string | null>;
+  via_chat: ColumnType<ChatOriginJson | null, string | null | undefined, string | null>;
 }
 
 export type OpenPointsJson = {
@@ -457,6 +488,35 @@ export interface AdapterDeliveriesTable {
   delivered_at: NullableTimestamp;
 }
 
+export interface AgentMandatesTable {
+  id: Generated<string>;
+  project_id: string;
+  user_id: string;
+  agent_id: string;
+  actions: ColumnType<ChatDecisionAction[], ChatDecisionAction[], ChatDecisionAction[]>;
+  created_at: Timestamp;
+  expires_at: Timestamp;
+  revoked_at: NullableTimestamp;
+  revoked_by: string | null;
+}
+
+export interface ChatDecisionsTable {
+  id: Generated<string>;
+  project_id: string;
+  user_id: string;
+  agent_id: string;
+  token_id: string;
+  mandate_id: string | null;
+  mode: 'confirm' | 'delegation';
+  action: ChatDecisionAction;
+  target: ColumnType<ChatDecisionTargetJson, string, string>;
+  payload: ColumnType<ChatDecisionPayloadJson, string | undefined, string>;
+  quote: string;
+  status: Generated<ChatDecisionStatus>;
+  created_at: Timestamp;
+  decided_at: NullableTimestamp;
+}
+
 export interface Database {
   workspaces: WorkspacesTable;
   users: UsersTable;
@@ -490,6 +550,8 @@ export interface Database {
   webhooks: WebhooksTable;
   webhook_deliveries: WebhookDeliveriesTable;
   adapter_deliveries: AdapterDeliveriesTable;
+  agent_mandates: AgentMandatesTable;
+  chat_decisions: ChatDecisionsTable;
 }
 
 export type ProjectRow = Selectable<ProjectsTable>;
@@ -511,3 +573,5 @@ export type TaskEvidenceRow = Selectable<TaskEvidenceTable>;
 export type WebhookRow = Selectable<WebhooksTable>;
 export type WebhookDeliveryRow = Selectable<WebhookDeliveriesTable>;
 export type DomainEventRow = Selectable<DomainEventsTable>;
+export type AgentMandateRow = Selectable<AgentMandatesTable>;
+export type ChatDecisionRow = Selectable<ChatDecisionsTable>;

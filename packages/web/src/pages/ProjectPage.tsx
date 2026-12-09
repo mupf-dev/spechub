@@ -2,10 +2,17 @@ import { useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../api/client';
-import { ROLES, type ApprovalMode, type ProjectRole, type ProjectView } from '../api/types';
+import {
+  ROLES,
+  type ApprovalMode,
+  type ChatDecisionsMode,
+  type ProjectRole,
+  type ProjectView,
+} from '../api/types';
 import { ErrorBox, Loading, roleLabel, StatusBadge } from '../components/common';
 import { useShortcuts } from '../components/shortcuts';
 import { t } from '../i18n';
+import { chatModeOf, delegationAllowed, effectiveChatMode } from '../lib/chat';
 import { DecisionsTab } from './DecisionsTab';
 import { PlansTab } from './PlansTab';
 import { ProjectAgentsTab } from './ProjectAgentsTab';
@@ -429,6 +436,8 @@ function SettingsTab({ project }: { project: ProjectView }) {
   const [required, setRequired] = useState(project.requiredApprovals);
   const [authorMay, setAuthorMay] = useState(project.authorMayApprove);
   const [mode, setMode] = useState<ApprovalMode>(project.approvalMode);
+  const [chat, setChat] = useState<ChatDecisionsMode>(chatModeOf(project));
+  const chatToSave = effectiveChatMode(chat, mode);
   const [saved, setSaved] = useState(false);
   const save = useMutation({
     mutationFn: () =>
@@ -440,6 +449,7 @@ function SettingsTab({ project }: { project: ProjectView }) {
           requiredApprovals: required,
           authorMayApprove: authorMay,
           approvalMode: mode,
+          chatDecisions: chatToSave,
         },
         project.version,
       ),
@@ -460,6 +470,7 @@ function SettingsTab({ project }: { project: ProjectView }) {
     setRequired(fresh.requiredApprovals);
     setAuthorMay(fresh.authorMayApprove);
     setMode(fresh.approvalMode);
+    setChat(chatModeOf(fresh));
     save.reset();
   };
 
@@ -520,6 +531,34 @@ function SettingsTab({ project }: { project: ProjectView }) {
               mode === 'solo' ? 'settings.approvalMode.soloHelp' : 'settings.approvalMode.teamHelp',
             )}
           </p>
+        </fieldset>
+        <fieldset className="chat-decisions-mode">
+          <legend>{t('settings.chatDecisions')}</legend>
+          {(['off', 'confirm', 'delegation'] as const).map((m) => {
+            const disabled = m === 'delegation' && !delegationAllowed(mode);
+            return (
+              <label key={m} className="inline">
+                <input
+                  type="radio"
+                  name="chatDecisions"
+                  value={m}
+                  checked={chatToSave === m}
+                  disabled={disabled}
+                  aria-describedby={disabled ? 'chat-delegation-solo' : undefined}
+                  onChange={() => setChat(m)}
+                />
+                {t(`settings.chatDecisions.${m}` as const)}
+              </label>
+            );
+          })}
+          <p className="muted small">{t(`settings.chatDecisions.${chatToSave}Help` as const)}</p>
+          {!delegationAllowed(mode) && (
+            <p className="muted small" id="chat-delegation-solo">
+              {chat === 'delegation'
+                ? t('settings.chatDecisions.downgraded')
+                : t('settings.chatDecisions.delegationSoloOnly')}
+            </p>
+          )}
         </fieldset>
         {stale ? (
           <div className="alert warn" role="alert">

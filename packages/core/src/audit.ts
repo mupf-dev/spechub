@@ -32,6 +32,7 @@ export async function appendAudit(
     .limit(1)
     .executeTakeFirst();
   const at = new Date();
+  const after = withChatOrigin(actor, e.after);
   const row = {
     at,
     project_id: e.projectId,
@@ -44,17 +45,43 @@ export async function appendAudit(
     object_type: e.objectType,
     object_id: e.objectId,
     before: e.before === undefined ? null : JSON.stringify(e.before),
-    after: e.after === undefined ? null : JSON.stringify(e.after),
+    after: after === undefined ? null : JSON.stringify(after),
     request_id: e.requestId ?? null,
     prev_hash: prev?.hash ?? null,
   };
-  const hash = auditHash({ ...row, before: e.before ?? null, after: e.after ?? null });
+  const hash = auditHash({ ...row, before: e.before ?? null, after: after ?? null });
   await trx
     .insertInto('audit_log')
     .values({ ...row, hash })
     .execute();
   // Domain events for webhooks and adapters go to the outbox in the same transaction (ADR-12).
   await emitEventForAudit(trx, actor, e);
+}
+
+/**
+ * Chat decisions (REQ-1.29, ADR-21): the actor stays the deciding human; who recorded it (agent,
+ * token), the quoted statement and `via: 'chat'` go into `after`. Being part of the stored
+ * document they are covered by the hash chain like any other field.
+ */
+function withChatOrigin(actor: Actor | SystemActor, after: unknown): unknown {
+  if (actor.kind !== 'human' || !actor.onBehalf) return after;
+  const o = actor.onBehalf;
+  const base =
+    after !== null && typeof after === 'object' && !Array.isArray(after)
+      ? (after as Record<string, unknown>)
+      : after === undefined
+        ? {}
+        : { value: after };
+  return {
+    ...base,
+    via: 'chat',
+    decidedBy: { userId: actor.userId, label: actor.displayName },
+    recordedBy: { agentId: o.agentId, label: o.agentLabel, tokenId: o.tokenId },
+    quote: o.quote,
+    chatDecisionId: o.chatDecisionId,
+    chatMode: o.mode,
+    recordedAt: o.recordedAt,
+  };
 }
 
 /** Key-order independent JSON, so the hash can be recomputed from jsonb columns. */

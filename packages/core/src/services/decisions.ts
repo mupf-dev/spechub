@@ -1,9 +1,16 @@
 import { sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
 import { appendAudit } from '../audit.ts';
-import { checkVersion, membershipOf, projectFor, type ServiceContext } from '../context.ts';
+import {
+  checkVersion,
+  humanOnlyFor,
+  inTransaction,
+  membershipOf,
+  projectFor,
+  type ServiceContext,
+} from '../context.ts';
 import type { Db } from '../db/index.ts';
-import type { Database, DecisionRow, ProjectRow } from '../db/types.ts';
+import type { ChatOriginJson, Database, DecisionRow, ProjectRow } from '../db/types.ts';
 import { DomainError, validation } from '../errors.ts';
 import {
   normalizeBlock,
@@ -47,6 +54,8 @@ export type DecisionView = {
   version: number;
   createdAt: string;
   rejectionReason: string | null;
+  /** Set when accepted/rejected from a chat with an agent (REQ-1.29, ADR-21). */
+  decidedViaChat: ChatOriginJson | null;
 };
 
 export type DecisionSummary = {
@@ -127,6 +136,7 @@ export function toDecisionView(d: DecisionRow): DecisionView {
     version: d.version,
     createdAt: d.created_at.toISOString(),
     rejectionReason: d.rejection_reason,
+    decidedViaChat: d.decided_via_chat ?? null,
   };
 }
 
@@ -540,12 +550,12 @@ export async function acceptDecision(
   opts: { supersedes?: string | null | undefined } = {},
 ): Promise<DecisionView> {
   const actor = ctx.actor;
-  if (actor.kind !== 'human') throw humanDecisionRequired();
+  if (actor.kind !== 'human') throw await humanOnlyFor(ctx, projectKey, humanDecisionRequired());
   const supersedes = opts.supersedes ?? undefined;
   if (supersedes !== undefined && parseDecisionKey(supersedes) === null) {
     throw validation(`supersedes: "${supersedes}" is not a decision key (ADR-<n>).`);
   }
-  return ctx.db.transaction().execute(async (trx) => {
+  return inTransaction(ctx.db, async (trx) => {
     const project = await projectFor({ ...ctx, db: trx }, projectKey, 'decision.decide');
     const before = await loadDecision(trx, project, adrKey, true);
     assertProposed(before, 'accept');
@@ -584,6 +594,7 @@ export async function acceptDecision(
         decided_at: now,
         decision_date: now.toISOString().slice(0, 10),
         supersedes: old ? old.number : null,
+        decided_via_chat: actor.onBehalf ? JSON.stringify(actor.onBehalf) : null,
         version: before.version + 1,
         updated_at: now,
       })
@@ -624,11 +635,11 @@ export async function rejectDecision(
   reason?: string | null,
 ): Promise<DecisionView> {
   const actor = ctx.actor;
-  if (actor.kind !== 'human') throw humanDecisionRequired();
+  if (actor.kind !== 'human') throw await humanOnlyFor(ctx, projectKey, humanDecisionRequired());
   const why =
     reason === undefined || reason === null ? null : normalizeBlock(reason.trim()) || null;
   if (why !== null && why.length > 5000) throw validation('reason: at most 5000 characters.');
-  return ctx.db.transaction().execute(async (trx) => {
+  return inTransaction(ctx.db, async (trx) => {
     const project = await projectFor({ ...ctx, db: trx }, projectKey, 'decision.decide');
     const before = await loadDecision(trx, project, adrKey, true);
     assertProposed(before, 'reject');
@@ -643,6 +654,7 @@ export async function rejectDecision(
         decided_at: now,
         decision_date: now.toISOString().slice(0, 10),
         rejection_reason: why,
+        decided_via_chat: actor.onBehalf ? JSON.stringify(actor.onBehalf) : null,
         version: before.version + 1,
         updated_at: now,
       })

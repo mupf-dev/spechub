@@ -11,6 +11,7 @@ import { AgentPage } from './pages/AgentPage';
 import { AgentsPage } from './pages/AgentsPage';
 import { DecisionPage } from './pages/DecisionPage';
 import { AuditPage } from './pages/AuditPage';
+import { ChatDecisionsPage } from './pages/ChatDecisionsPage';
 import { DiffPage } from './pages/DiffPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { LoginPage } from './pages/LoginPage';
@@ -64,6 +65,7 @@ export function App() {
                 <Route path="/projects/:key/audit" element={<AuditPage />} />
                 <Route path="/projects/:key/history/:objectType/*" element={<HistoryPage />} />
                 <Route path="/reviews" element={<MyReviewsPage />} />
+                <Route path="/chat-decisions" element={<ChatDecisionsPage />} />
                 <Route path="/agents" element={<AgentsPage />} />
                 <Route path="/agents/:id" element={<AgentPage />} />
                 <Route path="*" element={<NotFound />} />

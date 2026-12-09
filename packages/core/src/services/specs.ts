@@ -1,7 +1,14 @@
 import { sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
 import { appendAudit } from '../audit.ts';
-import { checkVersion, membershipOf, projectFor, type ServiceContext } from '../context.ts';
+import {
+  checkVersion,
+  humanOnlyFor,
+  inTransaction,
+  membershipOf,
+  projectFor,
+  type ServiceContext,
+} from '../context.ts';
 import type { Db } from '../db/index.ts';
 import type {
   ActorKind,
@@ -811,7 +818,7 @@ export async function withRevision<T>(
   perm: Permission,
   fn: (w: RevisionWrite) => Promise<T>,
 ): Promise<T> {
-  return ctx.db.transaction().execute(async (trx) => {
+  return inTransaction(ctx.db, async (trx) => {
     const project = await projectFor({ ...ctx, db: trx }, projectKey, perm);
     const spec = await loadSpec(trx, project, specKeyStr, true);
     const rev = await loadRevision(trx, spec, revision, true);
@@ -993,7 +1000,7 @@ export async function approveRevision(
   opts: ApproveOptions = {},
 ): Promise<SpecView> {
   const actor = ctx.actor;
-  if (actor.kind !== 'human') throw humanApprovalRequired();
+  if (actor.kind !== 'human') throw await humanOnlyFor(ctx, projectKey, humanApprovalRequired());
   const overrideReason =
     opts.override === undefined
       ? undefined
@@ -1070,6 +1077,7 @@ export async function approveRevision(
         override: override !== null,
         override_reason: override?.reason ?? null,
         open_points: override ? JSON.stringify(override.openPoints) : null,
+        via_chat: actor.onBehalf ? JSON.stringify(actor.onBehalf) : null,
       })
       .execute();
     // approved_by stays as derived display names (export format, ADR-1).
@@ -1131,7 +1139,8 @@ export async function rejectRevision(
   revision: number,
   expectedVersion: number | undefined,
 ): Promise<SpecView> {
-  if (ctx.actor.kind !== 'human') throw humanApprovalRequired();
+  if (ctx.actor.kind !== 'human')
+    throw await humanOnlyFor(ctx, projectKey, humanApprovalRequired());
   return withRevision(ctx, projectKey, specKeyStr, revision, 'spec.approve', async (w) => {
     assertStatus(w.rev, w.spec, 'in_review', 'reject');
     checkVersion(

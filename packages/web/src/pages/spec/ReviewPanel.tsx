@@ -5,6 +5,7 @@ import type { ProjectView, SpecView } from '../../api/types';
 import { anchorLabel } from '../../components/comments';
 import { ConflictOrError, ErrorBox, Loading } from '../../components/common';
 import { formatDate, t } from '../../i18n';
+import { ChatBadge } from '../../components/chat';
 import { anchorDomId, commentDomId, questionDomId, threadDomId } from '../../lib/anchors';
 import {
   canOverride,
@@ -185,6 +186,18 @@ export function ReviewPanel({
             ))}
           </ul>
         </div>
+      )}
+      {r.approvals.some((a) => a.viaChat) && (
+        <ul className="plain chat-approvals">
+          {r.approvals
+            .filter((a) => a.viaChat)
+            .map((a) => (
+              <li key={a.userId}>
+                {a.displayName} · {t('review.approvedAt', { date: formatDate(a.approvedAt) })}{' '}
+                <ChatBadge origin={a.viaChat} />
+              </li>
+            ))}
+        </ul>
       )}
       {review.isPending && review.fetchStatus !== 'idle' && <Loading />}
       <ErrorBox error={review.error} />

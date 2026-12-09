@@ -1771,3 +1771,21 @@ ul.side-decisions li {
   background: var(--chg-bg);
   color: var(--chg-fg);
 }
+
+/* Chat decisions (REQ-1.29, ADR-21) */
+.badge.chat {
+  font-size: 0.7rem;
+  font-weight: normal;
+  background: var(--chg-bg);
+  color: var(--chg-fg);
+  cursor: help;
+}
+.chat-decisions > li {
+  margin-bottom: 0.75rem;
+}
+blockquote.quote {
+  margin: 0.5rem 0;
+  padding: 0.25rem 0.75rem;
+  border-left: 3px solid var(--chg-fg);
+  white-space: pre-wrap;
+}

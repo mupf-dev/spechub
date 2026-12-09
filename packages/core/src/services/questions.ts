@@ -1,6 +1,6 @@
 import type { Transaction } from 'kysely';
 import { appendAudit } from '../audit.ts';
-import { checkVersion, projectFor, type ServiceContext } from '../context.ts';
+import { checkVersion, inTransaction, projectFor, type ServiceContext } from '../context.ts';
 import type { Db } from '../db/index.ts';
 import type { ActorKind, Database, FollowUpJson, ProjectRow, QuestionRow } from '../db/types.ts';
 import { DomainError, validation } from '../errors.ts';
@@ -218,7 +218,7 @@ export async function answerQuestion(
 ): Promise<QuestionView> {
   const data = parseInput(answerInputSchema, { answer });
   const a = ctx.actor;
-  return ctx.db.transaction().execute(async (trx) => {
+  return inTransaction(ctx.db, async (trx) => {
     const project = await projectFor({ ...ctx, db: trx }, projectKey, 'question.answer');
     if (a.kind !== 'human') throw new DomainError('FORBIDDEN', 'Only humans can answer questions.');
     const before = await loadQuestion(trx, project, questionId, true);

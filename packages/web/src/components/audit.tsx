@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 import { Link } from 'react-router';
 import type { AuditActor, AuditEntryView } from '../api/types';
 import { formatDate, t } from '../i18n';
+import { chatOriginOfAudit } from '../lib/chat';
+import { ChatBadge } from './chat';
 import { HISTORY_TYPES, historyPath, jsonDiff, objectPath, showValue } from '../lib/audit';
 
 /** Actor kind label (Mensch/Agent/System); unknown kinds are shown as delivered. */
@@ -115,7 +117,7 @@ export function AuditTable({
             <tr key={e.id}>
               <td className="nowrap">{formatDate(e.at)}</td>
               <td>
-                <ActorText actor={e.actor} />
+                <ActorText actor={e.actor} /> <ChatBadge origin={chatOriginOfAudit(e.after)} />
               </td>
               <td>
                 <code>{e.action}</code>
