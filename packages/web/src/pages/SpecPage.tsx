@@ -1,11 +1,15 @@
-import { useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../api/client';
 import type { ProjectRole, RevisionSummary, SpecView } from '../api/types';
 import { ErrorBox, Loading, Markdown, priorityLabel, StatusBadge } from '../components/common';
+import { DecisionMiniList } from '../components/decisions';
 import { useShortcuts } from '../components/shortcuts';
 import { formatDate, t } from '../i18n';
+import { decisionPath } from '../lib/decision';
+import { ExternalRefs } from './spec/ExternalRefs';
+import { proposePath, TracePanel } from './spec/TracePanel';
 
 const canWrite = (r: ProjectRole | null | undefined) =>
   r === 'admin' || r === 'maintainer' || r === 'contributor';
@@ -15,7 +19,8 @@ type Transition = 'submit' | 'withdraw' | 'approve' | 'reject';
 
 export function SpecPage() {
   const { key = '', spec = '' } = useParams();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const revParam = params.get('revision');
@@ -30,6 +35,24 @@ export function SpecPage() {
     queryKey: ['revisions', key, spec],
     queryFn: () => api.revisions(key, spec),
   });
+  const trace = useQuery({
+    queryKey: ['specTrace', key, spec],
+    queryFn: () => api.specTrace(key, spec),
+  });
+  const reqParam = params.get('req');
+  const openTrace = (req: string | null) =>
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        if (req) next.set('req', req);
+        else next.delete('req');
+        return next;
+      },
+      { replace: true },
+    );
+  const decisionsByReq = new Map(
+    (trace.data?.requirements ?? []).map((r) => [r.key, r.decisions] as const),
+  );
   const role = project.data?.myRole;
   const base = `/projects/${encodeURIComponent(key)}/specs/${encodeURIComponent(spec)}`;
 
@@ -76,6 +99,13 @@ export function SpecPage() {
       : [],
     [editable, current?.revision.number, base],
   );
+
+  // Scroll to a requirement on navigation with a hash (search hit, decision link).
+  const loaded = !!view.data;
+  useEffect(() => {
+    if (!loaded || !location.hash) return;
+    document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+  }, [loaded, location.hash]);
 
   if (view.isPending) return <Loading />;
   if (view.error) return <ErrorBox error={view.error} onRetry={() => void view.refetch()} />;
@@ -230,9 +260,37 @@ export function SpecPage() {
           <ErrorBox error={actionError} />
         )}
 
-        <SpecContentView s={s} />
+        <SpecContentView
+          s={s}
+          project={key}
+          decisionsByReq={decisionsByReq}
+          activeReq={reqParam}
+          onTrace={(req) => openTrace(req === reqParam ? null : req)}
+        />
+        <ExternalRefs project={key} spec={spec} role={role} />
       </div>
       <aside className="spec-side">
+        {reqParam && (
+          <TracePanel
+            project={key}
+            req={reqParam}
+            canPropose={canWrite(role)}
+            onClose={() => openTrace(null)}
+          />
+        )}
+        <section aria-labelledby="spec-decisions">
+          <div className="section-head">
+            <h2 id="spec-decisions">{t('spec.decisions')}</h2>
+            {canWrite(role) && (
+              <Link className="small" to={proposePath(key, s.key)}>
+                {t('spec.proposeDecision')}
+              </Link>
+            )}
+          </div>
+          <ErrorBox error={trace.error} />
+          {trace.isPending && <Loading />}
+          {trace.data && <DecisionMiniList project={key} items={trace.data.decisions} />}
+        </section>
         <RevisionList
           base={base}
           current={r.number}
@@ -254,7 +312,19 @@ function Section({ id, title, body }: { id: string; title: string; body: string 
   );
 }
 
-function SpecContentView({ s }: { s: SpecView }) {
+function SpecContentView({
+  s,
+  project,
+  decisionsByReq,
+  activeReq,
+  onTrace,
+}: {
+  s: SpecView;
+  project: string;
+  decisionsByReq: Map<string, string[]>;
+  activeReq: string | null;
+  onTrace: (req: string) => void;
+}) {
   const c = s.content;
   return (
     <article className="spec-content">
@@ -266,10 +336,31 @@ function SpecContentView({ s }: { s: SpecView }) {
         <p className="muted small">{t('section.criteriaNested')}</p>
         {c.requirements.length === 0 && <p className="muted empty">{t('common.empty')}</p>}
         {c.requirements.map((req) => (
-          <div key={req.key} className="requirement" id={req.key}>
+          <div
+            key={req.key}
+            className={`requirement${activeReq === req.key ? ' active' : ''}`}
+            id={req.key}
+          >
             <h3>
-              <code>{req.key}</code>{' '}
+              <button
+                type="button"
+                className="ghost req-key"
+                aria-pressed={activeReq === req.key}
+                title={t('spec.traceOpen', { key: req.key })}
+                onClick={() => onTrace(req.key)}
+              >
+                <code>{req.key}</code>
+              </button>{' '}
               <span className={`badge prio-${req.priority}`}>{priorityLabel(req.priority)}</span>
+              {(decisionsByReq.get(req.key) ?? []).length > 0 && (
+                <span className="chips" aria-label={t('spec.decisionsFor', { key: req.key })}>
+                  {decisionsByReq.get(req.key)!.map((adr) => (
+                    <Link key={adr} className="chip adr" to={decisionPath(project, adr)}>
+                      {adr}
+                    </Link>
+                  ))}
+                </span>
+              )}
             </h3>
             <Markdown source={req.text} />
             <div className="criteria" aria-label={t('section.criteria')}>

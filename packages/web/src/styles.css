@@ -669,3 +669,213 @@ ins {
 .dialog::backdrop {
   background: rgb(0 0 0 / 0.35);
 }
+
+/* Phase 2: decisions, links, trace, search, external references */
+.dstatus-proposed {
+  background: var(--chg-bg);
+  color: var(--chg-fg);
+}
+.dstatus-accepted {
+  background: var(--add-bg);
+  color: var(--add-fg);
+}
+.dstatus-rejected {
+  background: var(--del-bg);
+  color: var(--del-fg);
+}
+.dstatus-superseded {
+  color: var(--fg-muted);
+  text-decoration: line-through;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-items: center;
+  vertical-align: middle;
+}
+h3 .chips {
+  margin-left: 0.4rem;
+  font-weight: normal;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 0 0.35rem;
+  background: var(--bg-alt);
+  text-decoration: none;
+}
+.chip button.icon {
+  padding: 0 0.2rem;
+  line-height: 1;
+}
+.chip.adr {
+  border-color: var(--accent);
+}
+ul.plain {
+  list-style: none;
+  padding: 0;
+  margin: 0.2rem 0;
+}
+ul.plain li {
+  padding: 0.12rem 0;
+}
+.form.wide {
+  max-width: 60rem;
+}
+.form .grow {
+  flex: 1;
+}
+fieldset.inline-group,
+fieldset.option-edit,
+fieldset.link-options {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.35rem 0.6rem;
+  margin: 0.3rem 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+fieldset.inline-group {
+  border: 0;
+  padding: 0;
+}
+fieldset.inline-group legend {
+  padding: 0;
+  margin-bottom: 0.15rem;
+}
+fieldset.option-edit {
+  flex-direction: column;
+  gap: 0.35rem;
+  background: var(--bg);
+}
+fieldset.link-options {
+  flex-direction: column;
+  gap: 0.15rem;
+  max-height: 18rem;
+  overflow: auto;
+}
+.req-option .clip {
+  max-width: 40rem;
+}
+.link-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  align-items: flex-start;
+}
+.pc-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8rem;
+}
+@media (max-width: 700px) {
+  .pc-cols {
+    grid-template-columns: 1fr;
+  }
+}
+.pc-item {
+  display: flex;
+  gap: 0.2rem;
+  margin: 0.15rem 0;
+}
+.pc-item input {
+  flex: 1;
+}
+.option h3 {
+  margin-top: 0.2rem;
+}
+.requirement.active {
+  border-color: var(--accent);
+}
+button.req-key {
+  padding: 0 0.2rem;
+  font-size: inherit;
+  font-weight: inherit;
+  color: var(--accent);
+}
+input.short {
+  width: 7rem;
+}
+.trace-panel {
+  margin-top: 0;
+}
+.trace-panel h2 {
+  margin: 0.2rem 0;
+}
+.trace-panel h3 {
+  font-size: 0.9rem;
+  margin-top: 0.6rem;
+}
+.spec-side > section + section,
+.spec-side > section + div {
+  margin-top: 0.8rem;
+}
+
+.searchbox {
+  position: relative;
+}
+.search-panel {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  width: min(36rem, 90vw);
+  max-height: 70vh;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
+  padding: 0.35rem;
+  z-index: 20;
+}
+.search-panel p {
+  margin: 0.25rem 0.3rem;
+}
+.search-scope {
+  padding: 0.1rem 0.3rem;
+}
+.search-group {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+  text-transform: uppercase;
+  padding: 0.35rem 0.3rem 0.1rem;
+}
+.search-hit {
+  padding: 0.25rem 0.4rem;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.search-hit.active {
+  background: var(--selection);
+}
+.search-hit[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: default;
+}
+.search-hit .snippet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+mark {
+  background: var(--chg-bg);
+  color: var(--chg-fg);
+  font-weight: 600;
+}
+.search-help {
+  border-top: 1px solid var(--border);
+  padding-top: 0.25rem;
+}

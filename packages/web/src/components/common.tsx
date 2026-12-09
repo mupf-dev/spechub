@@ -1,6 +1,13 @@
 import { useMemo } from 'react';
 import { ApiError } from '../api/client';
-import type { ChangeKind, Priority, ProjectRole, RevisionStatus } from '../api/types';
+import type {
+  ChangeKind,
+  DecisionScope,
+  DecisionStatus,
+  Priority,
+  ProjectRole,
+  RevisionStatus,
+} from '../api/types';
 import { t } from '../i18n';
 import { renderMarkdown } from '../lib/markdown';
 
@@ -43,6 +50,37 @@ export const statusLabel = (s: RevisionStatus) => t(`status.${s}` as const);
 export const roleLabel = (r: ProjectRole) => t(`role.${r}` as const);
 export const priorityLabel = (p: Priority) => t(`priority.${p}` as const);
 export const changeLabel = (c: ChangeKind | 'criteria') => t(`change.${c}` as const);
+
+export const decisionStatusLabel = (s: DecisionStatus) => t(`decisionStatus.${s}` as const);
+export const scopeLabel = (s: DecisionScope) => t(`scope.${s}` as const);
+
+export function DecisionStatusBadge({ status }: { status: DecisionStatus }) {
+  return <span className={`badge dstatus-${status}`}>{decisionStatusLabel(status)}</span>;
+}
+
+/** Shows the problem as 412 conflict prompt with a reload button, otherwise as error box. */
+export function ConflictOrError({
+  error,
+  message,
+  reloadLabel,
+  onReload,
+}: {
+  error: unknown;
+  message: string;
+  reloadLabel?: string;
+  onReload: () => void;
+}) {
+  if (error instanceof ApiError && error.status === 412)
+    return (
+      <div className="alert warn" role="alert">
+        <p>{message}</p>
+        <button type="button" onClick={onReload}>
+          {reloadLabel ?? t('conflict.reload')}
+        </button>
+      </div>
+    );
+  return <ErrorBox error={error} />;
+}
 
 export function StatusBadge({ status }: { status: RevisionStatus }) {
   return <span className={`badge status-${status}`}>{statusLabel(status)}</span>;

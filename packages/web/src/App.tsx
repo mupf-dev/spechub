@@ -6,6 +6,7 @@ import { ErrorBox, Loading } from './components/common';
 import { Layout } from './components/Layout';
 import { ShortcutProvider } from './components/shortcuts';
 import { t } from './i18n';
+import { DecisionPage } from './pages/DecisionPage';
 import { DiffPage } from './pages/DiffPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProjectPage } from './pages/ProjectPage';
@@ -48,6 +49,7 @@ export function App() {
                 element={<DraftEditorPage />}
               />
               <Route path="/projects/:key/specs/:spec/diff" element={<DiffPage />} />
+              <Route path="/projects/:key/decisions/:adr" element={<DecisionPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>

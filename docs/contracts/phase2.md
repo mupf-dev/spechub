@@ -88,3 +88,26 @@ detail with accept/reject/supersede for maintainers, links editor, export, impor
 on the spec page: decisions per requirement and spec-level decisions (bidirectional
 navigation REQ ↔ ADR); requirement trace panel; global search (`/` shortcut) with results
 grouped by type; external references list on spec page.
+
+## UI notes
+
+Added by the web agent (phase 2); clarifications the UI relies on, to be confirmed by the
+server side. The UI is written to tolerate both readings where noted.
+
+1. **Search response**: the UI accepts `{ items: SearchHit[], nextCursor }` (REST list
+   convention) and a bare array. Each hit should additionally carry `project` (project key) so
+   hits of a cross-project search (`project` omitted) can be opened; without it the UI only
+   resolves hits when the search was limited to the current project. Requirement hits may carry
+   `spec`; otherwise the UI derives `SPEC-n` from `REQ-n.m`.
+2. **Search snippet**: rendered as plain text; matches may be marked with `<b>…</b>` (the
+   `ts_headline` default) or `<mark>…</mark>`; any other markup is shown literally.
+3. **Decision list filter**: the UI sends at most one `status` value (`?status=accepted`), so
+   the multi-value encoding of `status` does not matter to the UI. `types` for search is not
+   used by the UI.
+4. **ETag/If-Match** on decisions uses `DecisionView.version` (as for other objects); a 412
+   shows a reload prompt.
+5. **External reference removal**: `ExternalRefView` has no creator, so the UI shows the remove
+   button to contributor+ and relies on the server (`FORBIDDEN` with hint) for the
+   "maintainer+ or creator" rule. An optional `createdBy` would let the UI hide it.
+6. **List endpoints** `GET .../decisions` and `GET .../specs/:spec/external-refs` are assumed to
+   return `{ items, nextCursor }`; trace endpoints return the plain objects from the service.

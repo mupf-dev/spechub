@@ -1,5 +1,15 @@
 import type {
   AuthConfig,
+  DecisionFilter,
+  DecisionInput,
+  DecisionSummary,
+  DecisionView,
+  ExternalRefInput,
+  ExternalRefView,
+  RequirementTrace,
+  SearchHit,
+  SearchType,
+  SpecTrace,
   Me,
   MemberView,
   Page,
@@ -81,6 +91,7 @@ async function readProblem(res: Response): Promise<Problem> {
 const enc = encodeURIComponent;
 const P = (key: string) => `/api/v1/projects/${enc(key)}`;
 const S = (key: string, spec: string) => `${P(key)}/specs/${enc(spec)}`;
+const D = (key: string, adr: string) => `${P(key)}/decisions/${enc(adr)}`;
 
 export type RevisionRef = number | 'approved' | 'latest';
 
@@ -150,4 +161,65 @@ export const api = {
     request<SpecDiff>(`${S(key, spec)}/diff?from=${from}&to=${to}`),
   exportUrl: (key: string, spec: string, revision: RevisionRef) =>
     `${S(key, spec)}/export?revision=${revision}`,
+
+  // Phase 2: decisions, trace, search, external references.
+  decisions: (key: string, filter: DecisionFilter = {}) =>
+    request<Page<DecisionSummary>>(`${P(key)}/decisions${queryString(filter)}`),
+  proposeDecision: (key: string, input: DecisionInput) =>
+    request<DecisionView>(`${P(key)}/decisions`, { method: 'POST', body: input }),
+  importDecision: (key: string, markdown: string) =>
+    request<DecisionView>(`${P(key)}/decisions/import`, {
+      method: 'POST',
+      text: { body: markdown, contentType: 'text/markdown; charset=utf-8' },
+    }),
+  decision: (key: string, adr: string) => request<DecisionView>(D(key, adr)),
+  updateDecision: (key: string, adr: string, input: DecisionInput, version: number) =>
+    request<DecisionView>(D(key, adr), { method: 'PUT', body: input, ifMatch: version }),
+  acceptDecision: (key: string, adr: string, version: number, supersedes?: string) =>
+    request<DecisionView>(`${D(key, adr)}/accept`, {
+      method: 'POST',
+      body: supersedes ? { supersedes } : {},
+      ifMatch: version,
+    }),
+  rejectDecision: (key: string, adr: string, version: number, reason?: string) =>
+    request<DecisionView>(`${D(key, adr)}/reject`, {
+      method: 'POST',
+      body: reason ? { reason } : {},
+      ifMatch: version,
+    }),
+  setDecisionLinks: (
+    key: string,
+    adr: string,
+    links: { specs: string[]; requirements: string[] },
+    version: number,
+  ) =>
+    request<DecisionView>(`${D(key, adr)}/links`, { method: 'PUT', body: links, ifMatch: version }),
+  decisionExportUrl: (key: string, adr: string) => `${D(key, adr)}/export`,
+
+  requirementTrace: (key: string, req: string) =>
+    request<RequirementTrace>(`${P(key)}/requirements/${enc(req)}/trace`),
+  specTrace: (key: string, spec: string) => request<SpecTrace>(`${S(key, spec)}/trace`),
+
+  search: async (q: string, opts: { project?: string; types?: SearchType[] } = {}) => {
+    const res = await request<Page<SearchHit> | SearchHit[]>(
+      `/api/v1/search${queryString({ q, project: opts.project, types: opts.types?.join(',') })}`,
+    );
+    // The contract names the service result (array); REST lists use `{ items }`. Accept both.
+    return Array.isArray(res) ? res : res.items;
+  },
+
+  externalRefs: (key: string, spec: string) =>
+    request<Page<ExternalRefView>>(`${S(key, spec)}/external-refs`),
+  addExternalRef: (key: string, spec: string, input: ExternalRefInput) =>
+    request<ExternalRefView>(`${S(key, spec)}/external-refs`, { method: 'POST', body: input }),
+  removeExternalRef: (key: string, id: string) =>
+    request<unknown>(`${P(key)}/external-refs/${enc(id)}`, { method: 'DELETE' }),
 };
+
+/** `?a=1&b=2` from defined, non-empty values; empty string when nothing is set. */
+export function queryString(params: Record<string, string | number | undefined | null>): string {
+  const parts = Object.entries(params)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => `${enc(k)}=${enc(String(v))}`);
+  return parts.length ? `?${parts.join('&')}` : '';
+}

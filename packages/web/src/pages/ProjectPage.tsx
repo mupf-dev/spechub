@@ -6,9 +6,10 @@ import { ROLES, type ProjectRole, type ProjectView } from '../api/types';
 import { ErrorBox, Loading, roleLabel, StatusBadge } from '../components/common';
 import { useShortcuts } from '../components/shortcuts';
 import { t } from '../i18n';
+import { DecisionsTab } from './DecisionsTab';
 
-type Tab = 'specs' | 'members' | 'settings';
-const TABS: Tab[] = ['specs', 'members', 'settings'];
+type Tab = 'specs' | 'decisions' | 'members' | 'settings';
+const TABS: Tab[] = ['specs', 'decisions', 'members', 'settings'];
 
 const canWrite = (r: ProjectRole | null) =>
   r === 'admin' || r === 'maintainer' || r === 'contributor';
@@ -25,6 +26,7 @@ export function ProjectPage() {
   useShortcuts(
     [
       { keys: 'g s', label: 'shortcuts.tabSpecs', run: () => selectTab('specs') },
+      { keys: 'g d', label: 'shortcuts.tabDecisions', run: () => selectTab('decisions') },
       { keys: 'g m', label: 'shortcuts.tabMembers', run: () => selectTab('members') },
       { keys: 'g e', label: 'shortcuts.tabSettings', run: () => selectTab('settings') },
     ],
@@ -77,6 +79,7 @@ export function ProjectPage() {
       </div>
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {tab === 'specs' && <SpecsTab project={p} />}
+        {tab === 'decisions' && <DecisionsTab project={p} />}
         {tab === 'members' && <MembersTab project={p} />}
         {tab === 'settings' && <SettingsTab project={p} />}
       </div>

@@ -162,3 +162,108 @@ export const TEXT_SECTIONS = [
   'openQuestions',
 ] as const;
 export type TextSection = (typeof TEXT_SECTIONS)[number];
+
+/* Phase 2 (docs/contracts/phase2.md): decisions, trace, search, external references. */
+
+export type DecisionStatus = 'proposed' | 'accepted' | 'rejected' | 'superseded';
+export type DecisionScope = 'project' | 'spec';
+export const DECISION_STATUSES: DecisionStatus[] = [
+  'proposed',
+  'accepted',
+  'rejected',
+  'superseded',
+];
+export const DECISION_SCOPES: DecisionScope[] = ['project', 'spec'];
+
+export type DecisionOption = { name: string; description: string; pros: string[]; cons: string[] };
+export type DecisionOrigin = {
+  kind: 'human' | 'agent' | 'system';
+  actor: string;
+  task: string | null;
+};
+
+export type DecisionInput = {
+  title: string;
+  scope: DecisionScope;
+  context: string;
+  options: DecisionOption[];
+  decision: string;
+  consequences: string;
+  specs: string[];
+  requirements: string[];
+  originTask?: string | null;
+};
+
+export type DecisionView = DecisionInput & {
+  key: string;
+  number: number;
+  status: DecisionStatus;
+  decider: string | null;
+  decidedAt: string | null;
+  date: string;
+  origin: DecisionOrigin;
+  supersedes: string | null;
+  supersededBy: string | null;
+  version: number;
+  createdAt: string;
+  rejectionReason: string | null;
+};
+
+export type DecisionSummary = {
+  key: string;
+  number: number;
+  title: string;
+  status: DecisionStatus;
+  scope: DecisionScope;
+  date: string;
+  specs: string[];
+  requirements: string[];
+  origin: DecisionOrigin;
+};
+
+export type DecisionFilter = {
+  status?: DecisionStatus;
+  spec?: string;
+  requirement?: string;
+  scope?: DecisionScope;
+};
+
+export type RequirementTrace = {
+  key: string;
+  spec: string;
+  priority: Priority;
+  text: string;
+  revision: number;
+  criteria: { key: string; text: string }[];
+  decisions: DecisionSummary[];
+};
+
+export type SpecTrace = {
+  spec: string;
+  decisions: DecisionSummary[];
+  requirements: { key: string; decisions: string[] }[];
+};
+
+export type SearchType = 'spec' | 'decision' | 'requirement';
+export const SEARCH_TYPES: SearchType[] = ['spec', 'requirement', 'decision'];
+export type SearchHit = {
+  type: SearchType;
+  key: string;
+  title: string;
+  snippet: string;
+  revision?: number | null;
+  /** Optional, see "UI notes" in docs/contracts/phase2.md (needed for cross-project search). */
+  project?: string;
+  /** Optional for requirement hits; derived from the REQ key when absent. */
+  spec?: string;
+};
+
+export type ExternalRefView = {
+  id: string;
+  system: string;
+  type: string;
+  url: string;
+  externalId: string | null;
+  createdAt: string;
+};
+export type ExternalRefInput = { system: string; type: string; url: string; externalId?: string };

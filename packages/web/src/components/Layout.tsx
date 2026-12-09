@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import type { Me } from '../api/types';
 import { getLocale, setLocale, t } from '../i18n';
 import { applyTheme, loadTheme, nextTheme, type ThemeMode } from '../lib/theme';
+import { SearchBox } from './SearchBox';
 import { useShortcuts } from './shortcuts';
 
 export function Layout({ me, children }: { me: Me; children: ReactNode }) {
@@ -55,15 +56,7 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
         <nav aria-label={t('nav.main')}>
           <NavLink to="/projects">{t('nav.projects')}</NavLink>
         </nav>
-        <input
-          ref={search}
-          type="search"
-          className="search"
-          readOnly
-          placeholder={t('nav.searchPlaceholder')}
-          aria-label={t('nav.search')}
-          title={t('nav.searchSoon')}
-        />
+        <SearchBox ref={search} />
         <span className="spacer" />
         <button type="button" className="ghost" onClick={toggleTheme} title={t('theme.toggle')}>
           {t(`theme.${theme}` as const)}
