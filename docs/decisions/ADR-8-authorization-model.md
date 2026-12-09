@@ -1,11 +1,11 @@
 ---
 id: ADR-8
 title: Authorization model for humans and agents, enforced in the service layer
-status: Proposed
+status: Accepted
 scope: project
 specs: [SPEC-1]
 requirements: [REQ-1.14, REQ-1.16, REQ-1.17]
-decider: null
+decider: mupf-dev
 date: 2026-12-09
 origin: {kind: agent, actor: claude, task: null}
 supersedes: null

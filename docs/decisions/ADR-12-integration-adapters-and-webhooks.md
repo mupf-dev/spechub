@@ -1,11 +1,11 @@
 ---
 id: ADR-12
 title: Integration adapter interface, external references and signed webhooks
-status: Proposed
+status: Accepted
 scope: project
 specs: [SPEC-1]
 requirements: [REQ-1.24]
-decider: null
+decider: mupf-dev
 date: 2026-12-09
 origin: {kind: agent, actor: claude, task: null}
 supersedes: null

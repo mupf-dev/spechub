@@ -1,11 +1,11 @@
 ---
 id: ADR-11
 title: MCP server on the official TypeScript SDK, stateless Streamable HTTP, bearer tokens
-status: Proposed
+status: Accepted
 scope: project
 specs: [SPEC-1]
 requirements: [REQ-1.20, REQ-1.21]
-decider: null
+decider: mupf-dev
 date: 2026-12-09
 origin: {kind: agent, actor: claude, task: null}
 supersedes: null

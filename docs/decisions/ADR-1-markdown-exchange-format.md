@@ -1,11 +1,11 @@
 ---
 id: ADR-1
 title: Markdown exchange format for specs and decisions
-status: Proposed
+status: Accepted
 scope: project
 specs: [SPEC-1]
 requirements: [REQ-1.22, REQ-1.2, REQ-1.3, REQ-1.4, REQ-1.7]
-decider: null
+decider: mupf-dev
 date: 2026-12-09
 origin: {kind: agent, actor: claude, task: null}
 supersedes: null

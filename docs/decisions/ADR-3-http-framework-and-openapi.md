@@ -1,11 +1,11 @@
 ---
 id: ADR-3
 title: Fastify with Zod schemas and generated OpenAPI
-status: Proposed
+status: Accepted
 scope: project
 specs: [SPEC-1]
 requirements: [REQ-1.19]
-decider: null
+decider: mupf-dev
 date: 2026-12-09
 origin: {kind: agent, actor: claude, task: null}
 supersedes: null

@@ -1,11 +1,11 @@
 ---
 id: ADR-6
 title: OIDC login with server-side sessions and a guarded dev login
-status: Proposed
+status: Accepted
 scope: project
 specs: [SPEC-1]
 requirements: [REQ-1.16, REQ-1.17]
-decider: null
+decider: mupf-dev
 date: 2026-12-09
 origin: {kind: agent, actor: claude, task: null}
 supersedes: null

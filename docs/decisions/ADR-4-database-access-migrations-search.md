@@ -1,11 +1,11 @@
 ---
 id: ADR-4
 title: Database access with Kysely, versioned migrations, PostgreSQL full-text search
-status: Proposed
+status: Accepted
 scope: project
 specs: [SPEC-1]
 requirements: [REQ-1.23, REQ-1.25]
-decider: null
+decider: mupf-dev
 date: 2026-12-09
 origin: {kind: agent, actor: claude, task: null}
 supersedes: null

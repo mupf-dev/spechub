@@ -1,11 +1,11 @@
 ---
 id: ADR-9
 title: Append-only audit log written in the same transaction
-status: Proposed
+status: Accepted
 scope: project
 specs: [SPEC-1]
 requirements: [REQ-1.18]
-decider: null
+decider: mupf-dev
 date: 2026-12-09
 origin: {kind: agent, actor: claude, task: null}
 supersedes: null

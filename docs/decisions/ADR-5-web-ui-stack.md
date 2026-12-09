@@ -1,11 +1,11 @@
 ---
 id: ADR-5
 title: Web UI with React, Vite, CodeMirror and a typed message catalogue
-status: Proposed
+status: Accepted
 scope: project
 specs: [SPEC-1]
 requirements: [REQ-1.26]
-decider: null
+decider: mupf-dev
 date: 2026-12-09
 origin: {kind: agent, actor: claude, task: null}
 supersedes: null

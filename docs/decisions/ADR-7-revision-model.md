@@ -1,11 +1,11 @@
 ---
 id: ADR-7
 title: Immutable revisions with stable requirement IDs and parallel drafts
-status: Proposed
+status: Accepted
 scope: spec
 specs: [SPEC-1]
 requirements: [REQ-1.3, REQ-1.4, REQ-1.5, REQ-1.6, REQ-1.11, REQ-1.20]
-decider: null
+decider: mupf-dev
 date: 2026-12-09
 origin: {kind: agent, actor: claude, task: null}
 supersedes: null

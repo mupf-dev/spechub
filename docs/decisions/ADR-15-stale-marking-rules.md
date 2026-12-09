@@ -1,11 +1,11 @@
 ---
 id: ADR-15
 title: Rules for stale plans and tasks (assumption)
-status: Proposed
+status: Accepted
 scope: spec
 specs: [SPEC-1]
 requirements: [REQ-1.11, REQ-1.9]
-decider: null
+decider: mupf-dev
 date: 2026-12-09
 origin: {kind: agent, actor: claude, task: null}
 supersedes: null
