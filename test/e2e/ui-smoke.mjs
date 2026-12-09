@@ -46,9 +46,10 @@ try {
     console.log(`request failed: ${r.url()} ${r.failure()?.errorText}`),
   );
   await page.goto('/');
-  await page.getByLabel('E-Mail').fill(`ui-lead-${id}@e2e.example.test`);
-  await page.getByLabel('Name').fill('Uma UI');
-  await page.getByRole('button', { name: 'Anmelden' }).click();
+  const devForm = page.locator('form', { hasText: 'Entwicklungs-Anmeldung' });
+  await devForm.getByLabel('E-Mail').fill(`ui-lead-${id}@e2e.example.test`);
+  await devForm.getByLabel('Name').fill('Uma UI');
+  await devForm.getByRole('button', { name: 'Anmelden' }).click();
   await page.getByRole('button', { name: 'Abmelden' }).waitFor({ timeout: 15000 });
   check('login via dev-login form', true);
 

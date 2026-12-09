@@ -11,6 +11,8 @@ export * from './diff.ts';
 export * from './audit.ts';
 export * from './context.ts';
 export * from './services/users.ts';
+export * from './services/accounts.ts';
+export * from './passwords.ts';
 export * from './services/projects.ts';
 export * from './services/specs.ts';
 export * from './services/decisions.ts';

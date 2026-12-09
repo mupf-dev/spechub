@@ -57,6 +57,25 @@ export interface UsersTable {
   is_workspace_admin: Generated<boolean>;
   created_at: Timestamp;
   last_login_at: NullableTimestamp;
+  /** scrypt hash, local accounts only (ADR-25). */
+  password_hash: ColumnType<string | null, string | null | undefined, string | null>;
+  password_changed_at: NullableTimestamp;
+  disabled_at: NullableTimestamp;
+  failed_logins: Generated<number>;
+  locked_until: NullableTimestamp;
+}
+
+export type AccountTokenKind = 'setup' | 'invite' | 'reset';
+
+export interface AccountTokensTable {
+  id: Generated<string>;
+  kind: AccountTokenKind;
+  token_hash: string;
+  user_id: string | null;
+  created_by: string | null;
+  created_at: Timestamp;
+  expires_at: Timestamp;
+  used_at: NullableTimestamp;
 }
 
 export interface SessionsTable {
@@ -521,6 +540,7 @@ export interface Database {
   workspaces: WorkspacesTable;
   users: UsersTable;
   sessions: SessionsTable;
+  account_tokens: AccountTokensTable;
   projects: ProjectsTable;
   project_members: ProjectMembersTable;
   project_counters: ProjectCountersTable;
@@ -558,6 +578,7 @@ export type ProjectRow = Selectable<ProjectsTable>;
 export type SpecRow = Selectable<SpecsTable>;
 export type RevisionRow = Selectable<SpecRevisionsTable>;
 export type UserRow = Selectable<UsersTable>;
+export type AccountTokenRow = Selectable<AccountTokensTable>;
 export type DecisionRow = Selectable<DecisionsTable>;
 export type ExternalRefRow = Selectable<ExternalRefsTable>;
 export type ReviewRequestRow = Selectable<ReviewRequestsTable>;

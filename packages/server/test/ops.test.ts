@@ -156,6 +156,13 @@ describe('OpenAPI (AC-1.19.2)', () => {
     ['get', '/api/v1/mandates'],
     ['post', '/api/v1/projects/{key}/mandates'],
     ['delete', '/api/v1/projects/{key}/mandates/{id}'],
+    // Local accounts and user management (ADR-25, docs/contracts/accounts.md)
+    ['get', '/api/v1/admin/users'],
+    ['post', '/api/v1/admin/users'],
+    ['patch', '/api/v1/admin/users/{id}'],
+    ['post', '/api/v1/admin/users/{id}/password-link'],
+    ['post', '/api/v1/me/password'],
+    ['post', '/api/v1/me/sessions/end-others'],
   ];
 
   it('documents exactly the /api/v1 routes of the contract, all registered', async () => {

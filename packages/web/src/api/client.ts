@@ -1,6 +1,9 @@
 import { normalizeAgent } from '../lib/agents';
 import { auditQuery } from '../lib/audit';
 import type {
+  AccountLinkInfo,
+  AccountLinkView,
+  AdminUserView,
   AgentInput,
   AgentScope,
   AgentTokenView,
@@ -142,6 +145,33 @@ export const api = {
   devLogin: (email: string, displayName: string) =>
     request<unknown>('/auth/dev-login', { method: 'POST', body: { email, displayName } }),
   logout: () => request<unknown>('/auth/logout', { method: 'POST' }),
+
+  // Local accounts and user management (ADR-25)
+  localLogin: (email: string, password: string) =>
+    request<Me>('/auth/local/login', { method: 'POST', body: { email, password } }),
+  setupAdmin: (input: { token: string; email: string; displayName: string; password: string }) =>
+    request<Me>('/auth/setup', { method: 'POST', body: input }),
+  linkInfo: (token: string) =>
+    request<AccountLinkInfo>('/auth/link-info', { method: 'POST', body: { token } }),
+  setPassword: (token: string, password: string) =>
+    request<Me>('/auth/password/set', { method: 'POST', body: { token, password } }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<{ endedSessions: number }>('/api/v1/me/password', {
+      method: 'POST',
+      body: { currentPassword, newPassword },
+    }),
+  endOtherSessions: () =>
+    request<{ endedSessions: number }>('/api/v1/me/sessions/end-others', { method: 'POST' }),
+  adminUsers: () => request<Page<AdminUserView>>('/api/v1/admin/users').then((p) => p.items),
+  inviteUser: (email: string, displayName: string) =>
+    request<{ user: AdminUserView; link: AccountLinkView }>('/api/v1/admin/users', {
+      method: 'POST',
+      body: { email, displayName },
+    }),
+  updateUser: (id: string, input: { disabled?: boolean; isWorkspaceAdmin?: boolean }) =>
+    request<AdminUserView>(`/api/v1/admin/users/${enc(id)}`, { method: 'PATCH', body: input }),
+  passwordLink: (id: string) =>
+    request<AccountLinkView>(`/api/v1/admin/users/${enc(id)}/password-link`, { method: 'POST' }),
 
   users: () => request<Page<UserView>>('/api/v1/users'),
 

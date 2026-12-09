@@ -1,13 +1,24 @@
 import {
+  accountTokenSchema,
+  completeSetup,
   createSession,
   deleteSession,
   DomainError,
+  inspectAccountToken,
+  localLoginSchema,
+  loginLocal,
+  setPasswordSchema,
+  setPasswordWithToken,
+  setupAdminSchema,
+  setupRequired,
+  userMethod,
   resolveAgentToken,
   resolveSession,
   upsertOidcUser,
   type Actor,
   type Config,
   type Db,
+  type UserRow,
 } from '@spechub/core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -150,7 +161,7 @@ function setSessionCookie(
 async function userView(db: Db, userId: string) {
   const u = await db
     .selectFrom('users')
-    .select(['id', 'display_name', 'email', 'is_workspace_admin'])
+    .select(['id', 'display_name', 'email', 'is_workspace_admin', 'issuer', 'password_hash'])
     .where('id', '=', userId)
     .executeTakeFirst();
   if (!u) throw new DomainError('UNAUTHENTICATED', 'Unknown user.');
@@ -159,6 +170,8 @@ async function userView(db: Db, userId: string) {
     displayName: u.display_name,
     email: u.email,
     isWorkspaceAdmin: u.is_workspace_admin,
+    method: userMethod(u.issuer),
+    hasPassword: u.password_hash !== null,
   };
 }
 
@@ -167,7 +180,18 @@ const meSchema = z.object({
   displayName: z.string(),
   email: z.string().nullable(),
   isWorkspaceAdmin: z.boolean(),
+  method: z.enum(['local', 'oidc', 'dev']).describe('How the user signs in (ADR-25)'),
+  hasPassword: z.boolean().describe('Local account with a password (can change it)'),
 });
+
+/** Disabled users cannot sign in by any method (ADR-25). */
+function assertEnabled(user: UserRow): void {
+  if (user.disabled_at) {
+    throw new DomainError('UNAUTHENTICATED', 'This account is disabled.', {
+      hint: 'Ask a workspace admin to re-enable it.',
+    });
+  }
+}
 
 const emptyBody = z.object({}).optional();
 
@@ -213,18 +237,122 @@ export function registerAuthRoutes(
         summary: 'Sign-in methods offered by the login page (and the MCP URL, if configured)',
         response: {
           200: z.object({
+            methods: z.array(z.enum(['oidc', 'local'])).describe('AUTH_METHODS (ADR-25)'),
             oidc: z.boolean(),
+            local: z.boolean(),
             devLogin: z.boolean(),
+            setupRequired: z
+              .boolean()
+              .describe('Local login without an admin yet: use the setup link from the log'),
             mcpUrl: z.string().optional().describe('Public MCP endpoint for agents'),
           }),
         },
       },
     },
     async () => ({
+      methods: config.AUTH_METHODS,
       oidc: config.oidcEnabled,
+      local: config.localEnabled,
       devLogin: config.DEV_LOGIN,
+      setupRequired: config.localEnabled && (await setupRequired(db)),
       ...(config.MCP_PUBLIC_URL && { mcpUrl: config.MCP_PUBLIC_URL }),
     }),
+  );
+
+  // Local accounts (ADR-25)
+  const localOnly = async () => {
+    if (!config.localEnabled) throw new DomainError('NOT_FOUND', 'Local sign-in is disabled.');
+  };
+  const startSession = async (reply: FastifyReply, user: UserRow) => {
+    const s = await createSession(db, user.id, config.SESSION_TTL_HOURS);
+    setSessionCookie(reply, config, s.token, s.expiresAt);
+    return userView(db, user.id);
+  };
+
+  r.post(
+    '/auth/local/login',
+    {
+      schema: {
+        tags,
+        summary: 'Sign in with e-mail and password (AUTH_METHODS contains local)',
+        body: localLoginSchema,
+        response: { 200: meSchema },
+      },
+      preValidation: localOnly,
+    },
+    async (req, reply) => {
+      const user = await loginLocal(db, req.body);
+      req.log.info({ userId: user.id }, 'local login');
+      return startSession(reply, user);
+    },
+  );
+
+  r.post(
+    '/auth/setup',
+    {
+      schema: {
+        tags,
+        summary: 'Create the first workspace admin with the one-time setup token from the log',
+        body: setupAdminSchema,
+        response: { 200: meSchema },
+      },
+      preValidation: localOnly,
+    },
+    async (req, reply) => {
+      const user = await completeSetup(db, req.body, String(req.id));
+      req.log.info({ userId: user.id }, 'first admin set up');
+      return startSession(reply, user);
+    },
+  );
+
+  r.post(
+    '/auth/link-info',
+    {
+      schema: {
+        tags,
+        summary: 'What a one-time link (setup, invitation, password reset) is for',
+        body: accountTokenSchema,
+        response: {
+          200: z.object({
+            kind: z.enum(['setup', 'invite', 'reset']),
+            email: z.string().nullable(),
+            displayName: z.string().nullable(),
+          }),
+        },
+      },
+      preValidation: localOnly,
+    },
+    async (req) => {
+      const info = await inspectAccountToken(db, req.body.token);
+      if (!info) {
+        throw new DomainError(
+          'NOT_FOUND',
+          'This link is invalid, expired or has already been used.',
+          {
+            hint: 'Ask a workspace admin for a new link.',
+          },
+        );
+      }
+      return info;
+    },
+  );
+
+  r.post(
+    '/auth/password/set',
+    {
+      schema: {
+        tags,
+        summary: 'Set the password with an invitation or reset link (single use) and sign in',
+        body: setPasswordSchema,
+        response: { 200: meSchema },
+      },
+      preValidation: localOnly,
+    },
+    async (req, reply) => {
+      const user = await setPasswordWithToken(db, req.body, String(req.id));
+      req.log.info({ userId: user.id }, 'password set via link');
+      return startSession(reply, user);
+    },
   );
 
   r.get(
@@ -263,6 +391,7 @@ export function registerAuthRoutes(
         displayName: req.body.displayName,
         bootstrapAdminEmail: config.BOOTSTRAP_ADMIN_EMAIL,
       });
+      assertEnabled(user);
       if (opts.onDevLogin) await opts.onDevLogin(user.id);
       const s = await createSession(db, user.id, config.SESSION_TTL_HOURS);
       setSessionCookie(reply, config, s.token, s.expiresAt);
@@ -382,6 +511,7 @@ export function registerAuthRoutes(
         displayName,
         bootstrapAdminEmail: config.BOOTSTRAP_ADMIN_EMAIL,
       });
+      assertEnabled(user);
       const s = await createSession(db, user.id, config.SESSION_TTL_HOURS);
       setSessionCookie(reply, config, s.token, s.expiresAt);
       req.log.info({ userId: user.id }, 'oidc login');

@@ -1,0 +1,84 @@
+# Contract – local accounts, user management, personal API keys (ADR-25)
+
+Conventions from phases 1–6 apply unchanged (problem+json with `code`/`hint`, `{ items,
+nextCursor }`, ISO dates, `X-Requested-With: spechub` for cookie writes, permissions only in
+core). Migration `0009_local_accounts`.
+
+## Configuration
+
+`AUTH_METHODS`: comma list from `oidc`, `local` (non-empty subset). Default `oidc` when
+`OIDC_ISSUER` and `OIDC_CLIENT_ID` are set, otherwise `local`. `oidc` without OIDC settings or an
+unknown method is a startup error. Production accepts `local` without OIDC; `DEV_LOGIN` stays
+refused in production. `GET /auth/config` →
+`{ methods, oidc, local, devLogin, setupRequired, mcpUrl? }`.
+
+## Users
+
+`users` gains `password_hash` (scrypt, `scrypt$N=32768,r=8,p=1$<salt>$<hash>`, salt per user),
+`password_changed_at`, `disabled_at`, `failed_logins`, `locked_until`. Local accounts have
+`issuer = 'local'`, `subject` = lower-case e-mail. Method shown in the UI: `local`, `oidc`,
+`dev` (issuer `dev-login`). `/auth/me` adds `method` and `hasPassword`.
+
+- Password policy: 12–256 characters, not on the deny list, not one repeated character, not the
+  e-mail or its local part (`VALIDATION_FAILED`, path `password`).
+- Disabled users cannot sign in by any method; disabling ends all sessions, unused one-time
+  links and (with API keys) revokes their keys.
+
+## One-time links (`account_tokens`)
+
+Random 32 bytes (base64url); only SHA-256 is stored. Kinds: `setup` (no user, 24 h), `invite`
+(72 h), `reset` (24 h). A new link replaces older unused links of the same user (or the older
+setup link). Links are single use; invalid, expired, used or for a disabled user →
+`NOT_FOUND` "This link is invalid, expired or has already been used". Pages:
+`${PUBLIC_URL}/setup?token=…`, `${PUBLIC_URL}/password?token=…` (query strings and the
+`Referer` header are not logged).
+
+## Sign-in endpoints (`/auth`, rate limited per IP, CSRF header required)
+
+| Endpoint                  | Body                                      | Result                             |
+| ------------------------- | ----------------------------------------- | ---------------------------------- |
+| `POST /auth/local/login`  | `{ email, password }`                     | 200 me + session cookie            |
+| `POST /auth/setup`        | `{ token, email, displayName, password }` | 200 me (workspace admin) + session |
+| `POST /auth/link-info`    | `{ token }`                               | `{ kind, email, displayName }`     |
+| `POST /auth/password/set` | `{ token, password }` (invite/reset link) | 200 me + session                   |
+
+All return 404 when `local` is not enabled. Login failures (unknown e-mail, wrong password,
+locked, disabled, invitation not accepted) all return the same `UNAUTHENTICATED` problem;
+unknown users are checked against a dummy hash. After 10 failures in a row the account is locked
+for 15 minutes (audit `user.locked`, actor system). The setup link is refused (`CONFLICT`) once an
+enabled local workspace admin exists. Setup and links convert a dev-login user with the same
+e-mail into a local account (same user id, memberships kept); OIDC users are never converted.
+
+First admin: at every start with `local` enabled and no enabled workspace admin with a local
+password, the server replaces the setup link and logs it once (`setupUrl`, level warn). CLI:
+`node packages/server/src/cli.ts create-admin --email <e-mail> --name <name>` creates the local
+admin (or makes the local/dev-login user with that e-mail admin) and prints a password link
+(72 h).
+
+## REST (`/api/v1`, tag `users`)
+
+| Endpoint                                                         | Who             | Result                   |
+| ---------------------------------------------------------------- | --------------- | ------------------------ |
+| `GET /api/v1/admin/users`                                        | workspace admin | page of `AdminUserView`  |
+| `POST /api/v1/admin/users` `{email, displayName}`                | workspace admin | 201 `{ user, link }`     |
+| `PATCH /api/v1/admin/users/:id` `{disabled?, isWorkspaceAdmin?}` | workspace admin | `AdminUserView`          |
+| `POST /api/v1/admin/users/:id/password-link`                     | workspace admin | 201 `{ url, expiresAt }` |
+| `POST /api/v1/me/password` `{currentPassword, newPassword}`      | session only    | `{ endedSessions }`      |
+| `POST /api/v1/me/sessions/end-others`                            | session only    | `{ endedSessions }`      |
+
+`AdminUserView = { id, displayName, email, method, isWorkspaceAdmin, disabled, pending,
+lockedUntil, lastLoginAt, createdAt }`; `link = { url, expiresAt }` (shown once,
+`Cache-Control: no-store`). Inviting an e-mail with a local or OIDC account → `CONFLICT`; a
+dev-login user is invited for conversion. Password links for OIDC users → `INVALID_TRANSITION`.
+The last enabled workspace admin can neither lose admin rights nor be disabled, and admins
+cannot disable themselves (`INVALID_TRANSITION`). A wrong current password is
+`VALIDATION_FAILED` (path `currentPassword`); changing it ends the other sessions.
+
+## Audit
+
+Workspace-level entries (`project_id` null, `object_type` `user`, `object_id` user id):
+`user.setup_completed`, `user.admin_created` (CLI, actor system), `user.invited`,
+`user.invitation_accepted`, `user.password_link_created`, `user.password_reset`,
+`user.password_changed`, `user.sessions_ended`, `user.disabled`, `user.enabled`,
+`user.admin_granted`, `user.admin_revoked`, `user.locked`. Documents hold e-mail, name, method,
+admin and disabled flags and link ids/kinds/expiry – never passwords, hashes or tokens.

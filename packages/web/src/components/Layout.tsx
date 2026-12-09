@@ -82,6 +82,7 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
             {chatCount > 0 && <span className="badge count">{chatCount}</span>}
           </NavLink>
           {showAgents && <NavLink to="/agents">{t('nav.agents')}</NavLink>}
+          {me.isWorkspaceAdmin && <NavLink to="/users">{t('nav.users')}</NavLink>}
         </nav>
         <SearchBox ref={search} />
         <span className="spacer" />
@@ -91,9 +92,13 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
         <button type="button" className="ghost" onClick={switchLocale} title={t('locale.switch')}>
           {getLocale() === 'de' ? 'EN' : 'DE'}
         </button>
-        <span className="muted user" title={me.email ?? undefined}>
+        <Link
+          to="/account"
+          className="muted user"
+          title={t('nav.accountOf', { email: me.email ?? me.displayName })}
+        >
           {me.displayName}
-        </span>
+        </Link>
         <button type="button" className="ghost" onClick={() => void logout()}>
           {t('auth.logout')}
         </button>

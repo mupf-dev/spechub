@@ -142,9 +142,23 @@ describe('OIDC sign-in (authorization code + PKCE)', () => {
 
   it('redirects to the IdP with PKCE, state and nonce, and signs in on callback', async () => {
     expect((await app.inject({ method: 'GET', url: '/auth/config' })).json()).toEqual({
+      methods: ['oidc'],
       oidc: true,
+      local: false,
       devLogin: false,
+      setupRequired: false,
     });
+    // Local sign-in is off unless AUTH_METHODS contains local (ADR-25).
+    expectProblem(
+      await app.inject({
+        method: 'POST',
+        url: '/auth/local/login',
+        headers: { 'x-requested-with': 'spechub', 'content-type': 'application/json' },
+        payload: JSON.stringify({ email: 'a@example.test', password: 'x'.repeat(12) }),
+      }),
+      404,
+      'NOT_FOUND',
+    );
     const { location, cookie } = await startLogin();
     expect(location.origin + location.pathname).toBe(`${idp.issuer}/authorize`);
     expect(location.searchParams.get('client_id')).toBe(idp.clientId);

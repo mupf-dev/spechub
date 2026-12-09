@@ -22,6 +22,16 @@ const schema = z.object({
     .transform((v) => v || undefined),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   DEV_LOGIN: bool,
+  /** Sign-in methods (ADR-25): comma list from `oidc`, `local`. Default: `oidc` if configured, else `local`. */
+  AUTH_METHODS: z
+    .string()
+    .optional()
+    .transform((v) =>
+      (v ?? '')
+        .split(',')
+        .map((m) => m.trim().toLowerCase())
+        .filter(Boolean),
+    ),
   SESSION_TTL_HOURS: z.coerce.number().positive().default(12),
   SESSION_IDLE_MINUTES: z.coerce.number().positive().default(120),
   OIDC_ISSUER: z.string().url().optional(),
@@ -58,8 +68,14 @@ const schema = z.object({
     ),
 });
 
-export type Config = Omit<z.infer<typeof schema>, 'SESSION_SECRET'> & {
+export type AuthMethod = 'oidc' | 'local';
+export const AUTH_METHOD_VALUES: readonly AuthMethod[] = ['oidc', 'local'];
+
+export type Config = Omit<z.infer<typeof schema>, 'SESSION_SECRET' | 'AUTH_METHODS'> & {
+  /** Enabled sign-in methods (ADR-25); the dev login is separate (DEV_LOGIN). */
+  AUTH_METHODS: AuthMethod[];
   oidcEnabled: boolean;
+  localEnabled: boolean;
   /** Secret for signed cookies (OIDC state). Generated per process outside production. */
   SESSION_SECRET: string;
   /** True if SESSION_SECRET was not configured and a random one was generated (log a warning). */
@@ -80,12 +96,26 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const c = parsed.data;
   if (c.NODE_ENV === 'production' && c.DEV_LOGIN) {
     throw new ConfigError(
-      'DEV_LOGIN=true is not allowed with NODE_ENV=production. Configure OIDC (OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET) instead.',
+      'DEV_LOGIN=true is not allowed with NODE_ENV=production. Use AUTH_METHODS=local (local accounts) or configure OIDC instead.',
     );
   }
-  const oidcEnabled = Boolean(c.OIDC_ISSUER && c.OIDC_CLIENT_ID);
-  if (c.NODE_ENV === 'production' && !oidcEnabled) {
-    throw new ConfigError('Production requires OIDC_ISSUER and OIDC_CLIENT_ID.');
+  const oidcConfigured = Boolean(c.OIDC_ISSUER && c.OIDC_CLIENT_ID);
+  const unknown = c.AUTH_METHODS.filter((m) => !AUTH_METHOD_VALUES.includes(m as AuthMethod));
+  if (unknown.length > 0) {
+    throw new ConfigError(
+      `AUTH_METHODS: unknown method(s) ${unknown.join(', ')}; allowed are oidc and local.`,
+    );
+  }
+  const methods: AuthMethod[] =
+    c.AUTH_METHODS.length > 0
+      ? AUTH_METHOD_VALUES.filter((m) => c.AUTH_METHODS.includes(m))
+      : [oidcConfigured ? 'oidc' : 'local'];
+  const oidcEnabled = methods.includes('oidc');
+  const localEnabled = methods.includes('local');
+  if (oidcEnabled && !oidcConfigured) {
+    throw new ConfigError(
+      'AUTH_METHODS contains oidc, but OIDC_ISSUER and OIDC_CLIENT_ID are not set.',
+    );
   }
   if (c.NODE_ENV === 'production' && !c.SESSION_SECRET) {
     throw new ConfigError(
@@ -95,5 +125,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const sessionSecretGenerated = !c.SESSION_SECRET;
   const SESSION_SECRET =
     c.SESSION_SECRET ?? (generatedSecret ??= randomBytes(32).toString('base64url'));
-  return { ...c, oidcEnabled, SESSION_SECRET, sessionSecretGenerated };
+  return {
+    ...c,
+    AUTH_METHODS: methods,
+    oidcEnabled,
+    localEnabled,
+    SESSION_SECRET,
+    sessionSecretGenerated,
+  };
 }

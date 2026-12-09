@@ -118,12 +118,17 @@ export async function resolveSession(
       'users.id',
       'users.display_name',
       'users.is_workspace_admin',
+      'users.disabled_at',
     ])
     .where('sessions.id_hash', '=', idHash)
     .executeTakeFirst();
   if (!row) return null;
   const now = Date.now();
-  if (row.expires_at.getTime() <= now || row.last_seen_at.getTime() + idleMinutes * 60_000 <= now) {
+  if (
+    row.disabled_at ||
+    row.expires_at.getTime() <= now ||
+    row.last_seen_at.getTime() + idleMinutes * 60_000 <= now
+  ) {
     await db.deleteFrom('sessions').where('id_hash', '=', idHash).execute();
     return null;
   }

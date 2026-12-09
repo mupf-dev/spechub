@@ -22,6 +22,7 @@ import {
 import { registerAuthHook, registerAuthRoutes, type AuthResolver } from './auth.ts';
 import { problem, sendProblem, toProblem } from './problem.ts';
 import { problemResponse } from './responses.ts';
+import { registerAccountRoutes } from './routes-accounts.ts';
 import { registerApiRoutes } from './routes.ts';
 import { grantSampleAccess } from './seed.ts';
 
@@ -36,7 +37,7 @@ export type AppOptions = {
 
 const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 
-/** Log options: JSON, no bodies, secrets redacted, query strings of the OIDC callback dropped. */
+/** Log options: JSON, no bodies, secrets redacted, query strings of secret-bearing pages dropped. */
 function loggerOptions(
   config: Config,
   stream: AppOptions['logStream'],
@@ -53,12 +54,17 @@ function loggerOptions(
         'res.headers.authorization',
         'req.headers["x-spechub-signature"]',
         'req.headers["proxy-authorization"]',
+        // One-time links (setup, invitation, reset) can appear in the Referer of the SPA.
+        'req.headers.referer',
       ],
       censor: '[redacted]',
     },
     serializers: {
       req(req: { method: string; url: string; headers: Record<string, unknown>; ip?: string }) {
-        const url = req.url.startsWith('/auth/callback') ? req.url.split('?')[0] : req.url;
+        // OIDC callback and one-time link pages carry secrets in the query string.
+        const url = /^\/(auth\/callback|setup|password)(\?|$)/.test(req.url)
+          ? req.url.split('?')[0]
+          : req.url;
         return { method: req.method, url, remoteAddress: req.ip, headers: req.headers };
       },
     },
@@ -285,6 +291,7 @@ export async function buildApp(
     },
   });
   registerApiRoutes(app, db);
+  registerAccountRoutes(app, config, db);
 
   // Static web UI with SPA fallback. API/auth paths never fall back to index.html.
   const webDist = resolve(config.WEB_DIST ?? DEFAULT_WEB_DIST);
