@@ -473,6 +473,14 @@ Postgres 18 service, `TEST_DATABASE_URL`), web build, `docker build`, and a comp
 (`docker compose up --wait`: db, app and mcp healthy). JUnit results are uploaded as artifact
 `test-results`.
 
+Job `e2e` (after `test`) runs `scripts/e2e-compose.sh`: a fresh `docker compose up --build
+--wait` under its own project name, the brief's acceptance flow (steps 1–9) plus a sample-data
+round-trip check via REST and the MCP client (`npm run test:e2e`, `test/e2e/acceptance.e2e.ts`),
+a Playwright UI smoke (`test/e2e/ui-smoke.mjs`), compose logs on failure, then `down -v`.
+Locally: `npm ci && bash scripts/e2e-compose.sh` (needs Docker with compose); against an
+already running fresh stack (dev login on, sample data seeded, `BOOTSTRAP_ADMIN_EMAIL` equal to
+`E2E_ADMIN_EMAIL`): `APP_URL=… MCP_URL=… E2E_ADMIN_EMAIL=… npm run test:e2e`.
+
 Tooling note: typescript-eslint does not support the TypeScript 7 API yet. The ESLint setup
 lives in the workspace `tools/eslint-config`, which uses its own TypeScript 6 copy for parsing;
 type checking uses TypeScript 7 (`tsc -b`).

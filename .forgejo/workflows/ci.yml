@@ -123,3 +123,50 @@ jobs:
         run: |
           command -v docker >/dev/null || exit 0
           docker image rm "$IMAGE" >/dev/null 2>&1 || true
+
+  # T-6.5: acceptance flow of the brief (steps 1–9) + UI smoke on a fresh `docker compose up`.
+  # The job container joins the compose network (scripts/e2e-compose.sh); the UI smoke runs in
+  # the Playwright image next to it.
+  e2e:
+    needs: test
+    runs-on: buildbox
+    timeout-minutes: 45
+    container:
+      image: node:24-bookworm
+    defaults:
+      run:
+        shell: bash
+    env:
+      NPM_CONFIG_UPDATE_NOTIFIER: 'false'
+      NPM_CONFIG_FUND: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Docker CLI
+        run: |
+          set -e
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+          echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian bookworm stable" \
+            > /etc/apt/sources.list.d/docker.list
+          apt-get -qq update >/dev/null
+          apt-get -qq install -y --no-install-recommends docker-ce-cli docker-buildx-plugin docker-compose-plugin >/dev/null
+          docker version --format 'docker {{.Server.Version}}'
+
+      - name: Acceptance e2e on fresh docker compose
+        env:
+          COMPOSE_PROJECT_NAME: spechub-e2e-${{ github.run_id }}
+        run: bash scripts/e2e-compose.sh
+
+      - name: Upload e2e report
+        if: always()
+        uses: https://data.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: test-results/e2e/
+          if-no-files-found: ignore

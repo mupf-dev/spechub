@@ -4,6 +4,7 @@
     { "path": "packages/core" },
     { "path": "packages/server" },
     { "path": "packages/mcp" },
-    { "path": "packages/web" }
+    { "path": "packages/web" },
+    { "path": "test/e2e" }
   ]
 }

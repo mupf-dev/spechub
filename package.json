@@ -11,6 +11,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "build": "npm run build --workspaces --if-present",
     "migrate": "node packages/core/src/db/migrate-cli.ts",
     "start:server": "node packages/server/src/main.ts",

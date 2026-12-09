@@ -16,6 +16,8 @@ test-results
 playwright-report
 packages/*/test
 e2e
+test
+scripts
 docker-compose*.yml
 Dockerfile
 .dockerignore
