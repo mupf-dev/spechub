@@ -1,0 +1,46 @@
+import { Kysely, Migrator, PostgresDialect, type Migration, type MigrationProvider } from 'kysely';
+import pg from 'pg';
+import type { Database } from './types.ts';
+import * as m0001 from './migrations/0001_init.ts';
+
+export type Db = Kysely<Database>;
+
+// Return bigint/int8 (audit ids) as strings; keep dates as Date.
+pg.types.setTypeParser(20, (v) => v);
+
+export function createDb(connectionString: string, max = 10): Db {
+  return new Kysely<Database>({
+    dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString, max }) }),
+  });
+}
+
+/** Migrations are registered explicitly so the order is reviewable in one place. */
+const migrations: Record<string, Migration> = {
+  '0001_init': m0001,
+};
+
+class StaticProvider implements MigrationProvider {
+  async getMigrations(): Promise<Record<string, Migration>> {
+    return migrations;
+  }
+}
+
+export async function migrateToLatest(db: Db): Promise<string[]> {
+  const migrator = new Migrator({ db, provider: new StaticProvider() });
+  const { error, results } = await migrator.migrateToLatest();
+  if (error) throw error;
+  return (results ?? []).filter((r) => r.status === 'Success').map((r) => r.migrationName);
+}
+
+export async function isReady(db: Db): Promise<boolean> {
+  try {
+    const migrator = new Migrator({ db, provider: new StaticProvider() });
+    const list = await migrator.getMigrations();
+    return list.every((m) => m.executedAt !== undefined);
+  } catch {
+    return false;
+  }
+}
+
+export type { Database } from './types.ts';
+export * from './types.ts';

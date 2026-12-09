@@ -1,0 +1,58 @@
+/**
+ * Domain errors. Every error carries a stable machine code and, where useful, a hint that
+ * tells the caller (human or agent) what to do instead. REST maps them to RFC 9457 problem
+ * documents, MCP to tool errors (ADR-16).
+ */
+export type ErrorCode =
+  | 'VALIDATION_FAILED'
+  | 'NOT_FOUND'
+  | 'UNAUTHENTICATED'
+  | 'FORBIDDEN'
+  | 'HUMAN_APPROVAL_REQUIRED'
+  | 'SCOPE_INSUFFICIENT'
+  | 'CONFLICT'
+  | 'VERSION_MISMATCH'
+  | 'PRECONDITION_REQUIRED'
+  | 'INVALID_TRANSITION'
+  | 'REVISION_IMMUTABLE'
+  | 'BASE_OUTDATED'
+  | 'APPROVAL_BLOCKED';
+
+const statusByCode: Record<ErrorCode, number> = {
+  VALIDATION_FAILED: 400,
+  NOT_FOUND: 404,
+  UNAUTHENTICATED: 401,
+  FORBIDDEN: 403,
+  HUMAN_APPROVAL_REQUIRED: 403,
+  SCOPE_INSUFFICIENT: 403,
+  CONFLICT: 409,
+  VERSION_MISMATCH: 412,
+  PRECONDITION_REQUIRED: 428,
+  INVALID_TRANSITION: 409,
+  REVISION_IMMUTABLE: 409,
+  BASE_OUTDATED: 409,
+  APPROVAL_BLOCKED: 409,
+};
+
+export class DomainError extends Error {
+  readonly code: ErrorCode;
+  readonly hint: string | undefined;
+  readonly details: unknown;
+
+  constructor(code: ErrorCode, message: string, opts: { hint?: string; details?: unknown } = {}) {
+    super(message);
+    this.name = 'DomainError';
+    this.code = code;
+    this.hint = opts.hint;
+    this.details = opts.details;
+  }
+
+  get status(): number {
+    return statusByCode[this.code];
+  }
+}
+
+export const notFound = (what: string) => new DomainError('NOT_FOUND', `${what} not found`);
+
+export const validation = (message: string, details?: unknown) =>
+  new DomainError('VALIDATION_FAILED', message, { details });

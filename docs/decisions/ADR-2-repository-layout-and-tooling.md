@@ -31,7 +31,7 @@ the MCP server as a separate entry point on the same service layer.
 
 - Browser and server code share one dependency graph; boundaries only by convention.
 
-### pnpm workspace with packages core, server, mcp, web (chosen)
+### npm workspaces with packages core, server, mcp, web (chosen)
 
 **Pros**
 
@@ -45,7 +45,7 @@ the MCP server as a separate entry point on the same service layer.
 
 ## Decision
 
-pnpm workspace on Node.js 24 LTS:
+npm workspaces on Node.js 24 LTS (npm ships with Node, no extra package manager in images):
 
 - `packages/core` – domain model, service layer, permissions, Markdown format, DB access,
   migrations.
@@ -58,5 +58,6 @@ container image with two commands (`server`, `mcp`).
 
 ## Consequences
 
-- Versions are pinned in the lockfile; upgrades are deliberate.
+- Versions are pinned in `package-lock.json`; upgrades are deliberate.
+- TypeScript is executed directly by Node.js (type stripping, `erasableSyntaxOnly`); `tsc` only type-checks. Only the web UI has a build step (Vite).
 - Heavy builds and test suites run on the build box / CI, not on the small dev host.

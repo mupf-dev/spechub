@@ -1,0 +1,7 @@
+{
+  "name": "@spechub/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@spechub/core": "*" }
+}

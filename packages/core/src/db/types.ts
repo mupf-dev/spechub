@@ -1,0 +1,159 @@
+import type { ColumnType, Generated, Selectable } from 'kysely';
+
+type Timestamp = ColumnType<Date, Date | string | undefined, Date | string>;
+type NullableTimestamp = ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+
+export type RevisionStatus = 'draft' | 'in_review' | 'approved' | 'superseded' | 'rejected';
+export type Priority = 'must' | 'should' | 'could';
+export type ActorKind = 'human' | 'agent' | 'system';
+
+export interface WorkspacesTable {
+  id: Generated<string>;
+  name: string;
+  created_at: Timestamp;
+}
+
+export interface UsersTable {
+  id: Generated<string>;
+  workspace_id: string;
+  issuer: string;
+  subject: string;
+  email: string | null;
+  display_name: string;
+  is_workspace_admin: Generated<boolean>;
+  created_at: Timestamp;
+  last_login_at: NullableTimestamp;
+}
+
+export interface SessionsTable {
+  id_hash: string;
+  user_id: string;
+  created_at: Timestamp;
+  last_seen_at: Timestamp;
+  expires_at: Timestamp;
+}
+
+export interface ProjectsTable {
+  id: Generated<string>;
+  workspace_id: string;
+  key: string;
+  name: string;
+  description: Generated<string>;
+  required_approvals: Generated<number>;
+  author_may_approve: Generated<boolean>;
+  version: Generated<number>;
+  created_at: Timestamp;
+  archived_at: NullableTimestamp;
+}
+
+export interface ProjectMembersTable {
+  project_id: string;
+  user_id: string;
+  role: 'admin' | 'maintainer' | 'contributor' | 'reader';
+}
+
+export interface ProjectCountersTable {
+  project_id: string;
+  kind: string;
+  value: number;
+}
+
+export interface SpecsTable {
+  id: Generated<string>;
+  project_id: string;
+  number: number;
+  title: string;
+  owner_label: Generated<string>;
+  owner_user_id: string | null;
+  tags: ColumnType<string[], string[] | undefined, string[]>;
+  requirement_counter: Generated<number>;
+  revision_counter: Generated<number>;
+  archived_at: NullableTimestamp;
+  version: Generated<number>;
+  created_at: Timestamp;
+}
+
+export interface SpecRevisionsTable {
+  id: Generated<string>;
+  spec_id: string;
+  number: number;
+  status: RevisionStatus;
+  based_on: number | null;
+  context: Generated<string>;
+  goals: Generated<string>;
+  non_goals: Generated<string>;
+  constraints: Generated<string>;
+  open_questions: Generated<string>;
+  author_kind: ActorKind;
+  author_user_id: string | null;
+  author_agent_id: string | null;
+  author_label: string;
+  created_at: Timestamp;
+  submitted_at: NullableTimestamp;
+  decided_at: NullableTimestamp;
+  approved_at: NullableTimestamp;
+  approved_by: ColumnType<string[], string[] | undefined, string[]>;
+  version: Generated<number>;
+}
+
+export interface RequirementCountersTable {
+  spec_id: string;
+  requirement_number: number;
+  criterion_counter: number;
+}
+
+export interface RequirementsTable {
+  id: Generated<string>;
+  revision_id: string;
+  number: number;
+  priority: Priority;
+  text: string;
+  position: number;
+}
+
+export interface AcceptanceCriteriaTable {
+  id: Generated<string>;
+  requirement_id: string;
+  number: number;
+  text: string;
+  position: number;
+}
+
+export interface AuditLogTable {
+  id: Generated<string>;
+  at: Timestamp;
+  project_id: string | null;
+  actor_kind: ActorKind;
+  actor_user_id: string | null;
+  actor_agent_id: string | null;
+  actor_token_id: string | null;
+  actor_label: string;
+  action: string;
+  object_type: string;
+  object_id: string;
+  before: unknown;
+  after: unknown;
+  request_id: string | null;
+  prev_hash: string | null;
+  hash: string;
+}
+
+export interface Database {
+  workspaces: WorkspacesTable;
+  users: UsersTable;
+  sessions: SessionsTable;
+  projects: ProjectsTable;
+  project_members: ProjectMembersTable;
+  project_counters: ProjectCountersTable;
+  specs: SpecsTable;
+  spec_revisions: SpecRevisionsTable;
+  requirement_counters: RequirementCountersTable;
+  requirements: RequirementsTable;
+  acceptance_criteria: AcceptanceCriteriaTable;
+  audit_log: AuditLogTable;
+}
+
+export type ProjectRow = Selectable<ProjectsTable>;
+export type SpecRow = Selectable<SpecsTable>;
+export type RevisionRow = Selectable<SpecRevisionsTable>;
+export type UserRow = Selectable<UsersTable>;

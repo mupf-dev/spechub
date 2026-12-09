@@ -1,0 +1,83 @@
+import { createHash } from 'node:crypto';
+import { sql, type Transaction } from 'kysely';
+import type { Actor, SystemActor } from './actor.ts';
+import type { Database } from './db/types.ts';
+
+export type AuditEntry = {
+  projectId: string | null;
+  action: string;
+  objectType: string;
+  objectId: string;
+  before?: unknown;
+  after?: unknown;
+  requestId?: string | undefined;
+};
+
+/**
+ * Appends one audit entry inside the caller's transaction (ADR-9). Entries are hash-chained;
+ * an advisory lock serialises the chain so concurrent writers cannot fork it.
+ */
+export async function appendAudit(
+  trx: Transaction<Database>,
+  actor: Actor | SystemActor,
+  e: AuditEntry,
+): Promise<void> {
+  await sql`select pg_advisory_xact_lock(7461001)`.execute(trx);
+  const prev = await trx
+    .selectFrom('audit_log')
+    .select('hash')
+    .orderBy('id', 'desc')
+    .limit(1)
+    .executeTakeFirst();
+  const at = new Date();
+  const row = {
+    at,
+    project_id: e.projectId,
+    actor_kind: actor.kind,
+    actor_user_id: actor.kind === 'human' ? actor.userId : null,
+    actor_agent_id: actor.kind === 'agent' ? actor.agentId : null,
+    actor_token_id: actor.kind === 'agent' ? actor.tokenId : null,
+    actor_label: actor.displayName,
+    action: e.action,
+    object_type: e.objectType,
+    object_id: e.objectId,
+    before: e.before === undefined ? null : JSON.stringify(e.before),
+    after: e.after === undefined ? null : JSON.stringify(e.after),
+    request_id: e.requestId ?? null,
+    prev_hash: prev?.hash ?? null,
+  };
+  const hash = auditHash({ ...row, before: e.before ?? null, after: e.after ?? null });
+  await trx.insertInto('audit_log').values({ ...row, hash }).execute();
+}
+
+/** Key-order independent JSON, so the hash can be recomputed from jsonb columns. */
+export function canonicalJson(v: unknown): string {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v ?? null);
+  if (v instanceof Date) return JSON.stringify(v.toISOString());
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(',')}]`;
+  const o = v as Record<string, unknown>;
+  return `{${Object.keys(o)
+    .filter((k) => o[k] !== undefined)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`)
+    .join(',')}}`;
+}
+
+export function auditHash(row: {
+  at: Date;
+  project_id: string | null;
+  actor_kind: string;
+  actor_user_id: string | null;
+  actor_agent_id: string | null;
+  actor_token_id: string | null;
+  actor_label: string;
+  action: string;
+  object_type: string;
+  object_id: string;
+  before: unknown;
+  after: unknown;
+  request_id: string | null;
+  prev_hash: string | null;
+}): string {
+  return createHash('sha256').update(canonicalJson(row)).digest('hex');
+}

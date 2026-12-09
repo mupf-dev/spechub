@@ -1,0 +1,74 @@
+import type { Actor, ProjectRole } from './actor.ts';
+import { DomainError } from './errors.ts';
+
+/**
+ * Permission matrix (ADR-8). The single place that decides who may do what in a project.
+ * Agent scopes are resolved by the caller into `agentScope`.
+ */
+export type Permission =
+  | 'project.read'
+  | 'project.admin'
+  | 'spec.create'
+  | 'spec.edit_draft'
+  | 'spec.submit'
+  | 'spec.approve'
+  | 'spec.archive'
+  | 'spec.import';
+
+const roleRank: Record<ProjectRole, number> = { reader: 0, contributor: 1, maintainer: 2, admin: 3 };
+
+const minimumRole: Record<Permission, ProjectRole> = {
+  'project.read': 'reader',
+  'project.admin': 'admin',
+  'spec.create': 'contributor',
+  'spec.edit_draft': 'contributor',
+  'spec.submit': 'contributor',
+  'spec.approve': 'maintainer',
+  'spec.archive': 'maintainer',
+  'spec.import': 'maintainer',
+};
+
+/** What an agent with scope `propose` may do. `read` agents may only read. Never approvals. */
+const proposeAgentPermissions = new Set<Permission>([
+  'project.read',
+  'spec.create',
+  'spec.edit_draft',
+  'spec.submit',
+]);
+
+const humanOnly = new Set<Permission>(['spec.approve']);
+
+export type Membership = { role?: ProjectRole | undefined; agentScope?: 'read' | 'propose' | undefined };
+
+export function can(actor: Actor, perm: Permission, m: Membership, isWorkspaceAdmin = false): boolean {
+  if (actor.kind === 'agent') {
+    if (humanOnly.has(perm)) return false;
+    if (!m.agentScope) return false;
+    if (m.agentScope === 'read') return perm === 'project.read';
+    return proposeAgentPermissions.has(perm);
+  }
+  if (isWorkspaceAdmin && (perm === 'project.read' || perm === 'project.admin')) return true;
+  if (!m.role) return false;
+  return roleRank[m.role] >= roleRank[minimumRole[perm]];
+}
+
+export function assertCan(actor: Actor, perm: Permission, m: Membership, isWorkspaceAdmin = false): void {
+  if (can(actor, perm, m, isWorkspaceAdmin)) return;
+  if (actor.kind === 'agent' && humanOnly.has(perm)) {
+    throw new DomainError('HUMAN_APPROVAL_REQUIRED', 'Approval requires a human.', {
+      hint: 'Submit the revision for review (request a review) instead; a human maintainer approves it.',
+    });
+  }
+  if (actor.kind === 'agent') {
+    if (!m.agentScope) throw new DomainError('FORBIDDEN', 'This agent has no access to the project.');
+    throw new DomainError('SCOPE_INSUFFICIENT', `Scope "${m.agentScope}" does not allow ${perm}.`, {
+      hint: 'A token with scope "propose" is required. Ask a project admin for one.',
+    });
+  }
+  if (!m.role && !isWorkspaceAdmin) {
+    throw new DomainError('NOT_FOUND', 'Project not found');
+  }
+  throw new DomainError('FORBIDDEN', `Role "${m.role ?? 'none'}" does not allow ${perm}.`, {
+    hint: `Required role: ${minimumRole[perm]} or higher.`,
+  });
+}
