@@ -1,0 +1,78 @@
+# SpecHub: `docker compose up` starts Postgres, the app (REST + web UI) and the MCP server.
+# Defaults are for local development (dev login, sample data). Override via `.env`
+# (see .env.example) or the shell environment. Production settings: docs/operations.md.
+name: spechub
+
+x-spechub-env: &spechub-env
+  NODE_ENV: ${NODE_ENV:-development}
+  DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-spechub}:${POSTGRES_PASSWORD:-spechub}@db:5432/${POSTGRES_DB:-spechub}}
+  PORT: ${PORT:-3000}
+  MCP_PORT: ${MCP_PORT:-3001}
+  PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DEV_LOGIN: ${DEV_LOGIN:-true}
+  SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
+  SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-120}
+  OIDC_SCOPES: ${OIDC_SCOPES:-openid profile email}
+  SEED_SAMPLE_DATA: ${SEED_SAMPLE_DATA:-true}
+  # Optional values: passed through only when set (empty strings would fail validation).
+  OIDC_ISSUER:
+  OIDC_CLIENT_ID:
+  OIDC_CLIENT_SECRET:
+  BOOTSTRAP_ADMIN_EMAIL:
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-spechub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-spechub}
+      POSTGRES_DB: ${POSTGRES_DB:-spechub}
+    volumes:
+      # postgres:18 keeps its data below /var/lib/postgresql/<major>/docker
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  app:
+    build: &spechub-build
+      context: .
+      args:
+        REQUIRE_LOCKFILE: ${REQUIRE_LOCKFILE:-true}
+    image: ${SPECHUB_IMAGE:-spechub:local}
+    restart: unless-stopped
+    init: true
+    # The server applies pending migrations itself before it starts listening.
+    command: ['packages/server/src/main.ts']
+    environment:
+      <<: *spechub-env
+    ports:
+      - '${APP_HOST_PORT:-3000}:${PORT:-3000}'
+    depends_on:
+      db:
+        condition: service_healthy
+
+  mcp:
+    # Same image as `app` (the second build is a cache hit).
+    build: *spechub-build
+    image: ${SPECHUB_IMAGE:-spechub:local}
+    restart: unless-stopped
+    init: true
+    command: ['packages/mcp/src/main.ts']
+    environment:
+      <<: *spechub-env
+      HEALTHCHECK_URL: http://127.0.0.1:${MCP_PORT:-3001}/health
+    ports:
+      - '${MCP_HOST_PORT:-3001}:${MCP_PORT:-3001}'
+    depends_on:
+      # Waits until the app has migrated the database and reports healthy.
+      app:
+        condition: service_healthy
+
+volumes:
+  db-data:

@@ -1,0 +1,125 @@
+# SpecHub CI on Forgejo Actions (ADR-13). Heavy job -> `runs-on: buildbox`: the dispatcher starts
+# the on-demand build box; the job container gets the box's Docker socket (docker build, compose).
+# Postgres 18 runs as a job service and is reachable as host `postgres`.
+name: ci
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: buildbox
+    timeout-minutes: 60
+    container:
+      image: node:24-bookworm
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: spechub
+          POSTGRES_PASSWORD: spechub
+          POSTGRES_DB: postgres
+        options: >-
+          --health-cmd "pg_isready -U spechub"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Server-level URL; the vitest global setup creates and migrates its own test databases.
+      TEST_DATABASE_URL: postgres://spechub:spechub@postgres:5432/postgres
+      NPM_CONFIG_UPDATE_NOTIFIER: 'false'
+      NPM_CONFIG_FUND: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Require package-lock.json
+        run: |
+          if [ ! -f package-lock.json ]; then
+            echo "::error::package-lock.json is missing; CI requires reproducible installs (npm ci)."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Wait for Postgres
+        run: |
+          for i in $(seq 1 60); do
+            (echo > /dev/tcp/postgres/5432) 2>/dev/null && exit 0
+            sleep 1
+          done
+          echo "::error::Postgres service not reachable"; exit 1
+
+      - name: Tests (vitest, real Postgres)
+        run: npx vitest run --reporter=default --reporter=junit --outputFile.junit=test-results/junit.xml
+
+      - name: Build web UI
+        run: npm run build
+
+      - name: Docker CLI
+        run: |
+          set -e
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+          echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian bookworm stable" \
+            > /etc/apt/sources.list.d/docker.list
+          apt-get -qq update >/dev/null
+          apt-get -qq install -y --no-install-recommends docker-ce-cli docker-buildx-plugin docker-compose-plugin >/dev/null
+          docker version --format 'docker {{.Server.Version}}'
+
+      - name: Docker build
+        env:
+          IMAGE: spechub:ci-${{ github.sha }}
+        run: docker build --build-arg REQUIRE_LOCKFILE=true -t "$IMAGE" .
+
+      - name: Compose smoke test (db + app + mcp healthy)
+        env:
+          SPECHUB_IMAGE: spechub:ci-${{ github.sha }}
+          COMPOSE_PROJECT_NAME: spechub-ci-${{ github.run_id }}
+          # No host ports needed; avoid collisions with other jobs on the shared box.
+          APP_HOST_PORT: '0'
+          MCP_HOST_PORT: '0'
+        run: |
+          set -e
+          trap 'docker compose logs --no-color --tail=200 || true; docker compose down -v --remove-orphans || true' EXIT
+          docker compose up -d --no-build --wait --wait-timeout 180
+
+      - name: Upload test report
+        if: always()
+        uses: https://data.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results/
+          if-no-files-found: ignore
+
+      - name: Remove CI image
+        if: always()
+        env:
+          IMAGE: spechub:ci-${{ github.sha }}
+        run: |
+          command -v docker >/dev/null || exit 0
+          docker image rm "$IMAGE" >/dev/null 2>&1 || true

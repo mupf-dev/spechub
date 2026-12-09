@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+test-results
+playwright-report
+package-lock.json
+.claude
+# Exchange format (ADR-1): byte-exact export/import, not reformatted.
+docs/specs
+docs/decisions
+# Original brief, kept verbatim.
+docs/brief.md
