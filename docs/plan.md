@@ -81,3 +81,17 @@ build box/CI.
 | T-6.4 | Hardening: rate limits, security headers, log redaction tests, dependency audit | REQ-1.25 | Todo |
 | T-6.5 | Automated acceptance test (9 steps) on fresh `docker compose up` | REQ-1.27 | Todo |
 | T-6.6 | Final report | – | Todo |
+
+## Phase 7 – Compliance catalogs (SPEC-2, after SPEC-1 acceptance)
+
+| Task | Title | Requirements | Status |
+|---|---|---|---|
+| T-7.1 | Catalog model (workspace), revisions, compliance_manager role | REQ-2.1, REQ-2.2 | Todo |
+| T-7.2 | Subscriptions and applicability mappings, bidirectional links | REQ-2.3, REQ-2.4 | Todo |
+| T-7.3 | Compliance coverage view, statement-of-applicability export | REQ-2.5 | Todo |
+| T-7.4 | Staleness on catalog upgrade | REQ-2.6 | Todo |
+| T-7.5 | OSCAL import/export (tested with NIST and BSI sources) | REQ-2.7 | Todo |
+| T-7.6 | Update sources and scheduled draft creation | REQ-2.8 | Todo |
+| T-7.7 | Templates: EU AI Act, BSI Grundschutz++, NIST; ISO skeletons after legal check | REQ-2.9 | Todo |
+| T-7.8 | REST/MCP access, controls in context bundle | REQ-2.10 | Todo |
+| T-7.9 | Audit coverage for catalogs and mappings | REQ-2.11 | Todo |

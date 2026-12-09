@@ -1,0 +1,187 @@
+---
+id: SPEC-2
+title: Compliance catalogs – organisation-wide requirements across projects
+revision: 1
+status: Draft
+owner: mupf-dev
+tags: [compliance, workspace, phase-7]
+based_on: null
+approved_at: null
+approved_by: []
+---
+
+# SPEC-2: Compliance catalogs – organisation-wide requirements across projects
+
+## Context and Problem
+
+Teams working for regulated customers must show that their projects satisfy requirements
+that do not originate in the project: laws (EU AI Act, NIS2, DORA), standards (ISO/IEC 27001,
+ISO/IEC 42001) and frameworks (BSI IT-Grundschutz, NIST SP 800-53, NIST CSF), plus internal
+company policies. Today SpecHub only knows project-level specs (SPEC-1), so every project
+would have to copy these requirements by hand, they drift apart, and nobody notices when the
+source changes.
+
+SPEC-2 adds compliance catalogs at workspace level: versioned, approved collections of
+controls that projects subscribe to and map to their own requirements, with the same
+immutability, approval, staleness and audit guarantees as specs. Catalog templates can be
+imported from machine-readable sources and updated when a new edition is published.
+
+## Goals
+
+- Define requirements once at organisation level and reuse them in many projects.
+- Make the mapping control → project requirement → task → evidence visible and exportable
+  (statement of applicability).
+- Detect and surface changes when a source standard or law is updated.
+- Import catalogs from standard formats (OSCAL) and ship legally redistributable templates.
+
+## Non-Goals
+
+- No legal advice and no automatic compliance verdict; SpecHub shows traceability, humans
+  judge sufficiency.
+- No redistribution of copyrighted standard texts (e.g. ISO); see ADR-19.
+- No audit-firm workflows (findings management, certification scheduling) in this version.
+- No automatic scraping of websites; updates come from published machine-readable sources
+  or manual import.
+
+## Requirements
+
+### REQ-2.1 [Must]
+
+A workspace holds compliance catalogs. A catalog has a stable key (e.g. `AIACT`), title,
+source (publisher, URL, edition/version, publication date, licence) and a hierarchy of
+groups and controls. Each control has a stable ID within the catalog (e.g. `Art.13`,
+`A.8.24`), a title and Markdown text; text may be empty if the licence forbids it.
+
+#### AC-2.1.1
+
+Given a catalog with control `A.8.24`, when a control with the same ID is added to the same
+catalog revision, then it is rejected.
+
+### REQ-2.2 [Must]
+
+Catalogs have immutable revisions with the same lifecycle as spec revisions (Draft, In
+Review, Approved, Superseded, Rejected). Only workspace compliance managers (a new workspace
+role) can approve catalog revisions; agents can only propose.
+
+#### AC-2.2.1
+
+Given an agent token, when it tries to approve a catalog revision, then it is rejected with
+`HUMAN_APPROVAL_REQUIRED` and a hint to request a review.
+
+### REQ-2.3 [Must]
+
+A project subscribes to catalogs, completely or to selected groups/controls, pinned to an
+approved catalog revision.
+
+#### AC-2.3.1
+
+Given a project subscribed to catalog `AIACT` revision 2, when revision 3 is approved, then
+the project stays on revision 2 until a project maintainer upgrades the subscription.
+
+### REQ-2.4 [Must]
+
+For each subscribed control a project records an applicability decision: `applicable` with
+links to one or more project requirements (REQ IDs of approved spec revisions), or
+`not applicable` with a mandatory justification. Decisions are audited and can be linked to
+ADRs.
+
+#### AC-2.4.1
+
+Given a control marked `not applicable` without justification, then saving is rejected.
+
+#### AC-2.4.2
+
+Given a control mapped to REQ-12.3, when REQ-12.3 is shown, then the control appears there,
+and vice versa.
+
+### REQ-2.5 [Must]
+
+A compliance coverage view per project shows for every subscribed control: unmapped, not
+applicable (with justification), mapped but uncovered by tasks, covered, done with evidence.
+It can be exported as statement of applicability (CSV, JSON, Markdown).
+
+#### AC-2.5.1
+
+Given three subscribed controls of which one is unmapped, then the view shows exactly one
+unmapped control and the export contains all three with their status.
+
+### REQ-2.6 [Must]
+
+When a project upgrades a subscription to a newer catalog revision, every mapping whose
+control changed or was removed is marked stale with the control diff, the same way tasks
+become stale on spec changes (ADR-15). New controls appear as unmapped.
+
+#### AC-2.6.1
+
+Given a mapping for control `Art.13` and a new catalog revision that changes `Art.13`, when
+the subscription is upgraded, then the mapping is stale and shows the old and new control
+text.
+
+### REQ-2.7 [Must]
+
+Catalogs can be imported from OSCAL catalog documents (JSON) and exported to OSCAL; the
+mapping and applicability decisions can be exported in an OSCAL-compatible form.
+
+#### AC-2.7.1
+
+Given an OSCAL catalog, when it is imported and exported again, then control IDs, titles,
+group structure and control statements are preserved.
+
+### REQ-2.8 [Should]
+
+Catalog updates: a catalog can be linked to an update source (OSCAL URL or Git repository
+path). A scheduled job checks for a new edition and creates a draft catalog revision with a
+diff for human review; nothing is approved automatically.
+
+#### AC-2.8.1
+
+Given a source that published a new edition, when the check runs, then exactly one draft
+revision with the diff is created and an event is emitted; the approved revision is
+unchanged.
+
+### REQ-2.9 [Should]
+
+SpecHub ships catalog templates only where redistribution is permitted, with source and
+licence attribution shown in the UI and the export: EU AI Act (EU legislation), BSI
+Stand-der-Technik-Bibliothek / Grundschutz++ (CC BY-SA 4.0), NIST SP 800-53 and NIST CSF
+(US government works). For copyrighted standards (ISO/IEC 27001, ISO/IEC 42001) only a
+skeleton with control numbers and neutral short titles is shipped; customers add the
+licensed text themselves.
+
+#### AC-2.9.1
+
+Given the ISO/IEC 27001 skeleton, then no control contains text copied from the standard and
+the catalog shows a notice that the text must be added from a licensed copy.
+
+### REQ-2.10 [Must]
+
+Agents can read subscribed controls and mappings via REST and MCP, and the context bundle of
+a task includes the controls mapped to the task's requirements.
+
+#### AC-2.10.1
+
+Given a task linked to REQ-12.3 which is mapped to control `Art.13`, then the context bundle
+lists `Art.13` with catalog, revision and control text.
+
+### REQ-2.11 [Must]
+
+Catalog changes, subscriptions and applicability decisions are written to the audit log
+with actor and before/after.
+
+#### AC-2.11.1
+
+Given a mapping change by an agent, then the audit entry names the agent and the token.
+
+## Constraints
+
+- Builds on SPEC-1; implemented after SPEC-1 acceptance (phase 7).
+- Requires the workspace to hold content (changes ADR-10, see ADR-17).
+- Licence terms of each source must be respected and shown (ADR-19).
+- Same principles as SPEC-1: approved is immutable, agents propose, humans approve, full
+  audit trail.
+
+## Open Questions
+
+- Which catalogs should ship first? Assumption: EU AI Act, BSI Grundschutz++, NIST SP
+  800-53; ISO skeletons after legal check.
+- Should company policies be catalogs of their own (yes, assumed) or a separate concept?
