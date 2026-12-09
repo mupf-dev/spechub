@@ -1,9 +1,12 @@
 import {
+  adapterRegistry,
   ConfigError,
   createDb,
   ensureDefaultWorkspace,
   loadConfig,
   migrateToLatest,
+  startOutboxWorker,
+  type OutboxWorker,
 } from '@spechub/core';
 import { buildApp } from './app.ts';
 import { seedSampleData } from './seed.ts';
@@ -29,6 +32,19 @@ async function main(): Promise<void> {
     app.log.info({ applied }, 'migrations up to date');
     await ensureDefaultWorkspace(db);
     if (config.SEED_SAMPLE_DATA) await seedSampleData(db, app.log);
+    if (!config.WEBHOOK_SECRET_KEY) {
+      const hooks = await db
+        .selectFrom('webhooks')
+        .select('id')
+        .where('active', '=', true)
+        .limit(1)
+        .execute();
+      if (hooks.length > 0) {
+        throw new Error(
+          'Active webhooks exist but WEBHOOK_SECRET_KEY is not set; set the key used when they were created.',
+        );
+      }
+    }
   } catch (err) {
     app.log.fatal({ err }, 'startup failed');
     await db.destroy();
@@ -43,6 +59,21 @@ async function main(): Promise<void> {
       'DEV_LOGIN is enabled: anyone can sign in with any e-mail address. Never use in production.',
     );
 
+  if (config.WEBHOOK_ALLOW_PRIVATE)
+    app.log.warn(
+      'WEBHOOK_ALLOW_PRIVATE is enabled: webhooks may target private and loopback addresses. Never use in production.',
+    );
+
+  // Outbox worker (ADR-12): webhooks and integration adapters, in this process.
+  let worker: OutboxWorker | null = null;
+  if (config.OUTBOX_INTERVAL_MS > 0) {
+    worker = startOutboxWorker(db, {
+      intervalMs: config.OUTBOX_INTERVAL_MS,
+      adapters: adapterRegistry,
+      log: (level, msg, extra) => app.log[level](extra ?? {}, msg),
+    });
+  }
+
   let closing = false;
   const shutdown = async (signal: string) => {
     if (closing) return;
@@ -52,6 +83,7 @@ async function main(): Promise<void> {
     timer.unref();
     try {
       await app.close();
+      await worker?.stop();
       await db.destroy();
       process.exit(0);
     } catch (err) {

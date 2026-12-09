@@ -32,6 +32,30 @@ const schema = z.object({
   SEED_SAMPLE_DATA: bool,
   WEB_DIST: z.string().optional(),
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters').optional(),
+  /** Encrypts webhook secrets at rest (AES-256-GCM, ADR-12). Required to create or deliver webhooks. */
+  WEBHOOK_SECRET_KEY: z
+    .union([z.literal(''), z.string().min(32, 'WEBHOOK_SECRET_KEY must be at least 32 characters')])
+    .optional()
+    .transform((v) => v || undefined),
+  /** Allow webhook targets on private, loopback and link-local addresses (development/test). */
+  WEBHOOK_ALLOW_PRIVATE: bool,
+  /** Interval of the outbox worker in the app process (0 disables it). */
+  OUTBOX_INTERVAL_MS: z.coerce.number().int().min(0).default(2000),
+  /** Requests per window and client IP on /auth/* (0 disables the limit). */
+  RATE_LIMIT_AUTH_MAX: z.coerce.number().int().min(0).default(30),
+  /** Writes per window and agent token on /api/v1 (0 disables the limit). */
+  RATE_LIMIT_WRITE_MAX: z.coerce.number().int().min(0).default(300),
+  RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
+  /** Comma-separated Host names the MCP server accepts (DNS rebinding protection); empty: any. */
+  MCP_ALLOWED_HOSTS: z
+    .string()
+    .optional()
+    .transform((v) =>
+      (v ?? '')
+        .split(',')
+        .map((h) => h.trim().toLowerCase())
+        .filter(Boolean),
+    ),
 });
 
 export type Config = Omit<z.infer<typeof schema>, 'SESSION_SECRET'> & {

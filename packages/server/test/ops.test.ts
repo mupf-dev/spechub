@@ -137,6 +137,16 @@ describe('OpenAPI (AC-1.19.2)', () => {
     ['post', '/api/v1/agents/{id}/tokens/{tokenId}/revoke'],
     ['get', '/api/v1/projects/{key}/tasks/{task}/context'],
     ['get', '/api/v1/projects/{key}/specs/{spec}/context'],
+    // Phase 6
+    ['get', '/api/v1/projects/{key}/webhooks'],
+    ['post', '/api/v1/projects/{key}/webhooks'],
+    ['get', '/api/v1/projects/{key}/webhooks/{id}'],
+    ['patch', '/api/v1/projects/{key}/webhooks/{id}'],
+    ['delete', '/api/v1/projects/{key}/webhooks/{id}'],
+    ['post', '/api/v1/projects/{key}/webhooks/{id}/rotate-secret'],
+    ['post', '/api/v1/projects/{key}/webhooks/{id}/ping'],
+    ['get', '/api/v1/projects/{key}/webhooks/{id}/deliveries'],
+    ['post', '/api/v1/projects/{key}/webhooks/{id}/deliveries/{deliveryId}/redeliver'],
   ];
 
   it('documents exactly the /api/v1 routes of the contract, all registered', async () => {

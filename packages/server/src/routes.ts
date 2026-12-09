@@ -123,6 +123,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { requireActor } from './auth.ts';
+import { registerWebhookRoutes } from './routes-webhooks.ts';
 import {
   agentScopeChange,
   agentTokenView,
@@ -666,6 +667,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
   registerPhase3Routes(app, ctx);
   registerPhase4Routes(app, ctx);
   registerPhase5Routes(app, ctx);
+  registerWebhookRoutes(app, ctx);
 }
 
 const decisionStatusSchema = z.enum(['proposed', 'accepted', 'rejected', 'superseded']);

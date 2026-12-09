@@ -22,7 +22,12 @@ const origins = [config.PUBLIC_URL, config.MCP_PUBLIC_URL]
   .filter((u): u is string => !!u)
   .map((u) => new URL(u).origin);
 
-const server = createMcpHttpServer({ db, log, allowedOrigins: origins });
+const server = createMcpHttpServer({
+  db,
+  log,
+  allowedOrigins: origins,
+  allowedHosts: config.MCP_ALLOWED_HOSTS,
+});
 
 server.listen(config.MCP_PORT, '0.0.0.0', () =>
   log('info', 'mcp server listening', { port: config.MCP_PORT, path: '/mcp' }),

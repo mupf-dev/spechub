@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import {
@@ -199,6 +200,48 @@ describe('HTTP endpoint and auth', () => {
   it('rejects a foreign Origin with 403', async () => {
     const res = await rpc({ authorization: `Bearer ${proposeToken}`, origin: 'https://evil.test' });
     expect(res.status).toBe(403);
+  });
+
+  it('MCP_ALLOWED_HOSTS: other Host headers get 403 (DNS rebinding protection)', async () => {
+    const guarded = createMcpHttpServer({ db, log: () => {}, allowedHosts: ['mcp.example.test'] });
+    await new Promise<void>((r) => guarded.listen(0, '127.0.0.1', r));
+    const port = (guarded.address() as AddressInfo).port;
+    const post = (host: string) =>
+      new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = httpRequest(
+          {
+            host: '127.0.0.1',
+            port,
+            path: '/mcp',
+            method: 'POST',
+            headers: {
+              host,
+              'content-type': 'application/json',
+              accept: 'application/json, text/event-stream',
+            },
+          },
+          (res) => {
+            let body = '';
+            res.on('data', (c: Buffer) => (body += c.toString()));
+            res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+          },
+        );
+        req.on('error', reject);
+        req.end('{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}');
+      });
+    try {
+      const evil = await post(`evil.test:${port}`);
+      expect(evil.status).toBe(403);
+      expect(JSON.parse(evil.body)).toMatchObject({
+        code: 'HOST_NOT_ALLOWED',
+        hint: expect.any(String),
+      });
+      expect((await post(`MCP.example.test:${port}`)).status).toBe(401); // host ok, no token
+      expect((await post(`127.0.0.1:${port}`)).status).toBe(403);
+    } finally {
+      await guarded.closeMcp();
+      await new Promise((r) => guarded.close(r));
+    }
   });
 
   it('logs are structured and contain neither tokens nor content', async () => {
@@ -425,12 +468,21 @@ describe('tools', () => {
         (t: { key: string }) => t.key,
       ),
     ).toEqual(['TASK-1', 'TASK-2']);
-    // An unknown tool (e.g. an approve attempt) is an error.
-    const approve = await c
-      .callTool({ name: 'approve_spec', arguments: { project: key, spec: 'SPEC-1' } })
-      .then((r) => (r as Result).isError === true)
-      .catch(() => true);
-    expect(approve).toBe(true);
+    // An unknown tool (e.g. an approve attempt) is a tool error in our shape with a hint.
+    const approve = await fails(
+      c,
+      'approve_spec',
+      { project: key, spec: 'SPEC-1' },
+      'UNKNOWN_TOOL',
+    );
+    expect(approve.hint).toMatch(/humans only.*request_review/);
+    const typo = await fails(c, 'get_specs', {}, 'UNKNOWN_TOOL');
+    expect(typo.hint).toContain('get_spec');
+    expect(typo.hint).toContain('list_tasks');
+    // Schema validation errors of the SDK are mapped as well.
+    const invalid = await fails(c, 'get_spec', { project: 42 }, 'VALIDATION_FAILED');
+    expect(invalid.hint).toMatch(/input schema of get_spec/);
+    expect(invalid.message).toMatch(/project|spec/);
     await other.close();
     await c.close();
   });

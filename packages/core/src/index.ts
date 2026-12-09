@@ -1,4 +1,4 @@
-/** Public API of @spechub/core (see docs/contracts/phase1.md … phase5.md). */
+/** Public API of @spechub/core (see docs/contracts/phase1.md … phase6.md). */
 export * from './config.ts';
 export * from './db/index.ts';
 export * from './errors.ts';
@@ -25,4 +25,15 @@ export * from './services/plans.ts';
 export * from './services/agents.ts';
 export * from './services/context-bundle.ts';
 export * from './services/spec-edits.ts';
+export * from './services/webhooks.ts';
+export * from './integrations/events.ts';
+export * from './integrations/adapter.ts';
+export * from './integrations/outbox.ts';
+export {
+  configureIntegrations,
+  integrationSettings,
+  signWebhook,
+  type IntegrationSettings,
+} from './integrations/secrets.ts';
+export { isBlockedAddress, webhookUrlProblem } from './integrations/http.ts';
 export { parseInput } from './services/input.ts';

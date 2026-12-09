@@ -399,6 +399,64 @@ export interface AgentTokensTable {
   revoked_at: NullableTimestamp;
 }
 
+// Phase 6: outbox, webhooks, adapter deliveries (ADR-12)
+
+export type DeliveryStatus = 'pending' | 'succeeded' | 'failed';
+
+export interface DomainEventsTable {
+  id: Generated<string>;
+  seq: Generated<string>;
+  project_id: string;
+  type: string;
+  /** Written as JSON text, read back parsed. */
+  payload: ColumnType<unknown, string, string>;
+  created_at: Timestamp;
+  dispatched_at: NullableTimestamp;
+}
+
+export interface WebhooksTable {
+  id: Generated<string>;
+  project_id: string;
+  url: string;
+  description: Generated<string>;
+  events: string[];
+  secret_encrypted: string;
+  active: Generated<boolean>;
+  version: Generated<number>;
+  created_by: string;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface WebhookDeliveriesTable {
+  id: Generated<string>;
+  webhook_id: string;
+  event_id: string;
+  status: Generated<DeliveryStatus>;
+  attempt: Generated<number>;
+  response_code: number | null;
+  last_error: string | null;
+  duration_ms: number | null;
+  created_at: Timestamp;
+  next_attempt_at: Timestamp;
+  retry_until: Timestamp;
+  last_attempt_at: NullableTimestamp;
+  delivered_at: NullableTimestamp;
+}
+
+export interface AdapterDeliveriesTable {
+  id: Generated<string>;
+  adapter_id: string;
+  event_id: string;
+  status: Generated<DeliveryStatus>;
+  attempt: Generated<number>;
+  last_error: string | null;
+  created_at: Timestamp;
+  next_attempt_at: Timestamp;
+  retry_until: Timestamp;
+  delivered_at: NullableTimestamp;
+}
+
 export interface Database {
   workspaces: WorkspacesTable;
   users: UsersTable;
@@ -428,6 +486,10 @@ export interface Database {
   agents: AgentsTable;
   agent_project_scopes: AgentProjectScopesTable;
   agent_tokens: AgentTokensTable;
+  domain_events: DomainEventsTable;
+  webhooks: WebhooksTable;
+  webhook_deliveries: WebhookDeliveriesTable;
+  adapter_deliveries: AdapterDeliveriesTable;
 }
 
 export type ProjectRow = Selectable<ProjectsTable>;
@@ -446,3 +508,6 @@ export type TaskRow = Selectable<TasksTable>;
 export type AgentRow = Selectable<AgentsTable>;
 export type AgentTokenRow = Selectable<AgentTokensTable>;
 export type TaskEvidenceRow = Selectable<TaskEvidenceTable>;
+export type WebhookRow = Selectable<WebhooksTable>;
+export type WebhookDeliveryRow = Selectable<WebhookDeliveriesTable>;
+export type DomainEventRow = Selectable<DomainEventsTable>;

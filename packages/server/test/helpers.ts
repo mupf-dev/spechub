@@ -26,6 +26,9 @@ export function testConfig(env: Record<string, string> = {}): Config {
     DEV_LOGIN: 'true',
     LOG_LEVEL: 'info',
     WEB_DIST: '/nonexistent-web-dist',
+    // Rate limits are tested explicitly (webhooks.test.ts); suites log in many users quickly.
+    RATE_LIMIT_AUTH_MAX: '0',
+    RATE_LIMIT_WRITE_MAX: '0',
     ...env,
   });
 }

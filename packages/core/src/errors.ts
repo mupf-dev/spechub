@@ -16,7 +16,9 @@ export type ErrorCode =
   | 'INVALID_TRANSITION'
   | 'REVISION_IMMUTABLE'
   | 'BASE_OUTDATED'
-  | 'APPROVAL_BLOCKED';
+  | 'APPROVAL_BLOCKED'
+  | 'RATE_LIMITED'
+  | 'NOT_CONFIGURED';
 
 const statusByCode: Record<ErrorCode, number> = {
   VALIDATION_FAILED: 400,
@@ -32,6 +34,8 @@ const statusByCode: Record<ErrorCode, number> = {
   REVISION_IMMUTABLE: 409,
   BASE_OUTDATED: 409,
   APPROVAL_BLOCKED: 409,
+  RATE_LIMITED: 429,
+  NOT_CONFIGURED: 503,
 };
 
 export class DomainError extends Error {
