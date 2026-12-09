@@ -89,3 +89,47 @@ rejected with the right hint, human accepts the decision → appears in the bund
 changes a requirement → task stale, diff shows it, `get_spec` returns the new revision, audit
 shows every step with correct actor kind. Step 9 (export/import) is already covered and is
 added in phase 6 into the same file.
+
+## UI notes
+
+Added by the web agent (phase 5); readings the UI relies on where the contract leaves the shape
+open. The UI tolerates the alternatives named here; the server side should confirm one.
+
+1. **`mcpUrl` in `GET /auth/config`** (new, optional): absolute URL of the MCP endpoint, e.g.
+   derived from `PUBLIC_URL` plus MCP host/port and `/mcp`. The "Für Agenten verbinden" panel
+   on `/agents` shows it with an example
+   `claude mcp add --transport http spechub <mcpUrl> --header "Authorization: Bearer <TOKEN>"`
+   and the REST base `<origin>/api/v1`. When absent or empty, the panel shows `/mcp` with a note
+   that the MCP server listens on its own host/port (`MCP_PORT`) and uses `<origin>/mcp` in the
+   example command.
+2. **Agent list/detail shape**: `GET /api/v1/agents` (`{ items, nextCursor }` or bare array)
+   and `GET /api/v1/agents/:id` are read as `{ id, name, description, createdBy?, createdAt?,
+disabledAt, scopes: [{ project, scope }] }`. Accepted alternatives: `projects` instead of
+   `scopes`, `projectKey`/`key` instead of `project`, `disabled: true` instead of
+   `disabledAt`. Recommended: `scopes` with `project`. The project tab "Agenten" and the task
+   assignee picker filter this list client-side (no per-project agent route), so
+   `GET /api/v1/agents` must be readable by project admins (at least all agents they can
+   assign); for others a 403 is shown as a hint, the assignee picker silently omits agents.
+3. **Create/update/disable**: `POST /api/v1/agents` `{ name, description }`; a project admin
+   (not workspace admin) additionally sends `{ project, scope }` for the first scope (the UI
+   requires a project for them; workspace admins may leave it empty). `PATCH
+/api/v1/agents/:id` `{ name?, description? }`. Disable = `DELETE /api/v1/agents/:id`
+   (soft: sets `disabledAt`, audit `agent.disabled`). No If-Match (agents carry no version).
+4. **Scopes**: `PUT /api/v1/projects/:key/agents/:id/scope` with `{ scope: 'read'|'propose' }`,
+   `DELETE` removes it; any 2xx body is ignored (the UI refetches the agent list).
+5. **Tokens**: `GET /api/v1/agents/:id/tokens` items
+   `{ id, prefix, name, createdBy?, createdAt, expiresAt, lastUsedAt, revokedAt }` (no hash).
+   `POST` sends `{ name, expiresAt }` (ISO; the UI asks for 1–365 days, default 90, and
+   computes `expiresAt` client-side; the server validates max 365 days). The plaintext is read
+   from `token` (string), else `plaintext`/`secret`, else `token.plaintext`; the UI shows it once
+   in a dialog that cannot be dismissed with Escape. Revoke: `POST .../tokens/:tokenId/revoke`,
+   body ignored.
+6. **Context bundle**: the UI requests `GET .../tasks/:task/context` and
+   `GET .../specs/:spec/context[?revision=n]` with
+   `Accept: text/markdown, application/json;q=0.5` and accepts the Markdown text or
+   `{ markdown }`. On the spec page `revision` is only sent when the page shows an explicit
+   `?revision=`.
+7. **Agent identity**: actors are shown with an "Agent" badge plus name wherever `authorKind`,
+   `askedByKind`, `origin.kind`, `assignee.kind` or `actor.kind` is `agent`; audit and history
+   rows additionally show `actor.tokenId`. The assignee picker offers active agents with scope
+   `propose` in the project and sends `{ assignee: { kind: 'agent', agentId } }`.

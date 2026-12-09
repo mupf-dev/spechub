@@ -19,7 +19,7 @@ import {
   visibleThreads,
 } from '../lib/anchors';
 import { canEditComment, canResolveThread, isContributor } from '../lib/review';
-import { actorKindLabel } from './audit';
+import { ActorBadge } from './audit';
 import { ConflictOrError, ErrorBox, Markdown } from './common';
 
 /** Everything the inline comment UI of one revision needs; provided by the spec page. */
@@ -192,8 +192,7 @@ function Comment({
   return (
     <article className="comment" id={commentDomId(c.id)} tabIndex={-1}>
       <header className="small">
-        <strong>{c.author}</strong>
-        {c.authorKind !== 'human' && <span className="badge">{actorKindLabel(c.authorKind)}</span>}
+        <strong>{c.author}</strong> <ActorBadge kind={c.authorKind} />
         <span className="muted"> · {formatDate(c.createdAt)}</span>
         {c.editedAt && (
           <span className="muted"> · {t('comments.edited', { date: formatDate(c.editedAt) })}</span>

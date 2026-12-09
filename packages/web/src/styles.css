@@ -1237,3 +1237,87 @@ button.comment-marker.has-open {
 .cov-head .chips {
   margin-left: 0.4rem;
 }
+
+/* Phase 5: agents, tokens, context bundle, toasts */
+.toasts {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  z-index: 1000;
+  pointer-events: none;
+}
+.toast {
+  background: var(--bg-alt);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--ok);
+  border-radius: 4px;
+  padding: 0.45rem 0.75rem;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+  max-width: 28rem;
+}
+.toast-error {
+  border-left-color: var(--danger);
+}
+.dialog.wide-dialog {
+  width: min(60rem, 94vw);
+}
+.bundle-preview {
+  max-height: 60vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg-alt);
+}
+pre.bundle-preview.raw,
+pre.command {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+pre.command {
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.5rem 0.75rem;
+}
+code.copyable {
+  word-break: break-all;
+}
+.connect-help {
+  margin-top: 1.5rem;
+}
+.mono {
+  font-family: var(--font-mono);
+}
+.token-field input {
+  width: 100%;
+}
+.badge.agent-active,
+.badge.token-active {
+  background: var(--add-bg);
+  color: var(--add-fg);
+}
+.badge.agent-disabled,
+.badge.token-revoked {
+  background: var(--del-bg);
+  color: var(--del-fg);
+}
+.badge.token-expiring {
+  background: var(--chg-bg);
+  color: var(--chg-fg);
+}
+.badge.token-expired {
+  color: var(--fg-muted);
+}
+.chip.scope-propose {
+  border-color: var(--accent);
+}
+.badge.actor-system {
+  color: var(--fg-muted);
+}

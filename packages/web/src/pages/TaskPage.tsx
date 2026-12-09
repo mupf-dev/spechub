@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import {
   EVIDENCE_TYPES,
+  type AgentView,
   type EvidenceType,
   type MemberView,
   type TaskTraceView,
@@ -11,6 +12,9 @@ import {
   type TaskView,
 } from '../api/types';
 import { ConflictOrError, ErrorBox, Loading, Markdown, priorityLabel } from '../components/common';
+import { ContextBundleActions } from '../components/ContextBundle';
+import { agentsInProject } from '../lib/agents';
+import { agentsQuery } from './AgentsPage';
 import { DecisionMiniList } from '../components/decisions';
 import { useShortcuts } from '../components/shortcuts';
 import {
@@ -70,6 +74,8 @@ export function TaskPage() {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me, staleTime: 60_000 });
   const role = project.data?.myRole;
   const writer = isContributor(role);
+  // Agents with `propose` scope may work on tasks; the list may be closed to non-admins.
+  const agents = useQuery({ ...agentsQuery, enabled: writer, retry: false });
   const [editing, setEditing] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [formGen, setFormGen] = useState(0);
@@ -209,6 +215,7 @@ export function TaskPage() {
             {t('task.edit')} <kbd>e</kbd>
           </button>
         )}
+        <ContextBundleActions project={key} target={{ task: v.key }} />
         <Link className="button" to={historyPath(key, 'task', taskObjectId(key, v.key))}>
           {t('history.title')}
         </Link>
@@ -278,6 +285,9 @@ export function TaskPage() {
         <AssigneeRow
           v={v}
           members={members.data?.items ?? []}
+          agents={agentsInProject(agents.data ?? [], key, true).filter(
+            (a) => a.scope === 'propose',
+          )}
           meId={me.data?.id}
           writer={writer}
           busy={busy}
@@ -419,6 +429,7 @@ export function TaskPage() {
 function AssigneeRow({
   v,
   members,
+  agents,
   meId,
   writer,
   busy,
@@ -426,6 +437,7 @@ function AssigneeRow({
 }: {
   v: TaskView;
   members: MemberView[];
+  agents: AgentView[];
   meId: string | undefined;
   writer: boolean;
   busy: boolean;
@@ -445,17 +457,28 @@ function AssigneeRow({
           onChange={(e) => onChange(parseAssigneeValue(e.target.value))}
         >
           <option value="">{t('task.unassigned')}</option>
-          {v.assignee && !humans.some((m) => `human:${m.userId}` === current) && (
-            <option value={current}>
-              {v.assignee.label}
-              {v.assignee.kind === 'agent' ? ` (${t('actor.agent')})` : ''}
-            </option>
-          )}
+          {v.assignee &&
+            !humans.some((m) => `human:${m.userId}` === current) &&
+            !agents.some((a) => `agent:${a.id}` === current) && (
+              <option value={current}>
+                {v.assignee.label}
+                {v.assignee.kind === 'agent' ? ` (${t('actor.agent')})` : ''}
+              </option>
+            )}
           {humans.map((m) => (
             <option key={m.userId} value={`human:${m.userId}`}>
               {m.displayName}
             </option>
           ))}
+          {agents.length > 0 && (
+            <optgroup label={t('nav.agents')}>
+              {agents.map((a) => (
+                <option key={a.id} value={`agent:${a.id}`}>
+                  {a.name} ({t('actor.agent')})
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
       </label>
       {meId && !isMine && (

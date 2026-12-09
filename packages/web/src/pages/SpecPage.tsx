@@ -10,6 +10,8 @@ import {
   type CommentsState,
 } from '../components/comments';
 import { ErrorBox, Loading, Markdown, priorityLabel, StatusBadge } from '../components/common';
+import { ActorName } from '../components/audit';
+import { ContextBundleActions } from '../components/ContextBundle';
 import { DecisionMiniList } from '../components/decisions';
 import { useShortcuts } from '../components/shortcuts';
 import { formatDate, t } from '../i18n';
@@ -228,8 +230,7 @@ export function SpecPage() {
             </dd>
             <dt>{t('spec.author')}</dt>
             <dd>
-              {r.author}
-              {r.authorKind === 'agent' && <span className="badge">{t('spec.agent')}</span>}
+              <ActorName name={r.author} kind={r.authorKind} />
             </dd>
             {r.basedOn !== null && (
               <>
@@ -297,6 +298,10 @@ export function SpecPage() {
               {t('spec.newDraft')}
             </button>
           )}
+          <ContextBundleActions
+            project={key}
+            target={rev !== undefined ? { spec: s.key, revision: rev } : { spec: s.key }}
+          />
           <a className="button" href={api.exportUrl(key, spec, r.number)} download>
             {t('spec.export')}
           </a>

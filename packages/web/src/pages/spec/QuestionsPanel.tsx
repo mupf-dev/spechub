@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import type { ProjectRole, QuestionStatus, QuestionView, SpecView } from '../../api/types';
-import { actorKindLabel } from '../../components/audit';
+import { ActorBadge } from '../../components/audit';
 import { anchorLabel } from '../../components/comments';
 import { ConflictOrError, ErrorBox, Loading, Markdown } from '../../components/common';
 import { formatDate, t } from '../../i18n';
@@ -271,7 +271,8 @@ function QuestionItem({
         )}{' '}
         <span className="muted">
           {t('questions.askedBy', { who: q.askedBy, date: formatDate(q.askedAt) })}
-          {q.askedByKind !== 'human' && ` (${actorKindLabel(q.askedByKind)})`}
+          {q.askedByKind !== 'human' && ' '}
+          <ActorBadge kind={q.askedByKind} />
         </span>
       </div>
       <Markdown source={q.text} />
