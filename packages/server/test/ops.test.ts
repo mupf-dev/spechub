@@ -147,6 +147,15 @@ describe('OpenAPI (AC-1.19.2)', () => {
     ['post', '/api/v1/projects/{key}/webhooks/{id}/ping'],
     ['get', '/api/v1/projects/{key}/webhooks/{id}/deliveries'],
     ['post', '/api/v1/projects/{key}/webhooks/{id}/deliveries/{deliveryId}/redeliver'],
+    // Chat decisions (REQ-1.29, ADR-21)
+    ['post', '/api/v1/projects/{key}/chat-decisions'],
+    ['get', '/api/v1/chat-decisions'],
+    ['post', '/api/v1/chat-decisions/batch-confirm'],
+    ['post', '/api/v1/chat-decisions/{id}/confirm'],
+    ['post', '/api/v1/chat-decisions/{id}/discard'],
+    ['get', '/api/v1/mandates'],
+    ['post', '/api/v1/projects/{key}/mandates'],
+    ['delete', '/api/v1/projects/{key}/mandates/{id}'],
   ];
 
   it('documents exactly the /api/v1 routes of the contract, all registered', async () => {

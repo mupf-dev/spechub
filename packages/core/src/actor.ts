@@ -5,11 +5,29 @@
 export type ProjectRole = 'admin' | 'maintainer' | 'contributor' | 'reader';
 export type AgentScope = 'read' | 'propose';
 
+/**
+ * A human decision that an agent recorded from a chat (REQ-1.29, ADR-21). Set on the human
+ * actor while the decision is applied: on confirmation by the human (`confirm`) or directly
+ * under a mandate (`delegation`). The human stays the deciding actor; the agent and its token
+ * are the recorder. `appendAudit` adds this to the `after` document of every entry written.
+ */
+export type ChatOrigin = {
+  chatDecisionId: string;
+  mode: 'confirm' | 'delegation';
+  agentId: string;
+  agentLabel: string;
+  tokenId: string;
+  quote: string;
+  recordedAt: string;
+};
+
 export type HumanActor = {
   kind: 'human';
   userId: string;
   displayName: string;
   isWorkspaceAdmin: boolean;
+  /** Present only while a chat decision is applied on this human's behalf (ADR-21). */
+  onBehalf?: ChatOrigin | undefined;
 };
 
 export type AgentActor = {

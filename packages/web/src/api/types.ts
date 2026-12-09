@@ -51,12 +51,75 @@ export type ProjectView = {
   authorMayApprove: boolean;
   /** REQ-1.28: `solo` = one approval, author may approve, open points can be overridden. */
   approvalMode: ApprovalMode;
+  /** REQ-1.29: decisions from a chat with an agent; absent on older servers (= confirm). */
+  chatDecisions?: ChatDecisionsMode;
   version: number;
   createdAt: string;
   myRole: ProjectRole | null;
 };
 
 export type ApprovalMode = 'team' | 'solo';
+
+/** Decisions taken in a chat with an agent (REQ-1.29, ADR-21). */
+export type ChatDecisionsMode = 'off' | 'confirm' | 'delegation';
+export type ChatDecisionAction =
+  'approve_revision' | 'accept_decision' | 'reject_decision' | 'resolve_thread' | 'answer_question';
+export type ChatDecisionStatus = 'pending' | 'confirmed' | 'discarded' | 'applied';
+
+/** Chat origin of an approval, a decision or an audit entry ("im Chat entschieden"). */
+export type ChatOrigin = {
+  chatDecisionId: string;
+  mode: 'confirm' | 'delegation';
+  agentId: string;
+  agentLabel: string;
+  tokenId: string;
+  quote: string;
+  recordedAt: string;
+};
+
+export type ChatDecisionView = {
+  id: string;
+  project: string;
+  human: { userId: string; displayName: string };
+  agent: { id: string; name: string };
+  tokenId: string;
+  mode: 'confirm' | 'delegation';
+  action: ChatDecisionAction;
+  target: {
+    spec: string | null;
+    revision: number | null;
+    decision: string | null;
+    thread: string | null;
+    question: string | null;
+  };
+  targetLabel: string;
+  payload: { overrideReason?: string; supersedes?: string; reason?: string; answer?: string };
+  quote: string;
+  status: ChatDecisionStatus;
+  createdAt: string;
+  decidedAt: string | null;
+};
+
+export type BatchConfirmResult = {
+  items: {
+    id: string;
+    ok: boolean;
+    status: ChatDecisionStatus | null;
+    error: { code: string; message: string; hint: string | null } | null;
+  }[];
+};
+
+export type MandateView = {
+  id: string;
+  project: string;
+  human: { userId: string; displayName: string };
+  agent: { id: string; name: string };
+  actions: ChatDecisionAction[];
+  createdAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  status: 'active' | 'expired' | 'revoked';
+};
 
 export type OpenPoints = {
   openComments: { id: string; anchor: Anchor }[];
@@ -71,6 +134,8 @@ export type ApprovalView = {
   override: boolean;
   overrideReason: string | null;
   openPoints: OpenPoints | null;
+  /** REQ-1.29: set when decided in a chat with an agent. */
+  viaChat?: ChatOrigin | null;
 };
 
 export type MemberView = {
@@ -238,6 +303,8 @@ export type DecisionView = DecisionInput & {
   version: number;
   createdAt: string;
   rejectionReason: string | null;
+  /** REQ-1.29: set when accepted/rejected in a chat with an agent. */
+  decidedViaChat?: ChatOrigin | null;
 };
 
 export type DecisionSummary = {

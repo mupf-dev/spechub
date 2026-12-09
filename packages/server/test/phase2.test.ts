@@ -178,9 +178,14 @@ describe('decisions via REST', () => {
         ifMatch: 1,
       });
       const prob = expectProblem(res, 403, 'HUMAN_APPROVAL_REQUIRED');
-      expect(prob.hint).toBe(
-        'A human maintainer must accept it; leave a comment or question instead.',
-      );
+      // Chat decisions are on by default (confirm), so the hint also names
+      // record_human_decision (REQ-1.29, ADR-21).
+      expect(
+        prob.hint?.startsWith(
+          'A human maintainer must accept it; leave a comment or question instead. ',
+        ),
+      ).toBe(true);
+      expect(prob.hint).toContain('record_human_decision');
     }
     expect((await call(app, rita, 'GET', `${D}/ADR-1`)).json().status).toBe('proposed');
   });

@@ -33,6 +33,8 @@ const PERMS: Permission[] = [
   'task.work',
   'task.delete',
   'task.force',
+  'chat_decision.record',
+  'mandate.grant',
 ];
 
 const CONTRIBUTE: Permission[] = [
@@ -58,6 +60,7 @@ const expected: Record<string, Permission[]> = {
     'plan.edit',
     'task.edit',
     'task.work',
+    'mandate.grant',
   ],
   maintainer: [
     'project.read',
@@ -78,11 +81,13 @@ const expected: Record<string, Permission[]> = {
     'task.work',
     'task.delete',
     'task.force',
+    'mandate.grant',
   ],
-  admin: PERMS,
+  // Recording chat decisions is agent-only (REQ-1.29, ADR-21).
+  admin: PERMS.filter((p) => p !== 'chat_decision.record'),
   'agent:none': [],
   'agent:read': ['project.read'],
-  'agent:propose': ['project.read', ...CONTRIBUTE, 'task.work'],
+  'agent:propose': ['project.read', ...CONTRIBUTE, 'task.work', 'chat_decision.record'],
 };
 
 describe('permission matrix (ADR-8)', () => {
@@ -157,6 +162,18 @@ describe('permission matrix (ADR-8)', () => {
       );
     }
     expect(() => assertCan(agent, 'task.work', { agentScope: 'read' })).toThrow(
+      expect.objectContaining({ code: 'SCOPE_INSUFFICIENT' }),
+    );
+  });
+
+  it('chat decisions (ADR-21): humans never record, agents never grant mandates', () => {
+    expect(() => assertCan(human, 'chat_decision.record', { role: 'admin' })).toThrow(
+      expect.objectContaining({ code: 'FORBIDDEN', hint: expect.stringContaining('directly') }),
+    );
+    expect(() => assertCan(agent, 'mandate.grant', { agentScope: 'propose' })).toThrow(
+      expect.objectContaining({ code: 'FORBIDDEN', hint: expect.stringContaining('humans') }),
+    );
+    expect(() => assertCan(agent, 'chat_decision.record', { agentScope: 'read' })).toThrow(
       expect.objectContaining({ code: 'SCOPE_INSUFFICIENT' }),
     );
   });

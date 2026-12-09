@@ -16,6 +16,7 @@ import { DecisionLinksPanel } from '../components/LinksPanel';
 import { RefChip } from '../components/refs';
 import { useShortcuts } from '../components/shortcuts';
 import { formatDate, t } from '../i18n';
+import { ChatBadge } from '../components/chat';
 import { decisionObjectId, historyPath } from '../lib/audit';
 import { decisionActions, fromView, sortKeys } from '../lib/decision';
 import { firstLine, limitList, plainExcerpt } from '../lib/refs';
@@ -212,7 +213,8 @@ export function DecisionPage() {
                 <dt>{t('decision.decider')}</dt>
                 <dd>
                   {v.decider}
-                  {v.decidedAt && ` · ${formatDate(v.decidedAt)}`}
+                  {v.decidedAt && ` · ${formatDate(v.decidedAt)}`}{' '}
+                  <ChatBadge origin={v.decidedViaChat} />
                 </dd>
               </>
             )}

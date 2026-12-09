@@ -89,7 +89,7 @@ try {
 
   // 3. "Verknüpfungen" panel of a requirement.
   await page.getByRole('button', { name: 'Verknüpfungen von REQ-1.1 anzeigen (l)' }).click();
-  const panelTitle = page.getByRole('heading', { name: 'Verknüpfungen von REQ-1.1' });
+  const panelTitle = page.getByRole('heading', { name: 'Verknüpfungen von REQ-1.1', exact: true });
   await panelTitle.waitFor({ timeout: 10000 });
   const panel = page.locator('[aria-labelledby="links-title"]');
   await panel.getByText('TASK-1').first().waitFor({ timeout: 10000 });

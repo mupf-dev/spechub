@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import type { ProjectRole } from '../actor.ts';
 import { appendAudit } from '../audit.ts';
 import { checkVersion, membershipOf, projectFor, type ServiceContext } from '../context.ts';
-import type { ApprovalMode, ProjectRow } from '../db/types.ts';
+import type { ApprovalMode, ChatDecisionsMode, ProjectRow } from '../db/types.ts';
 import { DomainError, validation } from '../errors.ts';
 import { createProjectSchema, roleSchema, updateProjectSchema } from '../schemas.ts';
 import { isUniqueViolation, parseInput } from './input.ts';
@@ -15,6 +15,11 @@ export type ProjectView = {
   authorMayApprove: boolean;
   /** `solo`: one approval suffices and the author may approve (REQ-1.28, ADR-20). */
   approvalMode: ApprovalMode;
+  /**
+   * Decisions a human takes in a chat with an agent (REQ-1.29, ADR-21): `off`, `confirm`
+   * (recorded as pending, the human confirms) or `delegation` (solo mode only, with mandate).
+   */
+  chatDecisions: ChatDecisionsMode;
   version: number;
   createdAt: string;
   myRole: ProjectRole | null;
@@ -35,6 +40,7 @@ function toView(p: ProjectRow, myRole: ProjectRole | null): ProjectView {
     requiredApprovals: p.required_approvals,
     authorMayApprove: p.author_may_approve,
     approvalMode: p.approval_mode,
+    chatDecisions: p.chat_decisions,
     version: p.version,
     createdAt: p.created_at.toISOString(),
     myRole,
@@ -176,6 +182,30 @@ export async function updateProject(
       .forUpdate()
       .executeTakeFirstOrThrow();
     checkVersion(before.version, expectedVersion, `Project ${key}`);
+    const nextMode = data.approvalMode ?? before.approval_mode;
+    const nextChat = data.chatDecisions ?? before.chat_decisions;
+    if (nextChat === 'delegation' && nextMode !== 'solo') {
+      throw new DomainError(
+        'VALIDATION_FAILED',
+        data.chatDecisions === 'delegation'
+          ? 'chatDecisions: delegation is only allowed in solo mode.'
+          : 'approvalMode: the project uses chat decisions by delegation, which needs solo mode.',
+        {
+          hint:
+            data.chatDecisions === 'delegation'
+              ? 'Switch the project to solo mode (approvalMode: "solo") in the same change, or use chatDecisions "confirm".'
+              : 'Set chatDecisions to "confirm" or "off" in the same change.',
+          details: {
+            issues: [
+              {
+                path: data.chatDecisions === 'delegation' ? 'chatDecisions' : 'approvalMode',
+                message: 'delegation requires solo mode',
+              },
+            ],
+          },
+        },
+      );
+    }
     const after = await trx
       .updateTable('projects')
       .set({
@@ -184,6 +214,7 @@ export async function updateProject(
         ...(data.requiredApprovals !== undefined && { required_approvals: data.requiredApprovals }),
         ...(data.authorMayApprove !== undefined && { author_may_approve: data.authorMayApprove }),
         ...(data.approvalMode !== undefined && { approval_mode: data.approvalMode }),
+        ...(data.chatDecisions !== undefined && { chat_decisions: data.chatDecisions }),
         version: before.version + 1,
       })
       .where('id', '=', before.id)

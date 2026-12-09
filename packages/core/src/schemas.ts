@@ -17,6 +17,12 @@ export const updateProjectSchema = z.object({
   requiredApprovals: z.number().int().min(1).max(10).optional(),
   authorMayApprove: z.boolean().optional(),
   approvalMode: z.enum(['team', 'solo']).optional(),
+  chatDecisions: z
+    .enum(['off', 'confirm', 'delegation'])
+    .optional()
+    .describe(
+      'Decisions from a chat with an agent (REQ-1.29): off, confirm, delegation (solo only)',
+    ),
 });
 
 /** Override of open points on an approval in solo mode (REQ-1.28, ADR-20). */
@@ -370,3 +376,95 @@ export const specEditSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('remove_criterion'), key: criterionKeySchema }),
 ]);
 export const specEditsSchema = z.array(specEditSchema).min(1).max(200);
+
+// ---------------------------------------------------------------------------------------------
+// Chat decisions and mandates (REQ-1.29, ADR-21)
+
+export const CHAT_DECISION_ACTIONS = [
+  'approve_revision',
+  'accept_decision',
+  'reject_decision',
+  'resolve_thread',
+  'answer_question',
+] as const;
+export const chatDecisionActionSchema = z.enum(CHAT_DECISION_ACTIONS);
+export const MAX_MANDATE_DAYS = 30;
+
+export const chatDecisionTargetSchema = z
+  .strictObject({
+    spec: specKeySchema.optional().describe('approve_revision: spec key, e.g. "SPEC-1"'),
+    revision: z.number().int().positive().optional().describe('approve_revision: revision number'),
+    decision: decisionKeySchema
+      .optional()
+      .describe('accept_decision / reject_decision: decision key, e.g. "ADR-3"'),
+    thread: z.uuid().optional().describe('resolve_thread: comment thread id'),
+    question: z.uuid().optional().describe('answer_question: question id'),
+  })
+  .describe('What the human decided on; the fields depend on the action');
+
+export const chatDecisionPayloadSchema = z
+  .strictObject({
+    overrideReason: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2000)
+      .optional()
+      .describe('approve_revision in solo mode: the reason of the human to override open points'),
+    supersedes: decisionKeySchema
+      .optional()
+      .describe('accept_decision: accepted decision that this one supersedes'),
+    reason: z.string().trim().max(5000).optional().describe('reject_decision: rejection reason'),
+    answer: z.string().trim().min(1).max(20000).optional().describe('answer_question: the answer'),
+  })
+  .describe('Details of the decision as stated by the human');
+
+export const recordChatDecisionSchema = z
+  .strictObject({
+    humanUserId: z.uuid().optional().describe('User id of the human who decided'),
+    humanEmail: z.email().max(320).optional().describe('E-mail of the human (instead of the id)'),
+    action: chatDecisionActionSchema,
+    target: chatDecisionTargetSchema,
+    payload: chatDecisionPayloadSchema.optional(),
+    quote: z
+      .string()
+      .trim()
+      .min(1, 'The statement of the human is required')
+      .max(4000)
+      .describe('The words of the human from the conversation, verbatim'),
+  })
+  .refine((v) => (v.humanUserId === undefined) !== (v.humanEmail === undefined), {
+    message: 'Give exactly one of humanUserId or humanEmail.',
+    path: ['humanUserId'],
+  });
+
+export const chatDecisionFilterSchema = z.object({
+  status: z.enum(['pending', 'confirmed', 'discarded', 'applied']).optional(),
+  project: projectKeySchema.optional(),
+  all: z.boolean().optional(),
+});
+
+export const batchConfirmSchema = z.strictObject({
+  ids: z.array(z.uuid()).min(1).max(100).describe('Ids of pending chat decisions'),
+});
+
+export const grantMandateSchema = z
+  .strictObject({
+    agentId: z.uuid(),
+    actions: z.array(chatDecisionActionSchema).min(1).max(5),
+    expiresInDays: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_MANDATE_DAYS)
+      .optional()
+      .describe('Lifetime in days (1–30); give this or expiresAt'),
+    expiresAt: z.iso
+      .datetime({ offset: true })
+      .optional()
+      .describe('Expiry as ISO timestamp, at most 30 days ahead; give this or expiresInDays'),
+  })
+  .refine((v) => (v.expiresInDays === undefined) !== (v.expiresAt === undefined), {
+    message: 'Give exactly one of expiresInDays or expiresAt (an expiry is mandatory).',
+    path: ['expiresInDays'],
+  });

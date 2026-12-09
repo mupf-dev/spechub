@@ -56,6 +56,20 @@ const approvalMode = z
   .enum(['team', 'solo'])
   .describe('solo: one approval, author may approve (REQ-1.28)');
 
+const chatDecisionsMode = z
+  .enum(['off', 'confirm', 'delegation'])
+  .describe('Decisions from a chat with an agent (REQ-1.29): delegation only in solo mode');
+/** Chat origin of an approval or decision (REQ-1.29, ADR-21). */
+export const chatOrigin = o({
+  chatDecisionId: z.string(),
+  mode: z.enum(['confirm', 'delegation']),
+  agentId: z.string(),
+  agentLabel: z.string(),
+  tokenId: z.string(),
+  quote: z.string().describe('The statement of the human, verbatim'),
+  recordedAt: ts,
+}).describe('Set when decided in a chat with an agent ("im Chat entschieden")');
+
 export const pageOf = <T extends z.ZodType>(item: T) =>
   o({
     items: z.array(item),
@@ -92,6 +106,7 @@ export const projectView = o({
   requiredApprovals: z.number().int(),
   authorMayApprove: z.boolean(),
   approvalMode,
+  chatDecisions: chatDecisionsMode,
   version: z.number().int(),
   createdAt: ts,
   myRole: role.nullable(),
@@ -138,6 +153,7 @@ const approvalView = o({
     openComments: z.array(o({ id: z.string(), anchor: anchorRef })),
     blockingQuestions: z.array(o({ id: z.string() })),
   }).nullable(),
+  viaChat: chatOrigin.nullable(),
 });
 
 export const specView = o({
@@ -239,6 +255,7 @@ export const decisionView = o({
   version: z.number().int(),
   createdAt: ts,
   rejectionReason: z.string().nullable(),
+  decidedViaChat: chatOrigin.nullable(),
 });
 
 export const decisionSummary = o({

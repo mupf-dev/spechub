@@ -3,6 +3,10 @@ import {
   addTaskEvidence,
   anchorSchema,
   askQuestion,
+  chatDecisionActionSchema,
+  chatDecisionPayloadSchema,
+  chatDecisionsModeFor,
+  chatDecisionTargetSchema,
   claimTask,
   createDraft,
   createSpec,
@@ -22,6 +26,7 @@ import {
   listTasks,
   projectKeySchema,
   proposeDecision,
+  recordChatDecision,
   requestReview,
   requirementKeySchema,
   reviewersSchema,
@@ -35,6 +40,7 @@ import {
   taskStatusSchema,
   updateTask,
   type AgentActor,
+  type ChatDecisionsMode,
   type Db,
   type ServiceContext,
   type SpecView,
@@ -46,7 +52,9 @@ import { z } from 'zod';
  * MCP tools (REQ-1.20, ADR-11). Tools are cut for agent workflows, not 1:1 REST endpoints;
  * every tool calls the same core services as REST with the agent actor resolved from the
  * bearer token, so permissions, validation and audit are identical. There are deliberately no
- * approve/accept tools: approvals are human-only (ADR-8).
+ * approve/accept tools: approvals are human-only (ADR-8). A decision the human explicitly took
+ * in the conversation can be recorded with record_human_decision (REQ-1.29, ADR-21); it stays
+ * the human's decision.
  */
 
 export type ToolLog = (entry: {
@@ -77,6 +85,7 @@ export const TOOL_NAMES = [
   'ask_question',
   'list_open_questions',
   'request_review',
+  'record_human_decision',
 ] as const;
 
 const json = (value: unknown) => JSON.stringify(value, null, 2);
@@ -611,16 +620,58 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
     },
   );
 
+  tool(
+    'record_human_decision',
+    {
+      title: 'Record a decision the human took in this conversation',
+      readOnly: false,
+      description: [
+        'Records a decision that the HUMAN you are talking to EXPLICITLY took in this conversation: approve a spec revision, accept or reject a decision (ADR), resolve a comment thread, or answer a question. Use it ONLY when the human clearly said so (e.g. "ja, SPEC-3 Revision 2 abnehmen"); never infer, assume or suggest a decision, and never record your own opinion.',
+        "`quote` must be the human's words from the conversation, VERBATIM (no paraphrase). Name the human with humanUserId or humanEmail.",
+        'Project mode `confirm` (default): the decision is stored as PENDING and takes effect only after the human confirms it in SpecHub ("Im Chat entschieden"); tell the human to do so. Mode `delegation` (solo projects): it takes effect at once if the human granted you an active mandate for this action; otherwise it is refused with a hint. Mode `off`: refused; the human must act in SpecHub.',
+        "target per action: approve_revision {spec, revision}; accept_decision / reject_decision {decision}; resolve_thread {thread}; answer_question {question}. payload: approve_revision {overrideReason?} (solo mode, only if the human gave a reason to approve despite open points); accept_decision {supersedes?}; reject_decision {reason?}; answer_question {answer} (the human's answer).",
+        'All gates still apply (open comments, blocking questions, base check, permissions of the human).',
+      ].join('\n'),
+      inputSchema: z.object({
+        project,
+        humanUserId: z.uuid().optional().describe('User id of the human who decided'),
+        humanEmail: z.email().optional().describe('E-mail of the human (instead of humanUserId)'),
+        action: chatDecisionActionSchema,
+        target: chatDecisionTargetSchema,
+        payload: chatDecisionPayloadSchema.optional(),
+        quote: z
+          .string()
+          .min(1)
+          .max(4000)
+          .describe("The human's statement from this conversation, verbatim"),
+      }),
+    },
+    async ({ project: p, ...input }) => {
+      const d = await recordChatDecision(ctx, p, input);
+      const head =
+        d.status === 'pending'
+          ? `Recorded as PENDING chat decision ${d.id}: ${d.action} on ${d.targetLabel}. It has NO effect yet – ${d.human.displayName} must confirm it in SpecHub ("Im Chat entschieden").`
+          : `Applied: ${d.action} on ${d.targetLabel} as ${d.human.displayName} under their mandate (recorded by you, chat decision ${d.id}).`;
+      return text(head, json(d));
+    },
+  );
+
   // Errors the SDK produces before our handlers run (unknown tool, schema validation) get the
   // same shape as our tool errors: { error: { code, message, hint } } (ADR-16).
   server.server.use('tools/call', async (request, mcpCtx, next) => {
     const name = String((request.params as { name?: unknown } | undefined)?.name ?? '');
     if (!(TOOL_NAMES as readonly string[]).includes(name)) {
       log({ tool: name.slice(0, 64), ok: false, code: 'UNKNOWN_TOOL', durationMs: 0 });
+      const args = (request.params as { arguments?: { project?: unknown } } | undefined)?.arguments;
+      const projectKey = typeof args?.project === 'string' ? args.project.slice(0, 64) : undefined;
+      let mode: ChatDecisionsMode | null = null;
+      if (HUMAN_ONLY_NAME.test(name)) {
+        mode = await chatDecisionsModeFor(ctx, projectKey).catch(() => null);
+      }
       return sdkToolError(
         'UNKNOWN_TOOL',
         `Unknown tool "${name.slice(0, 64)}".`,
-        unknownToolHint(name),
+        unknownToolHint(name, mode),
       );
     }
     const result = (await next(request, mcpCtx)) as ToolResult;
@@ -659,10 +710,19 @@ function sdkToolError(code: string, message: string, hint: string) {
   };
 }
 
-/** Approve/accept attempts get the human-approval hint; everything else the tool list. */
-function unknownToolHint(name: string): string {
-  if (/approve|accept|reject|decide/i.test(name)) {
-    return 'Approvals and accepting decisions are done by humans only. Use request_review for a spec revision or propose_decision, and ask a question if a human must decide.';
+const HUMAN_ONLY_NAME = /approve|accept|reject|decide|resolve|answer/i;
+
+/**
+ * Approve/accept attempts get the human-approval hint, plus record_human_decision when the
+ * project (or, without a project argument, any project of the agent) accepts chat decisions;
+ * everything else the tool list.
+ */
+export function unknownToolHint(name: string, mode: ChatDecisionsMode | null = null): string {
+  if (HUMAN_ONLY_NAME.test(name)) {
+    const base =
+      'Approvals and accepting decisions are done by humans only. Use request_review for a spec revision or propose_decision, and ask a question if a human must decide.';
+    if (mode === null || mode === 'off') return base;
+    return `${base} If the human explicitly decided it in this conversation, record it with record_human_decision, quoting their words verbatim${mode === 'confirm' ? '; the human then confirms it in SpecHub' : ''}.`;
   }
   return `Available tools: ${TOOL_NAMES.join(', ')}.`;
 }

@@ -9,6 +9,11 @@ import type {
   AuditFilter,
   AuditVerifyResult,
   AuthConfig,
+  BatchConfirmResult,
+  ChatDecisionAction,
+  ChatDecisionStatus,
+  ChatDecisionView,
+  MandateView,
   CommentThreadView,
   CommentView,
   MyReviewItem,
@@ -149,12 +154,55 @@ export const api = {
     input: Partial<
       Pick<
         ProjectView,
-        'name' | 'description' | 'requiredApprovals' | 'authorMayApprove' | 'approvalMode'
+        | 'name'
+        | 'description'
+        | 'requiredApprovals'
+        | 'authorMayApprove'
+        | 'approvalMode'
+        | 'chatDecisions'
       >
     >,
     version: number,
   ) => request<ProjectView>(P(key), { method: 'PATCH', body: input, ifMatch: version }),
   members: (key: string) => request<Page<MemberView>>(`${P(key)}/members`),
+
+  // Chat decisions and mandates (REQ-1.29, ADR-21)
+  chatDecisions: (q: { status?: ChatDecisionStatus; project?: string; all?: boolean } = {}) => {
+    const p = new URLSearchParams();
+    if (q.status) p.set('status', q.status);
+    if (q.project) p.set('project', q.project);
+    if (q.all) p.set('all', 'true');
+    const qs = p.toString();
+    return request<Page<ChatDecisionView>>(`/api/v1/chat-decisions${qs ? `?${qs}` : ''}`);
+  },
+  confirmChatDecision: (id: string) =>
+    request<ChatDecisionView>(`/api/v1/chat-decisions/${enc(id)}/confirm`, {
+      method: 'POST',
+      body: {},
+    }),
+  discardChatDecision: (id: string) =>
+    request<ChatDecisionView>(`/api/v1/chat-decisions/${enc(id)}/discard`, {
+      method: 'POST',
+      body: {},
+    }),
+  confirmChatDecisions: (ids: string[]) =>
+    request<BatchConfirmResult>('/api/v1/chat-decisions/batch-confirm', {
+      method: 'POST',
+      body: { ids },
+    }),
+  mandates: (q: { project?: string; all?: boolean } = {}) => {
+    const p = new URLSearchParams();
+    if (q.project) p.set('project', q.project);
+    if (q.all) p.set('all', 'true');
+    const qs = p.toString();
+    return request<Page<MandateView>>(`/api/v1/mandates${qs ? `?${qs}` : ''}`);
+  },
+  grantMandate: (
+    key: string,
+    input: { agentId: string; actions: ChatDecisionAction[]; expiresInDays: number },
+  ) => request<MandateView>(`${P(key)}/mandates`, { method: 'POST', body: input }),
+  revokeMandate: (key: string, id: string) =>
+    request<unknown>(`${P(key)}/mandates/${enc(id)}`, { method: 'DELETE' }),
   setMember: (key: string, userId: string, role: ProjectRole) =>
     request<unknown>(`${P(key)}/members/${enc(userId)}`, { method: 'PUT', body: { role } }),
   removeMember: (key: string, userId: string) =>

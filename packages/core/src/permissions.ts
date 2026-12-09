@@ -32,7 +32,9 @@ export type Permission =
   | 'task.edit'
   | 'task.work'
   | 'task.delete'
-  | 'task.force';
+  | 'task.force'
+  | 'chat_decision.record'
+  | 'mandate.grant';
 
 const roleRank: Record<ProjectRole, number> = {
   reader: 0,
@@ -71,6 +73,16 @@ const minimumRole: Record<Permission, ProjectRole> = {
   'task.work': 'contributor',
   'task.delete': 'maintainer',
   'task.force': 'maintainer',
+  // Chat decisions (REQ-1.29, ADR-21): recording is agent-only (humans decide directly); a
+  // mandate can be granted by any member who could perform at least one delegable action.
+  'chat_decision.record': 'admin',
+  'mandate.grant': 'contributor',
+};
+
+/** Permissions only agents have; humans act directly instead (ADR-21). */
+const agentOnlyHint: Partial<Record<Permission, string>> = {
+  'chat_decision.record':
+    'Humans decide directly in SpecHub (approve, accept, resolve, answer); chat decisions are recorded by agents.',
 };
 
 /** What an agent with scope `propose` may do. `read` agents may only read. Never approvals. */
@@ -86,6 +98,7 @@ const proposeAgentPermissions = new Set<Permission>([
   'comment.create',
   'question.ask',
   'task.work',
+  'chat_decision.record',
 ]);
 
 /**
@@ -98,6 +111,8 @@ const agentForbiddenHint: Partial<Record<Permission, string>> = {
     'Agents cannot create or delete tasks or change their links. Claim a task and update its status, notes and evidence, or ask a question on the task.',
   'task.delete': 'Only human maintainers delete tasks.',
   'task.force': 'Only human maintainers can force this. Set the task to in_review instead.',
+  'mandate.grant':
+    'Mandates are granted by humans in SpecHub (Vollmachten); agents cannot grant them.',
 };
 
 /** Permissions no agent ever has, with the hint telling the agent what to do instead. */
@@ -127,6 +142,7 @@ export function can(
     if (m.agentScope === 'read') return perm === 'project.read';
     return proposeAgentPermissions.has(perm);
   }
+  if (perm in agentOnlyHint) return false;
   if (
     isWorkspaceAdmin &&
     (perm === 'project.read' || perm === 'project.admin' || perm === 'audit.read')
@@ -166,6 +182,10 @@ export function assertCan(
   }
   if (!m.role && !isWorkspaceAdmin) {
     throw new DomainError('NOT_FOUND', 'Project not found');
+  }
+  const agentOnly = agentOnlyHint[perm];
+  if (agentOnly !== undefined) {
+    throw new DomainError('FORBIDDEN', `Only agents can ${perm}.`, { hint: agentOnly });
   }
   throw new DomainError('FORBIDDEN', `Role "${m.role ?? 'none'}" does not allow ${perm}.`, {
     hint: `Required role: ${minimumRole[perm]} or higher.`,

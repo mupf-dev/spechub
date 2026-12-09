@@ -1,6 +1,12 @@
 import type { Transaction } from 'kysely';
 import { appendAudit } from '../audit.ts';
-import { checkVersion, membershipOf, projectFor, type ServiceContext } from '../context.ts';
+import {
+  checkVersion,
+  inTransaction,
+  membershipOf,
+  projectFor,
+  type ServiceContext,
+} from '../context.ts';
 import type { Db } from '../db/index.ts';
 import type { ActorKind, CommentRow, CommentThreadRow, Database, ProjectRow } from '../db/types.ts';
 import { DomainError, validation } from '../errors.ts';
@@ -308,7 +314,7 @@ export async function resolveThread(
   resolved: boolean,
 ): Promise<CommentThreadView> {
   if (typeof resolved !== 'boolean') throw validation('resolved must be true or false.');
-  return ctx.db.transaction().execute(async (trx) => {
+  return inTransaction(ctx.db, async (trx) => {
     const project = await projectFor({ ...ctx, db: trx }, projectKey, 'comment.create');
     const thread = await loadThread(trx, project, threadId, true);
     const comments = await threadComments(trx, thread.id);

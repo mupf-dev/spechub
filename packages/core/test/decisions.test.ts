@@ -312,7 +312,12 @@ describe('agents (AC-1.8.1, ADR-8)', () => {
       () => rejectDecision(ctx(bot), t.key, d.key, 1),
       () => acceptDecision(ctx(bot), t.key, d.key, 1, { supersedes: 'ADR-1' }),
     ]) {
-      await expect(call()).rejects.toMatchObject({ code: 'HUMAN_APPROVAL_REQUIRED', hint: HINT });
+      // The project accepts chat decisions (default confirm), so the hint also names
+      // record_human_decision (REQ-1.29, ADR-21).
+      const e = (await call().catch((x: unknown) => x)) as { code: string; hint: string };
+      expect(e.code).toBe('HUMAN_APPROVAL_REQUIRED');
+      expect(e.hint.startsWith(`${HINT} `)).toBe(true);
+      expect(e.hint).toContain('record_human_decision');
     }
     expect((await getDecision(ctx(t.reader), t.key, d.key)).status).toBe('proposed');
   });
