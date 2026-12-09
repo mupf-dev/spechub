@@ -13,7 +13,7 @@ import {
   validatorCompiler,
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
-import { cookieSecret, registerAuthHook, registerAuthRoutes, type AuthResolver } from './auth.ts';
+import { registerAuthHook, registerAuthRoutes, type AuthResolver } from './auth.ts';
 import { problem, sendProblem, toProblem } from './problem.ts';
 import { registerApiRoutes } from './routes.ts';
 import { grantSampleAccess } from './seed.ts';
@@ -92,7 +92,8 @@ export async function buildApp(
     (_req, body, done) => done(null, body),
   );
 
-  await app.register(fastifyCookie, { secret: cookieSecret() });
+  // SESSION_SECRET signs the OIDC state cookie (random per process outside production).
+  await app.register(fastifyCookie, { secret: config.SESSION_SECRET });
   await app.register(fastifySwagger, {
     openapi: {
       openapi: '3.1.0',

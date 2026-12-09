@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 
 /**
@@ -25,9 +26,19 @@ const schema = z.object({
   BOOTSTRAP_ADMIN_EMAIL: z.string().optional(),
   SEED_SAMPLE_DATA: bool,
   WEB_DIST: z.string().optional(),
+  SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters').optional(),
 });
 
-export type Config = z.infer<typeof schema> & { oidcEnabled: boolean };
+export type Config = Omit<z.infer<typeof schema>, 'SESSION_SECRET'> & {
+  oidcEnabled: boolean;
+  /** Secret for signed cookies (OIDC state). Generated per process outside production. */
+  SESSION_SECRET: string;
+  /** True if SESSION_SECRET was not configured and a random one was generated (log a warning). */
+  sessionSecretGenerated: boolean;
+};
+
+/** One random development secret per process, so repeated loadConfig calls agree. */
+let generatedSecret: string | undefined;
 
 export class ConfigError extends Error {}
 
@@ -47,5 +58,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (c.NODE_ENV === 'production' && !oidcEnabled) {
     throw new ConfigError('Production requires OIDC_ISSUER and OIDC_CLIENT_ID.');
   }
-  return { ...c, oidcEnabled };
+  if (c.NODE_ENV === 'production' && !c.SESSION_SECRET) {
+    throw new ConfigError(
+      'Production requires SESSION_SECRET (at least 32 characters, e.g. openssl rand -base64 48).',
+    );
+  }
+  const sessionSecretGenerated = !c.SESSION_SECRET;
+  const SESSION_SECRET =
+    c.SESSION_SECRET ?? (generatedSecret ??= randomBytes(32).toString('base64url'));
+  return { ...c, oidcEnabled, SESSION_SECRET, sessionSecretGenerated };
 }

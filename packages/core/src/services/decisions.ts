@@ -371,40 +371,53 @@ export async function proposeDecision(
   input: DecisionInput,
 ): Promise<DecisionView> {
   const parsed = parseInput(decisionInputSchema, input);
-  const data = normalizeInput(parsed);
-  const a = ctx.actor;
   return ctx.db.transaction().execute(async (trx) => {
     const project = await projectFor({ ...ctx, db: trx }, projectKey, 'decision.propose');
-    await validateLinks(trx, project, data.scope, data);
-    const counter = await trx
-      .insertInto('project_counters')
-      .values({ project_id: project.id, kind: 'adr', value: 1 })
-      .onConflict((oc) =>
-        oc.columns(['project_id', 'kind']).doUpdateSet({ value: sql`project_counters.value + 1` }),
-      )
-      .returning('value')
-      .executeTakeFirstOrThrow();
-    const row = await trx
-      .insertInto('decisions')
-      .values({
-        project_id: project.id,
-        number: counter.value,
-        status: 'proposed',
-        ...data,
-        options: JSON.stringify(data.options),
-        decision_date: today(),
-        origin_kind: a.kind,
-        origin_actor: a.displayName,
-        origin_task: parsed.originTask ?? null,
-        origin_user_id: a.kind === 'human' ? a.userId : null,
-        origin_agent_id: a.kind === 'agent' ? a.agentId : null,
-      })
-      .returningAll()
-      .executeTakeFirstOrThrow();
-    const view = toDecisionView(row);
-    await audit(ctx, trx, project, 'decision.proposed', row.number, undefined, view);
+    const view = await insertProposedDecision(ctx, trx, project, parsed);
+    await audit(ctx, trx, project, 'decision.proposed', view.number, undefined, view);
     return view;
   });
+}
+
+/**
+ * Validates and inserts a proposed decision with the origin taken from the actor (no audit
+ * entry; the caller writes it). Permission checks are the caller's.
+ */
+export async function insertProposedDecision(
+  ctx: ServiceContext,
+  trx: Trx,
+  project: ProjectRow,
+  parsed: z.output<typeof decisionInputSchema>,
+): Promise<DecisionView> {
+  const data = normalizeInput(parsed);
+  const a = ctx.actor;
+  await validateLinks(trx, project, data.scope, data);
+  const counter = await trx
+    .insertInto('project_counters')
+    .values({ project_id: project.id, kind: 'adr', value: 1 })
+    .onConflict((oc) =>
+      oc.columns(['project_id', 'kind']).doUpdateSet({ value: sql`project_counters.value + 1` }),
+    )
+    .returning('value')
+    .executeTakeFirstOrThrow();
+  const row = await trx
+    .insertInto('decisions')
+    .values({
+      project_id: project.id,
+      number: counter.value,
+      status: 'proposed',
+      ...data,
+      options: JSON.stringify(data.options),
+      decision_date: today(),
+      origin_kind: a.kind,
+      origin_actor: a.displayName,
+      origin_task: parsed.originTask ?? null,
+      origin_user_id: a.kind === 'human' ? a.userId : null,
+      origin_agent_id: a.kind === 'agent' ? a.agentId : null,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  return toDecisionView(row);
 }
 
 /** Replaces the content of a proposed decision. The origin stays unchanged. */

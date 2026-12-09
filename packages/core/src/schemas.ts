@@ -131,3 +131,62 @@ export const externalRefInputSchema = z.object({
 });
 
 export const searchTypeSchema = z.enum(['spec', 'decision', 'requirement']);
+
+// ---------------------------------------------------------------------------------------------
+// Phase 3: reviews, comments, questions, audit
+
+export const sectionKeySchema = z.enum([
+  'context',
+  'goals',
+  'nonGoals',
+  'constraints',
+  'openQuestions',
+]);
+export const criterionKeySchema = z
+  .string()
+  .regex(/^AC-[1-9]\d*\.[1-9]\d*\.[1-9]\d*$/, 'Criterion key: AC-<spec>.<req>.<n>');
+
+/** Anchor of a comment or question: a section, a requirement or an acceptance criterion. */
+export const anchorSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('section'), key: sectionKeySchema }),
+  z.object({ kind: z.literal('requirement'), key: requirementKeySchema }),
+  z.object({ kind: z.literal('criterion'), key: criterionKeySchema }),
+]);
+
+export const taskKeySchema = z.string().regex(/^TASK-[1-9]\d*$/, 'Task key: TASK-<n>');
+
+export const reviewersSchema = z.array(z.uuid()).min(1).max(20);
+
+const markdownBody = z.string().trim().min(1, 'Text is required').max(20000);
+
+export const commentInputSchema = z.object({
+  anchor: anchorSchema
+    .optional()
+    .describe('Required for a new thread; a reply inherits the anchor of its thread'),
+  body: markdownBody,
+  parentId: z.uuid().nullable().optional(),
+});
+
+export const commentEditSchema = z.object({ body: markdownBody });
+
+export const questionInputSchema = z.object({
+  text: markdownBody,
+  blocking: z.boolean().default(false),
+});
+
+export const questionTargetSchema = z.union([
+  z.object({ spec: specKeySchema, anchor: anchorSchema.nullable().optional() }),
+  z.object({ task: taskKeySchema }),
+]);
+
+export const answerInputSchema = z.object({ answer: markdownBody });
+
+export const auditFilterSchema = z.object({
+  actorKind: z.enum(['human', 'agent', 'system']).optional(),
+  actorId: z.uuid().optional(),
+  action: z.string().trim().min(1).max(100).optional().describe('Action prefix, e.g. "spec."'),
+  objectType: z.string().trim().min(1).max(50).optional(),
+  objectId: z.string().trim().min(1).max(300).optional(),
+  from: z.iso.datetime({ offset: true }).optional(),
+  to: z.iso.datetime({ offset: true }).optional(),
+});

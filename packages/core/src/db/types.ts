@@ -202,6 +202,83 @@ export interface SpecSearchTable {
   tsv: string;
 }
 
+export type AnchorKind = 'section' | 'requirement' | 'criterion';
+
+export interface ReviewRequestsTable {
+  id: Generated<string>;
+  revision_id: string;
+  requested_by_kind: ActorKind;
+  requested_by_user_id: string | null;
+  requested_by_agent_id: string | null;
+  requested_by_label: string;
+  requested_at: Timestamp;
+  closed_at: NullableTimestamp;
+  closed_reason: 'withdrawn' | 'approved' | 'rejected' | null;
+}
+
+export interface ReviewReviewersTable {
+  review_id: string;
+  user_id: string;
+}
+
+export interface RevisionApprovalsTable {
+  revision_id: string;
+  user_id: string;
+  approved_at: Timestamp;
+}
+
+export interface CommentThreadsTable {
+  id: Generated<string>;
+  project_id: string;
+  revision_id: string;
+  anchor_kind: AnchorKind;
+  anchor_key: string;
+  resolved_at: NullableTimestamp;
+  resolved_by_label: string | null;
+  resolved_by_user_id: string | null;
+  resolved_by_agent_id: string | null;
+  created_at: Timestamp;
+}
+
+export interface CommentsTable {
+  id: Generated<string>;
+  thread_id: string;
+  parent_id: string | null;
+  body: string;
+  author_kind: ActorKind;
+  author_user_id: string | null;
+  author_agent_id: string | null;
+  author_label: string;
+  created_at: Timestamp;
+  edited_at: NullableTimestamp;
+  version: Generated<number>;
+}
+
+export type FollowUpJson = { type: 'decision' | 'revision'; key: string };
+
+export interface QuestionsTable {
+  id: Generated<string>;
+  project_id: string;
+  spec_id: string | null;
+  task_key: string | null;
+  anchor_kind: AnchorKind | null;
+  anchor_key: string | null;
+  text: string;
+  blocking: Generated<boolean>;
+  status: 'open' | 'answered';
+  asked_by_kind: ActorKind;
+  asked_by_user_id: string | null;
+  asked_by_agent_id: string | null;
+  asked_by_label: string;
+  asked_at: Timestamp;
+  answer: string | null;
+  answered_by_label: string | null;
+  answered_by_user_id: string | null;
+  answered_at: NullableTimestamp;
+  follow_ups: ColumnType<FollowUpJson[], string | undefined, string>;
+  version: Generated<number>;
+}
+
 export interface Database {
   workspaces: WorkspacesTable;
   users: UsersTable;
@@ -218,6 +295,12 @@ export interface Database {
   decisions: DecisionsTable;
   external_refs: ExternalRefsTable;
   spec_search: SpecSearchTable;
+  review_requests: ReviewRequestsTable;
+  review_reviewers: ReviewReviewersTable;
+  revision_approvals: RevisionApprovalsTable;
+  comment_threads: CommentThreadsTable;
+  comments: CommentsTable;
+  questions: QuestionsTable;
 }
 
 export type ProjectRow = Selectable<ProjectsTable>;
@@ -226,3 +309,8 @@ export type RevisionRow = Selectable<SpecRevisionsTable>;
 export type UserRow = Selectable<UsersTable>;
 export type DecisionRow = Selectable<DecisionsTable>;
 export type ExternalRefRow = Selectable<ExternalRefsTable>;
+export type ReviewRequestRow = Selectable<ReviewRequestsTable>;
+export type CommentThreadRow = Selectable<CommentThreadsTable>;
+export type CommentRow = Selectable<CommentsTable>;
+export type QuestionRow = Selectable<QuestionsTable>;
+export type AuditLogRow = Selectable<AuditLogTable>;

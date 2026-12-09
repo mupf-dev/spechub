@@ -4,6 +4,7 @@ import pg from 'pg';
 import type { Database } from './types.ts';
 import * as m0001 from './migrations/0001_init.ts';
 import * as m0002 from './migrations/0002_decisions_search_refs.ts';
+import * as m0003 from './migrations/0003_review_comments_questions.ts';
 
 export type Db = Kysely<Database>;
 
@@ -20,6 +21,7 @@ export function createDb(connectionString: string, max = 10): Db {
 const migrations: Record<string, Migration> = {
   '0001_init': m0001,
   '0002_decisions_search_refs': m0002,
+  '0003_review_comments_questions': m0003,
 };
 
 class StaticProvider implements MigrationProvider {
