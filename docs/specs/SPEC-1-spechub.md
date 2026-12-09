@@ -1,0 +1,457 @@
+---
+id: SPEC-1
+title: SpecHub – spec-driven development hub
+revision: 1
+status: Draft
+owner: mupf-dev
+tags: [product, core]
+based_on: null
+approved_at: null
+approved_by: []
+---
+
+# SPEC-1: SpecHub – spec-driven development hub
+
+## Context and Problem
+
+In agentic software development, requirements and decisions are scattered across chats,
+tickets and people's heads. Agents therefore work with outdated or incomplete context, and
+nobody can later reconstruct why something was built the way it was.
+
+SpecHub is a self-hosted web application that is the binding source for specs, architecture
+and implementation decisions (ADRs), implementation plans and tasks. It serves this content
+equally to humans (web UI) and AI agents (MCP server and REST API). It guarantees that an
+agent always receives exactly the approved state of a spec together with the related
+decisions, and that every change is attributable to a human or an agent.
+
+Users frequently work for regulated customers (critical infrastructure, financial sector).
+Traceability, human approval and a complete change log are core requirements.
+
+Guiding principles:
+
+1. Approved means immutable. Changes create a new revision that goes through review again.
+2. Agents propose, humans approve. Enforced server-side.
+3. Everything is traceable in both directions: requirement → acceptance criterion → task →
+   evidence, and decision ↔ affected requirements.
+4. Markdown is the content format; specs and decisions round-trip losslessly as Markdown
+   files with YAML front matter.
+5. One domain logic, three entry points: web UI, REST API and MCP share one service layer.
+
+## Goals
+
+- One binding, versioned source for specs, ADRs, plans and tasks per project.
+- Agents get a complete, approved working context with a single call.
+- Every write is attributable and auditable; approvals are human-only.
+- Bidirectional traceability and coverage visibility.
+- Lossless Markdown export/import as the foundation for a later Git sync.
+- Runs self-hosted with `docker compose up`.
+
+## Non-Goals
+
+- No integrations with external systems (Azure DevOps, GitHub, Jira) in this version; only
+  the extension points (external references, webhooks, adapter interface).
+- No Git synchronisation in this version.
+- No agent scope with approval rights, ever.
+- No real-time collaborative editing of the same draft.
+- No hosted multi-tenant SaaS operation.
+
+## Requirements
+
+### REQ-1.1 [Must]
+
+The system organises content as workspace → project → specs, decisions and plans. A
+project has a short key (e.g. `SPECHUB`) that is unique within the workspace.
+
+#### AC-1.1.1
+
+Given a workspace, when a user with permission creates a project with a key that already
+exists in the workspace, then the request is rejected with a validation error naming the key.
+
+#### AC-1.1.2
+
+Given a project, when its specs, decisions and plans are listed, then only objects of that
+project are returned.
+
+### REQ-1.2 [Must]
+
+A spec has a stable per-project ID (`SPEC-<n>`), title, owner and tags. Its content consists
+of fixed sections: context and problem, goals, non-goals, requirements, acceptance criteria,
+constraints (technical, regulatory) and open questions. IDs are never reused.
+
+#### AC-1.2.1
+
+Given a project with specs SPEC-1 and SPEC-2 where SPEC-2 was archived, when a new spec is
+created, then it receives SPEC-3.
+
+#### AC-1.2.2
+
+Given a spec, when it is displayed, then all seven sections are shown in fixed order, empty
+sections included.
+
+### REQ-1.3 [Must]
+
+Requirements are individual objects with a stable ID `REQ-<spec>.<n>`, a priority
+(Must/Should/Could) and Markdown text. The ID of a requirement stays the same across
+revisions and is never reused within a spec.
+
+#### AC-1.3.1
+
+Given SPEC-12 revision 1 with REQ-12.1 to REQ-12.3, when revision 2 deletes REQ-12.3 and adds
+a requirement, then the new requirement is REQ-12.4.
+
+#### AC-1.3.2
+
+Given a requirement whose text changes in a new revision, then it keeps its ID.
+
+### REQ-1.4 [Must]
+
+Acceptance criteria are individual objects with ID `AC-<spec>.<req>.<n>`, belong to exactly
+one requirement and contain Markdown text. Given/When/Then is recommended, not enforced.
+
+#### AC-1.4.1
+
+Given an acceptance criterion, when it is saved without a parent requirement, then it is
+rejected.
+
+#### AC-1.4.2
+
+Given an acceptance criterion text without Given/When/Then, when it is saved, then it is
+accepted and the UI shows a non-blocking hint.
+
+### REQ-1.5 [Must]
+
+Every spec has numbered revisions. Revision statuses: `Draft` → `In Review` → `Approved` →
+`Superseded`, plus `Rejected`; the spec itself can be `Archived`. An approved revision is
+never modified; any change creates a new revision based on an approved one.
+
+#### AC-1.5.1
+
+Given an approved revision, when any client (UI, REST, MCP) tries to change its content,
+then the change is rejected and the error explains how to create a new revision.
+
+#### AC-1.5.2
+
+Given revision 2 is approved while revision 1 is approved, then revision 1 becomes
+`Superseded` in the same transaction.
+
+#### AC-1.5.3
+
+Given a draft revision whose base is no longer the latest approved revision, when approval
+is attempted, then it is rejected with the hint to create a new draft from the latest
+approved revision.
+
+### REQ-1.6 [Must]
+
+The system shows a diff between any two revisions of a spec, at the level of sections and
+of individual requirements and acceptance criteria (added, removed, changed, unchanged).
+
+#### AC-1.6.1
+
+Given revisions 1 and 2 where REQ-1.2 text changed and AC-1.3.2 was added, when the diff is
+requested, then REQ-1.2 is reported as changed with old and new text and AC-1.3.2 as added.
+
+### REQ-1.7 [Must]
+
+Decisions (ADRs) have a sequential per-project number (`ADR-<n>`), title, status
+`Proposed` → `Accepted` | `Rejected`, later `Superseded` with a reference to the superseding
+decision. Fields: context, considered options with pros and cons, decision, consequences,
+decider, date.
+
+#### AC-1.7.1
+
+Given an accepted ADR-3, when ADR-9 is accepted and declared as superseding ADR-3, then ADR-3
+is `Superseded` with a link to ADR-9 and ADR-9 links back.
+
+#### AC-1.7.2
+
+Given a rejected ADR, when someone tries to accept it, then the transition is rejected.
+
+### REQ-1.8 [Must]
+
+Decisions link to specs and individual requirements and have a scope: project-wide or
+spec-specific. Their origin is recorded: proposed by a human or an agent; for agents also
+the task in which the decision arose.
+
+#### AC-1.8.1
+
+Given an agent proposes a decision while working on a task, then the decision shows the
+agent identity and the task as origin.
+
+#### AC-1.8.2
+
+Given a requirement, when it is displayed, then all decisions linked to it are listed, and
+vice versa.
+
+### REQ-1.9 [Must]
+
+A plan belongs to exactly one approved spec revision and contains a short implementation
+approach plus tasks.
+
+#### AC-1.9.1
+
+Given a spec revision in status `Draft`, when a plan is created for it, then it is rejected.
+
+### REQ-1.10 [Must]
+
+A task has title, description, linked requirements and acceptance criteria, dependencies on
+other tasks of the same plan, status (`Todo`, `In Progress`, `Blocked`, `In Review`,
+`Done`), assignee (human or agent), evidence (URL plus type: PR, commit, test run, other)
+and assignee notes.
+
+#### AC-1.10.1
+
+Given task A depends on task B, when a dependency from B to A is added, then it is rejected
+as a cycle.
+
+#### AC-1.10.2
+
+Given a task, when evidence with an invalid URL is added, then it is rejected.
+
+### REQ-1.11 [Must]
+
+When a new spec revision is approved, the system marks the plan and every task whose linked
+requirements or acceptance criteria changed or were removed as stale, and shows what changed.
+
+#### AC-1.11.1
+
+Given a task linked to REQ-1.2 and a new approved revision that changes REQ-1.2, then the
+task is marked stale and shows the requirement diff.
+
+#### AC-1.11.2
+
+Given a task linked only to unchanged requirements, then it is not marked stale, but the
+plan is marked stale.
+
+### REQ-1.12 [Must]
+
+A coverage view shows per approved revision which requirements and acceptance criteria are
+not covered by any task, which are covered, and which are done and backed by evidence.
+
+#### AC-1.12.1
+
+Given three requirements of which two are linked to tasks, then the third is shown as
+uncovered.
+
+### REQ-1.13 [Must]
+
+Reviews: a review request on a spec revision names reviewers. Comments are anchored at a
+section, a requirement or an acceptance criterion, can be answered and resolved.
+
+#### AC-1.13.1
+
+Given a comment anchored at REQ-1.2, when the revision is displayed, then the comment
+appears at REQ-1.2.
+
+### REQ-1.14 [Must]
+
+Approval rules are configurable per project: number of required approvals and whether the
+author may approve. Default: one approval, not by the author. Approval is only possible if
+no comment is unresolved and no blocking question is open. Only humans with role Maintainer
+or Admin can approve.
+
+#### AC-1.14.1
+
+Given default settings, when the author approves their own revision, then it is rejected.
+
+#### AC-1.14.2
+
+Given an unresolved comment, when a maintainer approves, then it is rejected naming the
+comment.
+
+#### AC-1.14.3
+
+Given an agent token, when approval is attempted via REST or MCP, then it is rejected with
+the hint to request a review instead.
+
+### REQ-1.15 [Must]
+
+Humans and agents can ask questions on a spec or task. A question is open or answered,
+optionally blocking; the answer is stored permanently at the spec. From an answer a user
+can create an ADR draft or a spec change proposal with one action.
+
+#### AC-1.15.1
+
+Given an answered question, when "create ADR draft" is used, then a `Proposed` ADR with the
+question and answer as context is created and linked to the question.
+
+### REQ-1.16 [Must]
+
+Humans sign in via generic OIDC (target: Microsoft Entra ID). Roles per project: Admin,
+Maintainer (may approve), Contributor, Reader. A development login can be enabled by
+environment variable and cannot be enabled in production configuration.
+
+#### AC-1.16.1
+
+Given production configuration with the dev login enabled, when the application starts,
+then it refuses to start with an explanatory error.
+
+#### AC-1.16.2
+
+Given a Reader, when they try to edit a draft, then it is rejected.
+
+### REQ-1.17 [Must]
+
+Agents are separate identities with API tokens, per project with scope `read` or
+`propose` (proposals, questions, task work). No agent scope grants approval rights. Tokens
+are stored hashed only, expire and can be revoked individually.
+
+#### AC-1.17.1
+
+Given a revoked or expired token, when it is used, then the request is rejected with 401.
+
+#### AC-1.17.2
+
+Given the token table, then no plaintext token is stored.
+
+#### AC-1.17.3
+
+Given a `read` token, when it tries to claim a task, then it is rejected with 403 naming the
+required scope.
+
+### REQ-1.18 [Must]
+
+An immutable audit log records every write: actor (human or agent, for agents the token),
+action, timestamp, before and after. It is viewable per object in the UI and filterable and
+exportable (CSV, JSON) per project.
+
+#### AC-1.18.1
+
+Given any write via UI, REST or MCP, then exactly one audit entry with actor and
+before/after is written in the same transaction.
+
+#### AC-1.18.2
+
+Given an audit entry, when an UPDATE or DELETE is attempted on the audit table, then the
+database rejects it.
+
+### REQ-1.19 [Must]
+
+A versioned REST API under `/api/v1` covers the full UI functionality, with an OpenAPI
+description generated from code at a fixed URL, a uniform error format, pagination and
+optimistic locking (ETag / version field) on writes.
+
+#### AC-1.19.1
+
+Given a write with a stale `If-Match`, then the response is 412 with the uniform error
+format.
+
+#### AC-1.19.2
+
+Given `/api/v1/openapi.json`, then it describes every `/api/v1` route.
+
+### REQ-1.20 [Must]
+
+A remote MCP server over Streamable HTTP authenticates with the same agent token and offers
+workflow-oriented tools, at least: `list_projects`, `search`, `get_spec`, `list_decisions`,
+`get_decision`, `get_context_bundle`, `list_tasks`, `claim_task`, `update_task`,
+`add_task_evidence`, `propose_decision`, `propose_spec_change`, `ask_question`,
+`list_open_questions`. Every tool description states when to use it and what it does not
+do; errors tell the agent what to do instead.
+
+#### AC-1.20.1
+
+Given `get_spec` without parameters, then the latest approved revision is returned; drafts
+only with an explicit parameter and clearly marked as not approved.
+
+#### AC-1.20.2
+
+Given `propose_spec_change`, then a draft revision is created and no approved revision is
+changed.
+
+### REQ-1.21 [Must]
+
+`get_context_bundle` returns for a task or a spec a single Markdown document usable without
+further calls: task with linked requirements and acceptance criteria verbatim, relevant
+sections of the approved revision (context, non-goals, constraints), all accepted decisions
+related to these requirements plus project-wide decisions, related answered questions, and
+a header with spec ID, revision, approval date and a stale warning if applicable. The same
+bundle is available in the UI ("copy context for agents") and via REST.
+
+#### AC-1.21.1
+
+Given a stale task, then the bundle header contains a stale warning.
+
+#### AC-1.21.2
+
+Given a decision is accepted, then the next bundle for a related task contains it.
+
+### REQ-1.22 [Must]
+
+Specs and decisions can be exported as Markdown files with YAML front matter and imported
+again without loss.
+
+#### AC-1.22.1
+
+Given an exported spec and decision, when imported into an empty project and exported again,
+then the files are identical apart from project-specific fields documented in the format.
+
+### REQ-1.23 [Should]
+
+Full-text search across specs, decisions and tasks using PostgreSQL built-in features.
+
+#### AC-1.23.1
+
+Given a word that only occurs in an acceptance criterion, then the search finds the spec.
+
+### REQ-1.24 [Must]
+
+Preparation for integrations: external references (system, type, URL, external ID) on specs
+and tasks; signed outgoing webhooks per project for domain events (spec approved, decision
+accepted, task status changed); a documented adapter interface without half-finished
+adapters.
+
+#### AC-1.24.1
+
+Given a configured webhook, when a spec is approved, then a POST with an HMAC signature
+header is delivered and retried on failure.
+
+### REQ-1.25 [Must]
+
+Operations: `docker compose up` starts app, MCP server and database with sample data.
+Configuration via environment variables only, no secrets in the repository. Health and
+readiness endpoints, structured JSON logs without spec content or tokens.
+
+#### AC-1.25.1
+
+Given a fresh checkout, when `docker compose up` runs, then the UI, REST API and MCP server
+are reachable and sample data is present.
+
+#### AC-1.25.2
+
+Given any request containing a token, then no log line contains the token.
+
+### REQ-1.26 [Must]
+
+UI: German, prepared for further languages; factual, dense, keyboard-operable, light and
+dark mode; Markdown editor with preview.
+
+#### AC-1.26.1
+
+Given the UI, then all user-facing strings come from a translation catalogue.
+
+### REQ-1.27 [Must]
+
+The end-to-end acceptance flow defined in `docs/brief.md` (section "Tests und Abnahme",
+steps 1–9) runs on a fresh installation.
+
+#### AC-1.27.1
+
+Given a fresh installation, when the automated acceptance test runs, then all nine steps
+pass.
+
+## Constraints
+
+- TypeScript throughout, single repository.
+- Web UI and REST API in one application; MCP server as separate entry point on the same
+  service layer.
+- PostgreSQL as the only data store; schema changes only via versioned migrations.
+- MCP via the official TypeScript SDK.
+- UI language German; code, comments, commits and technical documentation in English.
+- Regulated customers (KRITIS, financial sector): human approvals and complete audit trail
+  are mandatory; no secrets or spec contents in logs.
+- Tests must not be weakened or removed to make them pass.
+
+## Open Questions
+
+- Should answered question objects be part of the Markdown export? (Assumption in ADR-1:
+  no, only the free-text section.)
