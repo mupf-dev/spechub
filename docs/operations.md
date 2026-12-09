@@ -21,7 +21,8 @@ Start order: `db` healthy -> `app` (applies pending migrations, then listens) he
 
 Without a `.env` file the defaults are a development setup: `NODE_ENV=development`,
 `DEV_LOGIN=true`, `SEED_SAMPLE_DATA=true`, Postgres user/password `spechub`/`spechub`. Open
-<http://localhost:3000> and use the dev login. **Never expose this setup to a network.**
+<http://localhost:3000> and use the dev login, or create a local admin with the setup link from
+`docker compose logs app | grep setupUrl`. **Never expose this setup to a network.**
 
 ### Sample data
 
@@ -29,7 +30,7 @@ With `SEED_SAMPLE_DATA=true` the app imports, on a database without any project,
 `SPECHUB` with all specs from `docs/specs` (SPEC-1, SPEC-2) and then all decisions from
 `docs/decisions` (ADR-1 … ADR-20, in number order, so their requirement links resolve). The
 importing user is the system user "SpecHub Sample". With `DEV_LOGIN=true` every dev-login user
-becomes maintainer of `SPECHUB` so the data is visible. The import runs once: as soon as any
+becomes maintainer of `SPECHUB` so the data is visible; workspace admins see it anyway. The import runs once: as soon as any
 project exists it is skipped, so it never touches production data.
 
 To customise, copy `.env.example` to `.env`. Compose reads `.env` for variable substitution; the
@@ -61,21 +62,22 @@ variables (never their values).
 
 | Variable                    | Default                             | Description                                                                                                                                                                                                                                                                                        |
 | --------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`                  | `development` (image: `production`) | `development`, `test` or `production`. `production` requires OIDC and refuses `DEV_LOGIN`.                                                                                                                                                                                                         |
+| `NODE_ENV`                  | `development` (image: `production`) | `development`, `test` or `production`. `production` refuses `DEV_LOGIN`.                                                                                                                                                                                                                           |
 | `DATABASE_URL`              | – (required)                        | PostgreSQL connection URL, e.g. `postgres://user:pass@host:5432/spechub`. Compose derives it from `POSTGRES_*`.                                                                                                                                                                                    |
 | `PORT`                      | `3000`                              | Listen port of the app (REST + UI).                                                                                                                                                                                                                                                                |
 | `MCP_PORT`                  | `3001`                              | Listen port of the MCP server.                                                                                                                                                                                                                                                                     |
 | `PUBLIC_URL`                | `http://localhost:3000`             | Public base URL of the app as browsers see it (scheme, host, optional path). Used for the OIDC redirect URI and links.                                                                                                                                                                             |
 | `LOG_LEVEL`                 | `info`                              | `fatal`, `error`, `warn`, `info`, `debug`, `trace`. Logs are JSON on stdout; spec contents and tokens are never logged.                                                                                                                                                                            |
 | `DEV_LOGIN`                 | `false` (compose: `true`)           | Enables `POST /auth/dev-login` (log in as any e-mail without an IdP). Refused with `NODE_ENV=production`.                                                                                                                                                                                          |
+| `AUTH_METHODS`              | `oidc` if configured, else `local`  | Sign-in methods (ADR-25): comma list from `oidc`, `local`. `oidc` needs `OIDC_ISSUER` and `OIDC_CLIENT_ID`. See "Login".                                                                                                                                                                           |
 | `SESSION_TTL_HOURS`         | `12`                                | Absolute session lifetime.                                                                                                                                                                                                                                                                         |
 | `SESSION_IDLE_MINUTES`      | `120`                               | Session idle timeout.                                                                                                                                                                                                                                                                              |
-| `OIDC_ISSUER`               | –                                   | OIDC issuer URL (discovery via `/.well-known/openid-configuration`). OIDC is enabled when `OIDC_ISSUER` and `OIDC_CLIENT_ID` are set.                                                                                                                                                              |
+| `OIDC_ISSUER`               | –                                   | OIDC issuer URL (discovery via `/.well-known/openid-configuration`). Used when `AUTH_METHODS` contains `oidc` (default when `OIDC_ISSUER` and `OIDC_CLIENT_ID` are set).                                                                                                                           |
 | `OIDC_CLIENT_ID`            | –                                   | Client (application) ID.                                                                                                                                                                                                                                                                           |
 | `OIDC_CLIENT_SECRET`        | –                                   | Client secret (confidential client). Secret: pass via the environment or a secret store, never commit it.                                                                                                                                                                                          |
 | `SESSION_SECRET`            | dev: random per process             | Signs the OIDC state cookie. Required in production, at least 32 characters (`openssl rand -hex 32`). Secret.                                                                                                                                                                                      |
 | `OIDC_SCOPES`               | `openid profile email`              | Requested scopes.                                                                                                                                                                                                                                                                                  |
-| `BOOTSTRAP_ADMIN_EMAIL`     | –                                   | The first user signing in with this e-mail becomes workspace admin (ADR-6). Without it nobody is workspace admin.                                                                                                                                                                                  |
+| `BOOTSTRAP_ADMIN_EMAIL`     | –                                   | OIDC and dev login: the first user signing in with this e-mail becomes workspace admin (ADR-6). Local accounts use the setup link instead.                                                                                                                                                         |
 | `SEED_SAMPLE_DATA`          | `false` (compose: `true`)           | Import `docs/specs` and `docs/decisions` as sample data on first start (see "Sample data").                                                                                                                                                                                                        |
 | `MCP_PUBLIC_URL`            | –                                   | Public URL of the MCP endpoint as agents reach it, e.g. `https://mcp.spechub.example.com/mcp`. Shown in the UI ("connect agents"); its origin is also allowed as browser `Origin` on `/mcp`.                                                                                                       |
 | `MCP_ALLOWED_HOSTS`         | – (any)                             | Comma-separated host names (without port) the MCP server accepts in the `Host` header (DNS rebinding protection), e.g. `mcp.spechub.example.com`. Other hosts get 403 `HOST_NOT_ALLOWED`. Set it in production.                                                                                    |
@@ -97,11 +99,14 @@ suite creates and migrates its own databases (ADR-13).
 ### Production checklist
 
 - `NODE_ENV=production`, `DEV_LOGIN` unset or `false`.
-- OIDC configured (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`), `PUBLIC_URL` set to
-  the external HTTPS URL.
+- `AUTH_METHODS` chosen: `oidc` (configure `OIDC_ISSUER`, `OIDC_CLIENT_ID`,
+  `OIDC_CLIENT_SECRET`), `local`, or both; `PUBLIC_URL` set to the external HTTPS URL.
 - TLS terminated by a reverse proxy in front of `app` and `mcp`; session cookies are `Secure`.
 - Strong, unique `POSTGRES_PASSWORD`; Postgres not published to the network.
-- `BOOTSTRAP_ADMIN_EMAIL` set for the first admin, removable afterwards.
+- First admin: `local` – the one-time setup link from the log or `cli.ts create-admin` (below);
+  `oidc` – `BOOTSTRAP_ADMIN_EMAIL`, removable afterwards.
+- No reverse-proxy basic auth in front of the app: it is not needed with local accounts and would
+  block bearer tokens and API keys.
 - `SESSION_SECRET` and `WEBHOOK_SECRET_KEY` set (each at least 32 random characters), stored in
   a secret store, and included in your disaster-recovery notes (without `WEBHOOK_SECRET_KEY` a
   restored database cannot sign webhooks).
@@ -110,6 +115,68 @@ suite creates and migrates its own databases (ADR-13).
 - Backups configured (below).
 
 ## Login
+
+`AUTH_METHODS` selects the sign-in methods (ADR-25): `oidc`, `local` or `oidc,local`. Without it,
+SpecHub uses `oidc` when `OIDC_ISSUER` and `OIDC_CLIENT_ID` are set and `local` otherwise.
+`GET /auth/config` reports the enabled methods; the login page shows a form or button per
+method. The dev login is separate (`DEV_LOGIN`, development only).
+
+### Local accounts (e-mail + password)
+
+- Passwords: at least 12 characters, no common password (small deny list), not the e-mail;
+  stored as scrypt hashes (salt per user, parameters in the hash). Sign-in is rate limited per
+  IP (`RATE_LIMIT_AUTH_MAX`) and an account is locked for 15 minutes after 10 failed attempts.
+  All failures show the same message.
+- **First admin.** While no enabled workspace admin with a local password exists, every start
+  logs a one-time setup link (level warn, field `setupUrl`, valid 24 h, single use; a restart
+  replaces it):
+
+  ```sh
+  docker compose logs app | grep setupUrl
+  ```
+
+  Open `<PUBLIC_URL>/setup?token=…`, enter e-mail, name and password; you are signed in as
+  workspace admin. Alternatively, with shell access to the container (same environment as the
+  app):
+
+  ```sh
+  docker compose exec app node packages/server/src/cli.ts create-admin --email admin@example.com --name "Admin"
+  ```
+
+  It prints a one-time password link (72 h). The CLI also recovers access: for an existing local
+  user it grants admin rights and prints a password reset link.
+
+- **Users** (top bar **Benutzer**, workspace admins): invite by e-mail and name – SpecHub shows a
+  one-time invitation link (72 h, single use) to copy and hand over; no e-mail is sent. Further
+  actions: new invitation or password reset link (24 h), disable/enable (disabling ends all
+  sessions and revokes the user's API keys at once), grant or revoke workspace admin. The last
+  workspace admin keeps the rights and admins cannot disable themselves.
+- **Own account** (click the name in the top bar, **Konto**): change the password (ends the other
+  sessions), sign out other sessions, personal API keys.
+- Links contain a secret: hand them over through a trusted channel. Their query strings and the
+  `Referer` header are not written to the request log.
+- All user-management actions are in the audit log (`object_type` `user`, workspace level) without
+  passwords or tokens.
+
+### Migrating from dev login + proxy basic auth
+
+1. Deploy (migrations `0009`/`0010` run on start). Leave `AUTH_METHODS` unset (→ `local`).
+2. Create the first admin with the setup link from the log or with `cli.ts create-admin`. Use the
+   e-mail of your existing dev-login account: that user is converted into a local account (same
+   user id, all project memberships kept).
+3. Invite the other dev-login users under **Benutzer** with their existing e-mail; they are
+   converted the same way when they set their password.
+4. Set `DEV_LOGIN=false`, restart, and remove the basic auth from the reverse proxy. Agents can
+   then reach REST and MCP with their bearer tokens directly.
+
+### Personal API keys
+
+Humans create keys for scripts under **Konto → API-Schlüssel**: name and expiry (1–365 days),
+`shu_<prefix>_<secret>`, shown exactly once, only SHA-256 of the secret stored. Send
+`Authorization: Bearer shu_…`; the key acts as its user with the user's roles (no
+`X-Requested-With` needed). Audit entries written with a key carry its id. Keys can be revoked by
+their owner and by workspace admins (**Benutzer → API-Schlüssel**); revoked or expired keys and
+keys of disabled users get 401. A key cannot create keys or change the password.
 
 ### OIDC / Microsoft Entra ID
 
@@ -147,9 +214,8 @@ with redirect URI `<PUBLIC_URL>/auth/callback` and set `OIDC_ISSUER` to the issu
 - Enabled only with `DEV_LOGIN=true`. `POST /auth/dev-login` with `{ email, displayName }` creates
   or reuses a user and starts a session; the UI shows a dev login form.
 - With `NODE_ENV=production` and `DEV_LOGIN=true` the process refuses to start
-  (`DEV_LOGIN=true is not allowed with NODE_ENV=production`). Production also refuses to start
-  without OIDC.
-- Intended for local development and the end-to-end test only.
+  (`DEV_LOGIN=true is not allowed with NODE_ENV=production`).
+- Intended for local development only; the end-to-end test uses local accounts.
 
 ### Agents
 
@@ -172,7 +238,7 @@ Permissions are enforced in the service layer for UI, REST and MCP alike (ADR-8)
 | audit log                                   | –      | –           | ✓          | ✓     | –            | –                     |
 | project settings, members, agents, webhooks | –      | –           | –          | ✓     | –            | –                     |
 
-Workspace admins (`BOOTSTRAP_ADMIN_EMAIL`) see all projects, manage agents and verify the audit
+Workspace admins (first admin via setup link or `BOOTSTRAP_ADMIN_EMAIL`) see all projects, manage users, manage agents and verify the audit
 chain; they still need a project role to approve. Solo mode (ADR-20) lets a single maintainer
 approve own revisions, with recorded overrides.
 
@@ -474,12 +540,16 @@ Postgres 18 service, `TEST_DATABASE_URL`), web build, `docker build`, and a comp
 `test-results`.
 
 Job `e2e` (after `test`) runs `scripts/e2e-compose.sh`: a fresh `docker compose up --build
---wait` under its own project name, the brief's acceptance flow (steps 1–9) plus a sample-data
+--wait` under its own project name with local accounts (`AUTH_METHODS=local`, `DEV_LOGIN=false`;
+the first admin is created with the setup token from the app log and invites the other humans),
+the brief's acceptance flow (steps 1–9) plus a sample-data
 round-trip check via REST and the MCP client (`npm run test:e2e`, `test/e2e/acceptance.e2e.ts`),
-a Playwright UI smoke (`test/e2e/ui-smoke.mjs`), compose logs on failure, then `down -v`.
+a Playwright UI smoke (`test/e2e/ui-smoke.mjs`: local login, inviting a user and accepting the
+link, spec, links panel, coverage, audit), compose logs on failure, then `down -v`.
 Locally: `npm ci && bash scripts/e2e-compose.sh` (needs Docker with compose); against an
-already running fresh stack (dev login on, sample data seeded, `BOOTSTRAP_ADMIN_EMAIL` equal to
-`E2E_ADMIN_EMAIL`): `APP_URL=… MCP_URL=… E2E_ADMIN_EMAIL=… npm run test:e2e`.
+already running fresh stack (local accounts, sample data seeded):
+`APP_URL=… MCP_URL=… E2E_ADMIN_EMAIL=… E2E_ADMIN_PASSWORD=… E2E_SETUP_TOKEN=<token from the log>
+npm run test:e2e` (without `E2E_SETUP_TOKEN` the admin signs in with the password).
 
 Tooling note: typescript-eslint does not support the TypeScript 7 API yet. The ESLint setup
 lives in the workspace `tools/eslint-config`, which uses its own TypeScript 6 copy for parsing;

@@ -7,18 +7,21 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
  * Acceptance flow of the brief ("Tests und Abnahme", steps 1â€“9; REQ-1.27) against a FRESH
  * installation started with `docker compose up` (scripts/e2e-compose.sh). Same steps and checks
  * as the in-process test packages/server/test/acceptance.test.ts, but over real HTTP only:
- * humans via REST with dev-login sessions (cookie + CSRF header), the agent via the official
- * MCP client against the MCP container with a `propose` token created through REST.
+ * humans via REST with local-account sessions (cookie + CSRF header, ADR-25), the agent via the
+ * official MCP client against the MCP container with a `propose` token created through REST.
  *
  * APP_URL (default http://localhost:3000), MCP_URL (default http://localhost:3001; `/mcp` is
- * appended when the URL has no path). E2E_ADMIN_EMAIL: the stack's BOOTSTRAP_ADMIN_EMAIL (used
- * to verify the workspace audit hash chain at the end).
+ * appended when the URL has no path). The first admin (E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD) is
+ * created with the one-time setup token from the app log (E2E_SETUP_TOKEN); it invites the
+ * other humans, who set their passwords via the invitation links.
  */
 
 const APP_URL = (process.env.APP_URL ?? 'http://localhost:3000').replace(/\/$/, '');
 const mcpUrl = new URL(process.env.MCP_URL ?? 'http://localhost:3001');
 if (mcpUrl.pathname === '/' || mcpUrl.pathname === '') mcpUrl.pathname = '/mcp';
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? 'admin@e2e.example.test';
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'e2e-admin-passphrase';
+const SETUP_TOKEN = process.env.E2E_SETUP_TOKEN ?? '';
 
 const uid = () => randomBytes(4).toString('hex');
 const projectKey = () => `E${randomBytes(5).toString('hex').toUpperCase()}`;
@@ -83,20 +86,47 @@ function expectProblem(res: Res, status: number, code: string) {
   return body as { code: string; hint?: string; detail: string };
 }
 
-async function devLogin(name: string, email = `${name.toLowerCase()}-${uid()}@e2e.example.test`) {
-  const res = await fetch(`${APP_URL}/auth/dev-login`, {
+async function authPost(path: string, body: unknown) {
+  const res = await fetch(`${APP_URL}${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-requested-with': 'spechub' },
-    body: JSON.stringify({ email, displayName: name }),
+    body: JSON.stringify(body),
   });
-  if (res.status !== 200) throw new Error(`dev login failed: ${res.status} ${await res.text()}`);
+  const text = await res.text();
+  if (res.status !== 200) throw new Error(`${path} failed: ${res.status} ${text}`);
   const cookie = res.headers
     .getSetCookie()
     .map((c) => c.split(';')[0]!)
     .find((c) => c.startsWith('spechub_session='));
   if (!cookie) throw new Error('no session cookie');
-  const me = (await res.json()) as { id: string };
-  return { cookie, id: me.id, email, displayName: name } satisfies Session;
+  const me = JSON.parse(text) as { id: string; email: string; displayName: string };
+  return { cookie, id: me.id, email: me.email, displayName: me.displayName } satisfies Session;
+}
+
+/** The first workspace admin: one-time setup token on a fresh stack, else password sign-in. */
+async function adminLogin(): Promise<Session> {
+  try {
+    return await authPost('/auth/local/login', { email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
+  } catch (err) {
+    if (!SETUP_TOKEN) throw err;
+    return authPost('/auth/setup', {
+      token: SETUP_TOKEN,
+      email: ADMIN_EMAIL,
+      displayName: 'E2E Admin',
+      password: ADMIN_PASSWORD,
+    });
+  }
+}
+
+/** Invites a human (as admin) and accepts the invitation: a local account with a session. */
+async function invitedLogin(admin: Session, name: string): Promise<Session> {
+  const email = `${name.toLowerCase()}-${uid()}@e2e.example.test`;
+  const inv = await call(admin, 'POST', '/api/v1/admin/users', {
+    body: { email, displayName: name },
+  });
+  if (inv.status !== 201) throw new Error(`invite failed: ${inv.status} ${inv.text}`);
+  const token = new URL(inv.json().link.url as string).searchParams.get('token')!;
+  return authPost('/auth/password/set', { token, password: `${name}-${uid()}-passphrase` });
 }
 
 /** Creates an agent with a project scope and a 30-day token via REST (as project admin). */
@@ -115,6 +145,7 @@ async function createAgent(admin: Session, key: string, scope: 'read' | 'propose
   } satisfies Agent;
 }
 
+let admin: Session; // first workspace admin (setup link)
 let alice: Session; // author, project admin
 let bob: Session; // second human, maintainer (reviewer)
 let bot: Agent; // agent with scope `propose`
@@ -148,8 +179,13 @@ beforeAll(async () => {
   expect(health.status).toBe(200);
   const mcpHealth = await fetch(new URL('/health', mcpUrl));
   expect(mcpHealth.status).toBe(200);
-  alice = await devLogin('Alice');
-  bob = await devLogin('Bob');
+  admin = await adminLogin();
+  expect((await call(admin, 'GET', '/auth/me')).json()).toMatchObject({
+    isWorkspaceAdmin: true,
+    method: 'local',
+  });
+  alice = await invitedLogin(admin, 'Alice');
+  bob = await invitedLogin(admin, 'Bob');
 });
 
 afterAll(async () => {
@@ -170,23 +206,49 @@ describe('fresh installation: sample data (brief, Arbeitsweise step 5)', () => {
     const specs = files('specs/');
     const adrs = files('decisions/');
     const SP = '/api/v1/projects/SPECHUB';
-    const listed = (await call(alice, 'GET', `${SP}/specs`)).json().items as { key: string }[];
+    const listed = (await call(admin, 'GET', `${SP}/specs`)).json().items as { key: string }[];
     expect(listed.map((s) => s.key).sort()).toEqual(specs.map((s) => s.key).sort());
     for (const f of specs) {
-      const out = await call(alice, 'GET', `${SP}/specs/${f.key}/export`);
+      const out = await call(admin, 'GET', `${SP}/specs/${f.key}/export`);
       expect(out.status, f.key).toBe(200);
       expect(out.text, f.key).toBe(f.text);
     }
-    const decisions = await call(alice, 'GET', `${SP}/decisions`);
+    const decisions = await call(admin, 'GET', `${SP}/decisions`);
     expect((decisions.json().items as { key: string }[]).map((d) => d.key).sort()).toEqual(
       adrs.map((d) => d.key).sort(),
     );
     for (const f of adrs) {
-      const out = await call(alice, 'GET', `${SP}/decisions/${f.key}/export`);
+      const out = await call(admin, 'GET', `${SP}/decisions/${f.key}/export`);
       expect(out.status, f.key).toBe(200);
       expect(out.text, f.key).toBe(f.text);
     }
     console.log(`sample data: ${specs.length} specs, ${adrs.length} decisions byte-identical`);
+  });
+});
+
+describe('local accounts and API keys (ADR-25)', () => {
+  it('the setup link is used up, the dev login is off and a personal API key acts as its human', async () => {
+    const config = (await call(null, 'GET', '/auth/config')).json();
+    expect(config).toMatchObject({ local: true, devLogin: false, setupRequired: false });
+    if (SETUP_TOKEN) {
+      expectProblem(
+        await call(null, 'POST', '/auth/link-info', { body: { token: SETUP_TOKEN } }),
+        404,
+        'NOT_FOUND',
+      );
+    }
+    const created = await call(alice, 'POST', '/api/v1/me/api-keys', {
+      body: { name: 'e2e', expiresInDays: 1 },
+    });
+    expect(created.status).toBe(201);
+    const auth = { authorization: `Bearer ${created.json().key as string}` };
+    const me = await fetch(`${APP_URL}/api/v1/me`, { headers: auth });
+    expect((await me.json()) as { id: string; kind: string }).toMatchObject({
+      kind: 'human',
+      id: alice.id,
+    });
+    await call(alice, 'POST', `/api/v1/me/api-keys/${created.json().id as string}/revoke`);
+    expect((await fetch(`${APP_URL}/api/v1/me`, { headers: auth })).status).toBe(401);
   });
 });
 
@@ -509,8 +571,7 @@ describe('acceptance flow on a fresh docker compose installation (brief steps 1â
     const csv = await call(alice, 'GET', `${P}/audit/export?format=csv`);
     expect(csv.status).toBe(200);
     expect(csv.text).toContain(bot.tokenId);
-    // The workspace audit hash chain is intact (workspace admin = BOOTSTRAP_ADMIN_EMAIL).
-    const admin = await devLogin('Admin', ADMIN_EMAIL);
+    // The workspace audit hash chain is intact (checked by the workspace admin).
     const verify = await call(admin, 'GET', '/api/v1/audit/verify');
     expect(verify.status).toBe(200);
     expect(verify.json()).toMatchObject({ ok: true, firstBrokenId: null });

@@ -2,14 +2,18 @@
 // UI smoke test of the core human flow (T-6.5) against a running stack (BASE, default
 // http://localhost:3000). Runs in mcr.microsoft.com/playwright:v1.65.2-noble; see
 // scripts/e2e-compose.sh. Test data is set up via REST; the checks go through the web UI:
-// login form, spec page, "Verknüpfungen" panel of a requirement, coverage tab with an
-// uncovered requirement, audit page with entries. Exit code != 0 on any failed check.
+// local login form (ADR-25, ADMIN_EMAIL/ADMIN_PASSWORD of the first admin), inviting a user on
+// the "Benutzer" page and accepting the invitation link, spec page, "Verknüpfungen" panel of a
+// requirement, coverage tab with an uncovered requirement, audit page with entries.
+// Exit code != 0 on any failed check.
 import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 
 const BASE = (process.env.BASE || 'http://localhost:3000').replace(/\/$/, '');
 const OUT = process.env.OUT || 'ui-smoke-shots';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@e2e.example.test';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'e2e-admin-passphrase';
 mkdirSync(OUT, { recursive: true });
 const H = { 'X-Requested-With': 'spechub', 'Content-Type': 'application/json' };
 const id = randomBytes(4).toString('hex');
@@ -34,30 +38,73 @@ try {
     return txt ? JSON.parse(txt) : {};
   }
 
-  // 1. Login through the UI form (dev login).
+  const watch = (p) => {
+    p.on('pageerror', (e) => console.log(`browser error: ${e.message}`));
+    p.on('console', (m) => {
+      if (m.type() === 'error' || m.type() === 'warning')
+        console.log(`browser ${m.type()}: ${m.text()}`);
+    });
+    p.on('requestfailed', (r) =>
+      console.log(`request failed: ${r.url()} ${r.failure()?.errorText}`),
+    );
+    // "Close without copying?" confirmations.
+    p.on('dialog', (d) => void d.accept());
+  };
+
+  // 1. The first admin signs in through the local login form (e-mail + password).
+  const adminCtx = await browser.newContext({ baseURL: BASE, locale: 'de-DE' });
+  page = await adminCtx.newPage();
+  watch(page);
+  await page.goto('/');
+  const loginForm = page.locator('form', { hasText: 'Mit E-Mail und Passwort anmelden' });
+  await loginForm.getByLabel('E-Mail').fill(ADMIN_EMAIL);
+  await loginForm.getByLabel('Passwort').fill(ADMIN_PASSWORD);
+  await loginForm.getByRole('button', { name: 'Anmelden' }).click();
+  await page.getByRole('button', { name: 'Abmelden' }).waitFor({ timeout: 15000 });
+  check('login via local login form', true);
+
+  // 2. The admin invites the lead on the "Benutzer" page and copies the one-time link.
+  await page.getByRole('link', { name: 'Benutzer', exact: true }).click();
+  await page.getByRole('heading', { name: 'Benutzer', exact: true }).waitFor();
+  const invite = page.locator('form', { hasText: 'Benutzer einladen' });
+  await invite.getByLabel('E-Mail').fill(`ui-lead-${id}@e2e.example.test`);
+  await invite.getByLabel('Name').fill('Uma UI');
+  await invite.getByRole('button', { name: 'Einladungslink erzeugen' }).click();
+  const linkField = page.getByLabel('Einmal-Link');
+  await linkField.waitFor({ timeout: 10000 });
+  const link = new URL(await linkField.inputValue());
+  check(
+    'invite link shown once',
+    link.pathname === '/password' && !!link.searchParams.get('token'),
+  );
+  await page.getByRole('button', { name: 'Fertig' }).click();
+  const row = page.locator('table tbody tr', { hasText: 'Uma UI' });
+  await row.waitFor({ timeout: 10000 });
+  check('invited user listed as pending', (await row.innerText()).includes('eingeladen'));
+  await page.screenshot({ path: `${OUT}/users.png`, fullPage: true });
+
+  // 3. The lead opens the invitation link, sets a password and is signed in.
   const ctx = await browser.newContext({ baseURL: BASE, locale: 'de-DE' });
   page = await ctx.newPage();
-  page.on('pageerror', (e) => console.log(`browser error: ${e.message}`));
-  page.on('console', (m) => {
-    if (m.type() === 'error' || m.type() === 'warning')
-      console.log(`browser ${m.type()}: ${m.text()}`);
-  });
-  page.on('requestfailed', (r) =>
-    console.log(`request failed: ${r.url()} ${r.failure()?.errorText}`),
-  );
-  await page.goto('/');
-  const devForm = page.locator('form', { hasText: 'Entwicklungs-Anmeldung' });
-  await devForm.getByLabel('E-Mail').fill(`ui-lead-${id}@e2e.example.test`);
-  await devForm.getByLabel('Name').fill('Uma UI');
-  await devForm.getByRole('button', { name: 'Anmelden' }).click();
+  watch(page);
+  await page.goto(link.pathname + link.search);
+  await page.getByRole('heading', { name: 'Einladung annehmen' }).waitFor({ timeout: 10000 });
+  const leadPassword = `uma-${id}-passphrase`;
+  await page.getByLabel('Neues Passwort').fill(leadPassword);
+  await page.getByLabel('Passwort wiederholen').fill(leadPassword);
+  await page.getByRole('button', { name: 'Passwort setzen und anmelden' }).click();
   await page.getByRole('button', { name: 'Abmelden' }).waitFor({ timeout: 15000 });
-  check('login via dev-login form', true);
+  check('invitation accepted, lead signed in', true);
 
   // Test data via REST: spec with two requirements, approved by a second human, one task.
   const reviewerCtx = await browser.newContext({ baseURL: BASE });
-  const reviewer = await api(reviewerCtx, 'POST', '/auth/dev-login', {
+  const revInvite = await api(adminCtx, 'POST', '/api/v1/admin/users', {
     email: `ui-rev-${id}@e2e.example.test`,
     displayName: 'Rita Review',
+  });
+  const reviewer = await api(reviewerCtx, 'POST', '/auth/password/set', {
+    token: new URL(revInvite.link.url).searchParams.get('token'),
+    password: `rita-${id}-passphrase`,
   });
   await api(ctx, 'POST', '/api/v1/projects', { key, name: 'UI smoke' });
   await api(ctx, 'PUT', `${P}/members/${reviewer.id}`, { role: 'maintainer' });
