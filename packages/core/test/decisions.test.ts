@@ -1,6 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AgentActor, AgentScope } from '../src/actor.ts';
-import { setAgentScopeResolver } from '../src/context.ts';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
   acceptDecision,
   getDecision,
@@ -19,7 +17,15 @@ import {
   updateDraft,
 } from '../src/services/specs.ts';
 import { getRequirementTrace, getSpecTrace } from '../src/services/trace.ts';
-import { auditOf, ctx, expectCode, makeAgent, makeTeam, type Team } from './helpers.ts';
+import {
+  auditOf,
+  ctx,
+  expectCode,
+  makeAgent,
+  makeScopedAgent,
+  makeTeam,
+  type Team,
+} from './helpers.ts';
 
 const HINT = 'A human maintainer must accept it; leave a comment or question instead.';
 
@@ -281,16 +287,8 @@ describe('lifecycle: accept, reject, supersede (REQ-1.7)', () => {
 });
 
 describe('agents (AC-1.8.1, ADR-8)', () => {
-  const scopes = new Map<string, AgentScope>();
-  beforeEach(() => {
-    scopes.clear();
-    setAgentScopeResolver(async (_db, agent: AgentActor) => scopes.get(agent.agentId));
-  });
-  afterEach(() => setAgentScopeResolver(null));
-
   it('records the agent identity and task as origin', async () => {
-    const bot = makeAgent('claude');
-    scopes.set(bot.agentId, 'propose');
+    const bot = await makeScopedAgent(t.key, 'propose', 'claude');
     const { entries } = await auditOf(() =>
       proposeDecision(ctx(bot), t.key, input({ originTask: 'TASK-42' })),
     );
@@ -307,8 +305,7 @@ describe('agents (AC-1.8.1, ADR-8)', () => {
   });
 
   it('agents cannot accept or reject (HUMAN_APPROVAL_REQUIRED with hint)', async () => {
-    const bot = makeAgent('bot');
-    scopes.set(bot.agentId, 'propose');
+    const bot = await makeScopedAgent(t.key, 'propose', 'bot');
     const d = await proposeDecision(ctx(bot), t.key, input());
     for (const call of [
       () => acceptDecision(ctx(bot), t.key, d.key, 1),
@@ -321,10 +318,8 @@ describe('agents (AC-1.8.1, ADR-8)', () => {
   });
 
   it('propose agents edit only their own proposals; read agents cannot propose', async () => {
-    const bot = makeAgent('bot');
-    const reader = makeAgent('reader');
-    scopes.set(bot.agentId, 'propose');
-    scopes.set(reader.agentId, 'read');
+    const bot = await makeScopedAgent(t.key, 'propose', 'bot');
+    const reader = await makeScopedAgent(t.key, 'read', 'reader');
     const own = await proposeDecision(ctx(bot), t.key, input());
     const human = await proposeDecision(ctx(t.contributor), t.key, input());
     expect((await updateDecision(ctx(bot), t.key, own.key, input({ title: 'x' }), 1)).title).toBe(

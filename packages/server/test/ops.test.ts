@@ -121,6 +121,20 @@ describe('OpenAPI (AC-1.19.2)', () => {
     ['get', '/api/v1/projects/{key}/specs/{spec}/coverage'],
     ['get', '/api/v1/projects/{key}/tasks/{task}/external-refs'],
     ['post', '/api/v1/projects/{key}/tasks/{task}/external-refs'],
+    // Phase 5
+    ['get', '/api/v1/me'],
+    ['get', '/api/v1/agents'],
+    ['post', '/api/v1/agents'],
+    ['get', '/api/v1/agents/{id}'],
+    ['patch', '/api/v1/agents/{id}'],
+    ['delete', '/api/v1/agents/{id}'],
+    ['put', '/api/v1/projects/{key}/agents/{id}/scope'],
+    ['delete', '/api/v1/projects/{key}/agents/{id}/scope'],
+    ['get', '/api/v1/agents/{id}/tokens'],
+    ['post', '/api/v1/agents/{id}/tokens'],
+    ['post', '/api/v1/agents/{id}/tokens/{tokenId}/revoke'],
+    ['get', '/api/v1/projects/{key}/tasks/{task}/context'],
+    ['get', '/api/v1/projects/{key}/specs/{spec}/context'],
   ];
 
   it('documents exactly the /api/v1 routes of the contract, all registered', async () => {

@@ -1,7 +1,6 @@
 import { sql } from 'kysely';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { AgentActor, HumanActor } from '../src/actor.ts';
-import { setAgentScopeResolver } from '../src/context.ts';
 import { getDecision } from '../src/services/decisions.ts';
 import { setMember, updateProject } from '../src/services/projects.ts';
 import {
@@ -35,21 +34,15 @@ import {
   db,
   expectCode,
   makeAgent,
+  makeScopedAgent,
   makeTeam,
   makeUser,
   type Team,
 } from './helpers.ts';
 
-const agents = new Set<string>();
-function proposeAgent(name = 'claude'): AgentActor {
-  const a = makeAgent(name);
-  agents.add(a.agentId);
-  return a;
-}
-beforeAll(() => {
-  setAgentScopeResolver(async (_db, agent) => (agents.has(agent.agentId) ? 'propose' : undefined));
-});
-afterAll(() => setAgentScopeResolver(null));
+/** A real agent with scope `propose` in the current test project. */
+const proposeAgent = (name = 'claude'): Promise<AgentActor> =>
+  makeScopedAgent(t.key, 'propose', name);
 
 let t: Team;
 const S = 'SPEC-1';
@@ -151,7 +144,10 @@ describe('comments (REQ-1.13)', () => {
       addComment(ctx(makeAgent()), t.key, S, 1, { anchor: REQ12, body: 'x' }),
       'FORBIDDEN',
     );
-    const c = await addComment(ctx(proposeAgent()), t.key, S, 1, { anchor: REQ12, body: 'Hm' });
+    const c = await addComment(ctx(await proposeAgent()), t.key, S, 1, {
+      anchor: REQ12,
+      body: 'Hm',
+    });
     expect(c).toMatchObject({ authorKind: 'agent', author: 'claude' });
   });
 
@@ -194,7 +190,7 @@ describe('comments (REQ-1.13)', () => {
     const ro = await resolveThread(ctx(t.maintainer2), t.key, byMaintainer.threadId, false);
     expect(ro).toMatchObject({ resolved: false, resolvedBy: null });
 
-    const bot = proposeAgent();
+    const bot = await proposeAgent();
     await expectCode(resolveThread(ctx(bot), t.key, byMaintainer.threadId, true), 'FORBIDDEN');
     const own = await addComment(ctx(bot), t.key, S, 1, { anchor: REQ12, body: 'bot' });
     expect((await resolveThread(ctx(bot), t.key, own.threadId, true)).resolved).toBe(true);
@@ -228,7 +224,7 @@ describe('approval gate and approvals (REQ-1.14)', () => {
   });
 
   it('AC-1.14.3: an agent approval is rejected with the hint to request a review', async () => {
-    const err = await approveRevision(ctx(proposeAgent()), t.key, S, 1, 2).catch((e) => e);
+    const err = await approveRevision(ctx(await proposeAgent()), t.key, S, 1, 2).catch((e) => e);
     expect(err).toMatchObject({
       code: 'HUMAN_APPROVAL_REQUIRED',
       hint: expect.stringContaining('review'),
@@ -334,12 +330,12 @@ describe('review requests (REQ-1.13)', () => {
         approvedByMe: false,
       },
     ]);
-    const re = await requestReview(ctx(proposeAgent()), t.key, S, 1, [t.maintainer2.userId]);
+    const re = await requestReview(ctx(await proposeAgent()), t.key, S, 1, [t.maintainer2.userId]);
     expect(re.reviewers.map((x) => x.userId)).toEqual([t.maintainer2.userId]);
     expect(re.requestedBy).toBe('claude');
     expect(await listMyReviews(ctx(t.maintainer))).toEqual([]);
     expect(await listMyReviews(ctx(t.maintainer2))).toHaveLength(1);
-    expect(await listMyReviews(ctx(proposeAgent()))).toEqual([]);
+    expect(await listMyReviews(ctx(await proposeAgent()))).toEqual([]);
 
     await expectCode(
       requestReview(ctx(t.contributor), t.key, S, 1, [t.reader.userId]),
@@ -380,7 +376,7 @@ describe('review requests (REQ-1.13)', () => {
 
 describe('questions (REQ-1.15)', () => {
   it('agents ask but cannot answer; readers cannot ask; reopen is for maintainers', async () => {
-    const bot = proposeAgent();
+    const bot = await proposeAgent();
     const q = await askQuestion(
       ctx(bot),
       t.key,
@@ -541,7 +537,7 @@ async function collect(it: AsyncIterable<string>): Promise<string> {
 
 describe('audit log (REQ-1.18)', () => {
   it('filters, cursor pagination and permissions', async () => {
-    const bot = proposeAgent();
+    const bot = await proposeAgent();
     await addComment(ctx(bot), t.key, S, 1, { anchor: REQ12, body: 'bot says' });
     await askQuestion(ctx(bot), t.key, { spec: S }, { text: 'bot asks' });
     const all = await listAudit(ctx(t.maintainer), t.key, {}, { limit: 200 });
@@ -690,7 +686,7 @@ describe('audit log (REQ-1.18)', () => {
   it('AC-1.18.1: every phase-3 write appends exactly one entry with actor and before/after', async () => {
     const m = ctx(t.maintainer);
     const c = ctx(t.contributor);
-    const bot = proposeAgent();
+    const bot = await proposeAgent();
     let commentId = '';
     let threadId = '';
     let qid = '';

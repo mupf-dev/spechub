@@ -1,6 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { AgentActor } from '../src/actor.ts';
-import { setAgentScopeResolver } from '../src/context.ts';
 import { getObjectHistory } from '../src/services/audit-log.ts';
 import { proposeDecision } from '../src/services/decisions.ts';
 import {
@@ -37,18 +36,19 @@ import {
   type SpecContentInput,
 } from '../src/services/specs.ts';
 import { getRequirementTrace } from '../src/services/trace.ts';
-import { auditOf, ctx, expectCode, makeAgent, makeTeam, type Team } from './helpers.ts';
+import {
+  auditOf,
+  ctx,
+  expectCode,
+  makeAgent,
+  makeScopedAgent,
+  makeTeam,
+  type Team,
+} from './helpers.ts';
 
-const agents = new Set<string>();
-function proposeAgent(name = 'claude'): AgentActor {
-  const a = makeAgent(name);
-  agents.add(a.agentId);
-  return a;
-}
-beforeAll(() => {
-  setAgentScopeResolver(async (_db, agent) => (agents.has(agent.agentId) ? 'propose' : undefined));
-});
-afterAll(() => setAgentScopeResolver(null));
+/** A real agent with scope `propose` in the current test project. */
+const proposeAgent = (name = 'claude'): Promise<AgentActor> =>
+  makeScopedAgent(t.key, 'propose', name);
 
 let t: Team;
 const S = 'SPEC-1';
@@ -191,7 +191,7 @@ describe('plans (REQ-1.9)', () => {
 
   it('readers and agents cannot create or edit plans', async () => {
     await expectCode(createPlan(ctx(t.reader), t.key, { spec: S, title: 'x' }), 'FORBIDDEN');
-    const err = await createPlan(ctx(proposeAgent()), t.key, { spec: S, title: 'x' }).catch(
+    const err = await createPlan(ctx(await proposeAgent()), t.key, { spec: S, title: 'x' }).catch(
       (e) => e,
     );
     expect(err).toMatchObject({ code: 'FORBIDDEN', hint: expect.any(String) });
@@ -410,7 +410,7 @@ describe('tasks (REQ-1.10)', () => {
         (x) => x.key,
       ),
     ).toEqual(['TASK-1', 'TASK-2']);
-    const bot = proposeAgent('bot');
+    const bot = await proposeAgent('bot');
     const g = await updateTask(
       ctx(t.contributor),
       t.key,
@@ -476,7 +476,7 @@ describe('permissions for tasks (ADR-8)', () => {
     const p = await plan();
     const a = await task(p.key, { title: 'A', requirements: ['REQ-1.1'] });
     const b = await task(p.key, { title: 'B' });
-    const bot = proposeAgent();
+    const bot = await proposeAgent();
     // Not assigned yet: agents must claim first.
     await expectCode(updateTask(ctx(bot), t.key, a.key, { notes: 'x' }, 1), 'FORBIDDEN');
     const c = await auditOf(() => claimTask(ctx(bot), t.key, a.key));
@@ -861,7 +861,7 @@ describe('traceability, questions, references, search, history', () => {
       askQuestion(ctx(t.contributor), t.key, { task: 'TASK-99' }, { text: 'x' }),
       'NOT_FOUND',
     );
-    const bot = proposeAgent();
+    const bot = await proposeAgent();
     const q = await askQuestion(ctx(bot), t.key, { task: a.key }, { text: 'Which PSP?' });
     expect(q).toMatchObject({ spec: null, task: 'TASK-1' });
     expect((await listQuestions(ctx(t.reader), t.key, { task: a.key })).map((x) => x.id)).toEqual([

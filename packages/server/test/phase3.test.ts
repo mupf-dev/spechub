@@ -1,11 +1,10 @@
-import { randomUUID } from 'node:crypto';
-import { setAgentScopeResolver, type AgentActor } from '@spechub/core';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   call,
   devLogin,
   expectProblem,
+  createTestAgent,
   makeApp,
   projectKey,
   uid,
@@ -21,24 +20,12 @@ let wanda: Session; // workspace admin, no project role
 let key: string;
 const adminEmail = `wanda-${uid()}@example.test`;
 
-const bot: AgentActor = {
-  kind: 'agent',
-  agentId: randomUUID(),
-  tokenId: randomUUID(),
-  displayName: 'claude',
-};
-const AGENT = { authorization: 'Bearer test-agent' };
+/** Real agent with scope `propose` and a bearer token, recreated per test project. */
+const bot = { agentId: '' };
+const AGENT = { authorization: '' };
 
 beforeAll(async () => {
-  ({ app } = await makeApp(
-    { BOOTSTRAP_ADMIN_EMAIL: adminEmail },
-    {
-      authResolvers: [
-        async (req) =>
-          req.headers.authorization === AGENT.authorization ? { actor: bot, via: 'bearer' } : null,
-      ],
-    },
-  ));
+  ({ app } = await makeApp({ BOOTSTRAP_ADMIN_EMAIL: adminEmail }));
   alice = await devLogin(app, 'Alice');
   bob = await devLogin(app, 'Bob');
   carl = await devLogin(app, 'Carl');
@@ -57,12 +44,8 @@ beforeAll(async () => {
     email: adminEmail,
     displayName: 'Wanda',
   };
-  setAgentScopeResolver(async (_db, agent) =>
-    agent.agentId === bot.agentId ? 'propose' : undefined,
-  );
 });
 afterAll(async () => {
-  setAgentScopeResolver(null);
   await app.close();
 });
 
@@ -71,6 +54,9 @@ const R = () => `/api/v1/projects/${key}/specs/SPEC-1/revisions/1`;
 beforeEach(async () => {
   key = projectKey();
   await call(app, alice, 'POST', '/api/v1/projects', { body: { key, name: 'Phase 3' } });
+  const agent = await createTestAgent(app, alice, key, 'propose');
+  bot.agentId = agent.id;
+  AGENT.authorization = agent.headers.authorization;
   for (const [s, role] of [
     [bob, 'maintainer'],
     [carl, 'contributor'],

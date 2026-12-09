@@ -109,6 +109,34 @@ export function call(
   return app.inject(req);
 }
 
+export type TestAgent = {
+  id: string;
+  token: string;
+  tokenId: string;
+  headers: { authorization: string };
+};
+
+/** Creates an agent with a scope in the project (as project admin) and a 30-day token. */
+export async function createTestAgent(
+  app: FastifyInstance,
+  admin: Session,
+  key: string,
+  scope: 'read' | 'propose',
+  name = 'claude',
+): Promise<TestAgent> {
+  const a = await call(app, admin, 'POST', '/api/v1/agents', {
+    body: { name, project: key, scope },
+  });
+  if (a.statusCode !== 201) throw new Error(`agent create failed: ${a.statusCode} ${a.body}`);
+  const id = a.json().id as string;
+  const t = await call(app, admin, 'POST', `/api/v1/agents/${id}/tokens`, {
+    body: { name: 'test', expiresInDays: 30 },
+  });
+  if (t.statusCode !== 201) throw new Error(`token create failed: ${t.statusCode} ${t.body}`);
+  const token = t.json().token as string;
+  return { id, token, tokenId: t.json().id, headers: { authorization: `Bearer ${token}` } };
+}
+
 export function expectProblem(res: LightMyRequestResponse, status: number, code: string) {
   const body = res.json();
   if (res.statusCode !== status || body.code !== code) {

@@ -30,6 +30,7 @@ import {
   updatePlanSchema,
   updateTaskSchema,
 } from '../schemas.ts';
+import { proposeAgentName } from './agents.ts';
 import { actorColumns } from './anchors.ts';
 import { toDecisionSummary, type DecisionSummary } from './decisions.ts';
 import { iso, parseInput } from './input.ts';
@@ -653,11 +654,16 @@ async function resolveAssignee(
   input: z.output<typeof assigneeInputSchema>,
 ): Promise<{ assignee_kind: 'human' | 'agent'; assignee_id: string; assignee_label: string }> {
   if (input.kind === 'agent') {
-    return {
-      assignee_kind: 'agent',
-      assignee_id: input.agentId,
-      assignee_label: input.label ?? `Agent ${input.agentId.slice(0, 8)}`,
-    };
+    // Phase 5: only agents with a `propose` scope in the project can work on tasks.
+    const name = await proposeAgentName(db, project.id, input.agentId);
+    if (name === undefined) {
+      throw new DomainError(
+        'VALIDATION_FAILED',
+        `Agent ${input.agentId} has no propose scope in project ${project.key}.`,
+        { hint: 'Give the agent the scope "propose" in this project first (project admin).' },
+      );
+    }
+    return { assignee_kind: 'agent', assignee_id: input.agentId, assignee_label: name };
   }
   const member = await db
     .selectFrom('project_members as m')

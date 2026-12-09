@@ -267,3 +267,57 @@ export const evidenceInputSchema = z.strictObject({
   url: httpUrl,
   label: singleLine(300).nullable().optional(),
 });
+
+// ---------------------------------------------------------------------------------------------
+// Phase 5: agents, scopes, tokens, context bundle
+
+export const agentScopeSchema = z.enum(['read', 'propose']);
+
+export const createAgentSchema = z.strictObject({
+  name: singleLine(100),
+  description: z.string().max(2000).default(''),
+  project: projectKeySchema
+    .optional()
+    .describe('Project the agent gets a scope in (required unless you are a workspace admin)'),
+  scope: agentScopeSchema.optional().describe('Scope in `project` (default: read)'),
+});
+
+export const updateAgentSchema = z.strictObject({
+  name: singleLine(100).optional(),
+  description: z.string().max(2000).optional(),
+  disabled: z
+    .boolean()
+    .optional()
+    .describe('true disables the agent (all tokens stop working), false re-enables it'),
+});
+
+export const setAgentScopeSchema = z.strictObject({ scope: agentScopeSchema });
+
+/** Maximum token lifetime in days (ADR-6). */
+export const MAX_TOKEN_DAYS = 365;
+
+export const createTokenSchema = z
+  .strictObject({
+    name: singleLine(100),
+    expiresInDays: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_TOKEN_DAYS)
+      .optional()
+      .describe('Lifetime in days (1–365); give this or expiresAt'),
+    expiresAt: z.iso
+      .datetime({ offset: true })
+      .optional()
+      .describe('Expiry as ISO timestamp, at most 365 days ahead; give this or expiresInDays'),
+  })
+  .refine((v) => (v.expiresInDays === undefined) !== (v.expiresAt === undefined), {
+    message: 'Give exactly one of expiresInDays or expiresAt (an expiry is mandatory).',
+    path: ['expiresInDays'],
+  });
+
+/** Target of a context bundle: a task, or a spec (default: latest approved revision). */
+export const contextTargetSchema = z.union([
+  z.strictObject({ task: taskKeySchema }),
+  z.strictObject({ spec: specKeySchema, revision: z.number().int().positive().optional() }),
+]);

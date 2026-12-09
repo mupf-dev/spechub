@@ -1,8 +1,14 @@
-import { randomUUID } from 'node:crypto';
-import { setAgentScopeResolver, type AgentActor } from '@spechub/core';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { call, devLogin, expectProblem, makeApp, projectKey, type Session } from './helpers.ts';
+import {
+  call,
+  createTestAgent,
+  devLogin,
+  expectProblem,
+  makeApp,
+  projectKey,
+  type Session,
+} from './helpers.ts';
 
 let app: FastifyInstance;
 let alice: Session; // project admin
@@ -11,35 +17,19 @@ let carl: Session; // contributor (spec author)
 let rita: Session; // reader
 let key: string;
 
-const bot: AgentActor = {
-  kind: 'agent',
-  agentId: randomUUID(),
-  tokenId: randomUUID(),
-  displayName: 'claude',
-};
-const AGENT = { authorization: 'Bearer test-agent' };
+/** Real agent with scope `propose` and a bearer token, recreated per test project. */
+const bot = { agentId: '' };
+const AGENT = { authorization: '' };
 
 beforeAll(async () => {
   // Agents have no REST auth yet (phase 5); a test resolver stands in for bearer tokens.
-  ({ app } = await makeApp(
-    {},
-    {
-      authResolvers: [
-        async (req) =>
-          req.headers.authorization === AGENT.authorization ? { actor: bot, via: 'bearer' } : null,
-      ],
-    },
-  ));
+  ({ app } = await makeApp({}));
   alice = await devLogin(app, 'Alice');
   bob = await devLogin(app, 'Bob');
   carl = await devLogin(app, 'Carl');
   rita = await devLogin(app, 'Rita');
-  setAgentScopeResolver(async (_db, agent) =>
-    agent.agentId === bot.agentId ? 'propose' : undefined,
-  );
 });
 afterAll(async () => {
-  setAgentScopeResolver(null);
   await app.close();
 });
 
@@ -67,6 +57,9 @@ async function approveNext(n: number, r2: string) {
 beforeEach(async () => {
   key = projectKey();
   await call(app, alice, 'POST', '/api/v1/projects', { body: { key, name: 'Phase 4' } });
+  const agent = await createTestAgent(app, alice, key, 'propose');
+  bot.agentId = agent.id;
+  AGENT.authorization = agent.headers.authorization;
   for (const [s, role] of [
     [bob, 'maintainer'],
     [carl, 'contributor'],

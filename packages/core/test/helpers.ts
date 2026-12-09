@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, expect, inject } from 'vitest';
-import type { AgentActor, HumanActor, ProjectRole } from '../src/actor.ts';
+import type { AgentActor, AgentScope, HumanActor, ProjectRole } from '../src/actor.ts';
 import type { ServiceContext } from '../src/context.ts';
 import { createDb } from '../src/db/index.ts';
 import type { ErrorCode } from '../src/errors.ts';
@@ -36,6 +36,34 @@ export async function makeUser(
 
 export function makeAgent(name = 'agent'): AgentActor {
   return { kind: 'agent', agentId: randomUUID(), tokenId: randomUUID(), displayName: name };
+}
+
+/**
+ * A real agent (row in `agents`) with the given scope in the project, created by the project's
+ * admin. The token id is synthetic: services only record it in the audit log.
+ */
+export async function makeScopedAgent(
+  key: string,
+  scope: AgentScope,
+  name = 'agent',
+): Promise<AgentActor> {
+  const p = await db
+    .selectFrom('projects as p')
+    .innerJoin('project_members as m', 'm.project_id', 'p.id')
+    .select(['p.id', 'p.workspace_id', 'm.user_id'])
+    .where('p.key', '=', key)
+    .where('m.role', '=', 'admin')
+    .executeTakeFirstOrThrow();
+  const a = await db
+    .insertInto('agents')
+    .values({ workspace_id: p.workspace_id, name, created_by: p.user_id })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto('agent_project_scopes')
+    .values({ agent_id: a.id, project_id: p.id, scope })
+    .execute();
+  return { kind: 'agent', agentId: a.id, tokenId: randomUUID(), displayName: name };
 }
 
 export const ctx = (actor: ServiceContext['actor']): ServiceContext => ({ db, actor });
