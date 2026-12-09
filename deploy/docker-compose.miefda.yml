@@ -1,0 +1,66 @@
+# Test instance on a single host behind a reverse proxy (Zoraxy) in the external network
+# `nginx_default`. No host ports. Secrets and instance settings come from /opt/spechub/.env
+# (not in the repository). Proxy targets: spechub-app:3000 (UI + REST), spechub-mcp:3001 (MCP).
+name: spechub
+
+x-env: &env
+  NODE_ENV: ${NODE_ENV:-development}
+  DATABASE_URL: postgres://spechub:${POSTGRES_PASSWORD:?set in .env}@db:5432/spechub
+  PORT: 3000
+  MCP_PORT: 3001
+  PUBLIC_URL: ${PUBLIC_URL:?set in .env}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DEV_LOGIN: ${DEV_LOGIN:-false}
+  SEED_SAMPLE_DATA: ${SEED_SAMPLE_DATA:-true}
+  OIDC_ISSUER:
+  OIDC_CLIENT_ID:
+  OIDC_CLIENT_SECRET:
+  BOOTSTRAP_ADMIN_EMAIL:
+
+services:
+  db:
+    image: postgres:18
+    container_name: spechub-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: spechub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: spechub
+    volumes:
+      - ./data/postgres:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U spechub -d spechub']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [internal]
+
+  app:
+    build: { context: ./app }
+    image: spechub:miefda
+    container_name: spechub-app
+    restart: unless-stopped
+    init: true
+    command: ['packages/server/src/main.ts']
+    environment: *env
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [internal, nginx_default]
+
+  mcp:
+    image: spechub:miefda
+    container_name: spechub-mcp
+    restart: unless-stopped
+    init: true
+    command: ['packages/mcp/src/main.ts']
+    environment:
+      <<: *env
+      HEALTHCHECK_URL: http://127.0.0.1:3001/health
+    depends_on:
+      app: { condition: service_healthy }
+    networks: [internal, nginx_default]
+
+networks:
+  internal: {}
+  nginx_default:
+    external: true
