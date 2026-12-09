@@ -33,6 +33,16 @@ import type {
   SpecSummary,
   SpecView,
   UserView,
+  CoverageView,
+  EvidenceType,
+  PlanSummary,
+  PlanView,
+  TaskFilter,
+  TaskInput,
+  TaskSummary,
+  TaskTraceView,
+  TaskUpdate,
+  TaskView,
 } from './types';
 
 /** Error carrying the RFC 9457 problem document returned by the server. */
@@ -103,6 +113,13 @@ const enc = encodeURIComponent;
 const P = (key: string) => `/api/v1/projects/${enc(key)}`;
 const S = (key: string, spec: string) => `${P(key)}/specs/${enc(spec)}`;
 const D = (key: string, adr: string) => `${P(key)}/decisions/${enc(adr)}`;
+const PL = (key: string, plan: string) => `${P(key)}/plans/${enc(plan)}`;
+const TK = (key: string, task: string) => `${P(key)}/tasks/${enc(task)}`;
+
+/** Target of questions and external references: a spec or (phase 4) a task. */
+export type RefTarget = { spec: string } | { task: string };
+const refBase = (key: string, target: RefTarget) =>
+  'task' in target ? TK(key, target.task) : S(key, target.spec);
 
 export type RevisionRef = number | 'approved' | 'latest';
 
@@ -219,10 +236,17 @@ export const api = {
     return Array.isArray(res) ? res : res.items;
   },
 
-  externalRefs: (key: string, spec: string) =>
-    request<Page<ExternalRefView>>(`${S(key, spec)}/external-refs`),
-  addExternalRef: (key: string, spec: string, input: ExternalRefInput) =>
-    request<ExternalRefView>(`${S(key, spec)}/external-refs`, { method: 'POST', body: input }),
+  externalRefs: async (key: string, target: RefTarget) =>
+    items(
+      await request<Page<ExternalRefView> | ExternalRefView[]>(
+        `${refBase(key, target)}/external-refs`,
+      ),
+    ),
+  addExternalRef: (key: string, target: RefTarget, input: ExternalRefInput) =>
+    request<ExternalRefView>(`${refBase(key, target)}/external-refs`, {
+      method: 'POST',
+      body: input,
+    }),
   removeExternalRef: (key: string, id: string) =>
     request<unknown>(`${P(key)}/external-refs/${enc(id)}`, { method: 'DELETE' }),
 
@@ -285,11 +309,19 @@ export const api = {
     ),
   askQuestion: (
     key: string,
-    input: { spec: string; anchor?: Anchor | null; text: string; blocking: boolean },
+    input: (
+      | { spec: string; anchor?: Anchor | null; task?: undefined }
+      | { task: string; spec?: undefined; anchor?: undefined }
+    ) & { text: string; blocking: boolean },
   ) =>
     request<QuestionView>(`${P(key)}/questions`, {
       method: 'POST',
-      body: input.anchor ? input : { spec: input.spec, text: input.text, blocking: input.blocking },
+      body:
+        input.task !== undefined
+          ? { task: input.task, text: input.text, blocking: input.blocking }
+          : input.anchor
+            ? { spec: input.spec, anchor: input.anchor, text: input.text, blocking: input.blocking }
+            : { spec: input.spec, text: input.text, blocking: input.blocking },
     }),
   answerQuestion: (key: string, id: string, answer: string, version: number) =>
     request<QuestionView>(`${P(key)}/questions/${enc(id)}/answer`, {
@@ -318,6 +350,70 @@ export const api = {
       ),
     ),
   verifyAudit: () => request<AuditVerifyResult>('/api/v1/audit/verify'),
+
+  // Phase 4: plans, tasks, coverage.
+  plans: async (key: string, filter: { spec?: string; stale?: boolean } = {}) =>
+    items(
+      await request<Page<PlanSummary> | PlanSummary[]>(
+        `${P(key)}/plans${queryString({
+          spec: filter.spec,
+          stale: filter.stale === undefined ? undefined : String(filter.stale),
+        })}`,
+      ),
+    ),
+  createPlan: (
+    key: string,
+    input: { spec: string; revision?: number; title: string; approach?: string },
+  ) => request<PlanView>(`${P(key)}/plans`, { method: 'POST', body: input }),
+  plan: (key: string, plan: string) => request<PlanView>(PL(key, plan)),
+  updatePlan: (
+    key: string,
+    plan: string,
+    input: { title?: string; approach?: string },
+    version: number,
+  ) => request<PlanView>(PL(key, plan), { method: 'PATCH', body: input, ifMatch: version }),
+  rebasePlan: (key: string, plan: string, version: number, force = false) =>
+    request<PlanView>(`${PL(key, plan)}/rebase`, {
+      method: 'POST',
+      body: force ? { force: true } : {},
+      ifMatch: version,
+    }),
+  createTask: (key: string, plan: string, input: TaskInput) =>
+    request<TaskView>(`${PL(key, plan)}/tasks`, { method: 'POST', body: input }),
+  tasks: async (key: string, filter: TaskFilter = {}) =>
+    items(
+      await request<Page<TaskSummary> | TaskSummary[]>(
+        `${P(key)}/tasks${queryString({
+          plan: filter.plan,
+          spec: filter.spec,
+          status: filter.status?.join(','),
+          assignee: filter.assignee,
+          stale: filter.stale === undefined ? undefined : String(filter.stale),
+          requirement: filter.requirement,
+        })}`,
+      ),
+    ),
+  task: (key: string, task: string) => request<TaskView>(TK(key, task)),
+  updateTask: (key: string, task: string, input: TaskUpdate, version: number) =>
+    request<TaskView>(TK(key, task), { method: 'PATCH', body: input, ifMatch: version }),
+  deleteTask: (key: string, task: string, version: number) =>
+    request<unknown>(TK(key, task), { method: 'DELETE', ifMatch: version }),
+  claimTask: (key: string, task: string, version?: number) =>
+    request<TaskView>(`${TK(key, task)}/claim`, { method: 'POST', ifMatch: version }),
+  addEvidence: (
+    key: string,
+    task: string,
+    input: { type: EvidenceType; url: string; label?: string },
+  ) => request<TaskView>(`${TK(key, task)}/evidence`, { method: 'POST', body: input }),
+  removeEvidence: (key: string, task: string, id: string) =>
+    request<TaskView | undefined>(`${TK(key, task)}/evidence/${enc(id)}`, { method: 'DELETE' }),
+  rebaseTask: (key: string, task: string, version: number) =>
+    request<TaskView>(`${TK(key, task)}/rebase`, { method: 'POST', ifMatch: version }),
+  taskTrace: (key: string, task: string) => request<TaskTraceView>(`${TK(key, task)}/trace`),
+  coverage: (key: string, spec: string, revision?: number) =>
+    request<CoverageView>(
+      `${S(key, spec)}/coverage${revision !== undefined ? `?revision=${revision}` : ''}`,
+    ),
 };
 
 /** List endpoints may answer `{ items, nextCursor }` or a bare array; accept both. */

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '../../api/client';
+import { api, type RefTarget } from '../../api/client';
 import type { ProjectRole } from '../../api/types';
 import { ErrorBox, Loading } from '../../components/common';
 import { formatDate, t } from '../../i18n';
@@ -8,19 +8,19 @@ import { formatDate, t } from '../../i18n';
 const canWrite = (r: ProjectRole | null | undefined) =>
   r === 'admin' || r === 'maintainer' || r === 'contributor';
 
-/** External references of a spec (REQ-1.24): list, add (contributor+), remove. */
+/** External references of a spec or task (REQ-1.24): list, add (contributor+), remove. */
 export function ExternalRefs({
   project,
-  spec,
+  target,
   role,
 }: {
   project: string;
-  spec: string;
+  target: RefTarget;
   role: ProjectRole | null | undefined;
 }) {
   const qc = useQueryClient();
-  const qk = ['externalRefs', project, spec];
-  const refs = useQuery({ queryKey: qk, queryFn: () => api.externalRefs(project, spec) });
+  const qk = ['externalRefs', project, 'task' in target ? target.task : target.spec];
+  const refs = useQuery({ queryKey: qk, queryFn: () => api.externalRefs(project, target) });
   const [adding, setAdding] = useState(false);
   const [system, setSystem] = useState('');
   const [type, setType] = useState('');
@@ -29,7 +29,7 @@ export function ExternalRefs({
 
   const add = useMutation({
     mutationFn: () =>
-      api.addExternalRef(project, spec, {
+      api.addExternalRef(project, target, {
         system: system.trim(),
         type: type.trim(),
         url: url.trim(),
@@ -73,7 +73,7 @@ export function ExternalRefs({
       <ErrorBox error={refs.error} onRetry={() => void refs.refetch()} />
       <ErrorBox error={remove.error} />
       {refs.data &&
-        (refs.data.items.length === 0 ? (
+        (refs.data.length === 0 ? (
           <p className="muted empty">{t('refs.none')}</p>
         ) : (
           <table className="table compact">
@@ -88,7 +88,7 @@ export function ExternalRefs({
               </tr>
             </thead>
             <tbody>
-              {refs.data.items.map((r) => (
+              {refs.data.map((r) => (
                 <tr key={r.id}>
                   <td>{r.system}</td>
                   <td>{r.type}</td>

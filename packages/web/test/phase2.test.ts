@@ -219,6 +219,5 @@ describe('phase-2 catalogue coverage', () => {
       expect(de).toHaveProperty([`decisionStatus.${s}`]);
     for (const s of ['project', 'spec']) expect(de).toHaveProperty([`scope.${s}`]);
     for (const k of ['human', 'agent', 'system']) expect(de).toHaveProperty([`origin.${k}`]);
-    expect(de['trace.tasksSoon']).toBe('Tasks folgen in Phase 4.');
   });
 });

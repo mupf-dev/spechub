@@ -21,23 +21,31 @@ import { isContributor, isMaintainerRole } from '../../lib/review';
 type Filter = QuestionStatus | 'all';
 const FILTERS: Filter[] = ['open', 'answered', 'all'];
 
-/** Questions on a spec (REQ-1.15): ask, answer, reopen, follow-ups (ADR / change draft). */
+/** Target of the panel: a spec (with its content for anchors) or a task (phase 4). */
+export type QuestionTarget = { spec: SpecView } | { task: string };
+
+/**
+ * Questions on a spec or task (REQ-1.15): ask, answer, reopen, follow-ups (ADR / change
+ * draft). Task questions have no anchor; a change draft is offered only for spec questions.
+ */
 export function QuestionsPanel({
   project,
-  s,
+  target,
   role,
 }: {
   project: string;
-  s: SpecView;
+  target: QuestionTarget;
   role: ProjectRole | null | undefined;
 }) {
   const qc = useQueryClient();
   const [filter, setFilter] = useState<Filter>('open');
   const [asking, setAsking] = useState(false);
-  const listKey = ['questions', project, s.key];
+  const s = 'spec' in target ? target.spec : null;
+  const task = 'task' in target ? target.task : null;
+  const listKey = ['questions', project, s?.key ?? task];
   const questions = useQuery({
     queryKey: listKey,
-    queryFn: () => api.questions(project, { spec: s.key }),
+    queryFn: () => api.questions(project, s ? { spec: s.key } : { task: task ?? '' }),
   });
   const all = questions.data ?? [];
   const shown = filter === 'all' ? all : all.filter((q) => q.status === filter);
@@ -77,6 +85,7 @@ export function QuestionsPanel({
         <AskForm
           project={project}
           s={s}
+          task={task}
           onDone={() => {
             setAsking(false);
             setFilter('open');
@@ -100,11 +109,13 @@ export function QuestionsPanel({
 function AskForm({
   project,
   s,
+  task,
   onDone,
   onCancel,
 }: {
   project: string;
-  s: SpecView;
+  s: SpecView | null;
+  task: string | null;
   onDone: () => void;
   onCancel: () => void;
 }) {
@@ -113,12 +124,14 @@ function AskForm({
   const [anchor, setAnchor] = useState('');
   const ask = useMutation({
     mutationFn: () =>
-      api.askQuestion(project, {
-        spec: s.key,
-        anchor: parseAnchorKey(anchor),
-        text: text.trim(),
-        blocking,
-      }),
+      s
+        ? api.askQuestion(project, {
+            spec: s.key,
+            anchor: parseAnchorKey(anchor),
+            text: text.trim(),
+            blocking,
+          })
+        : api.askQuestion(project, { task: task!, text: text.trim(), blocking }),
     onSuccess: onDone,
   });
   return (
@@ -141,18 +154,20 @@ function AskForm({
           autoFocus
         />
       </label>
-      <label className="inline">
-        {t('questions.anchor')}
-        <select value={anchor} onChange={(e) => setAnchor(e.target.value)}>
-          <option value="">{t('questions.noAnchor')}</option>
-          {anchorsOf(s.content).map((a) => (
-            <option key={anchorKey(a)} value={anchorKey(a)}>
-              {a.kind === 'criterion' ? '  ' : ''}
-              {anchorLabel(a)}
-            </option>
-          ))}
-        </select>
-      </label>
+      {s && (
+        <label className="inline">
+          {t('questions.anchor')}
+          <select value={anchor} onChange={(e) => setAnchor(e.target.value)}>
+            <option value="">{t('questions.noAnchor')}</option>
+            {anchorsOf(s.content).map((a) => (
+              <option key={anchorKey(a)} value={anchorKey(a)}>
+                {a.kind === 'criterion' ? '  ' : ''}
+                {anchorLabel(a)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="inline">
         <input type="checkbox" checked={blocking} onChange={(e) => setBlocking(e.target.checked)} />
         {t('questions.blocking')}
@@ -178,7 +193,7 @@ function QuestionItem({
   listKey,
 }: {
   project: string;
-  s: SpecView;
+  s: SpecView | null;
   q: QuestionView;
   role: ProjectRole | null | undefined;
   listKey: unknown[];
@@ -187,7 +202,10 @@ function QuestionItem({
   const navigate = useNavigate();
   const [answering, setAnswering] = useState(false);
   const [answer, setAnswer] = useState('');
-  const base = `/projects/${encodeURIComponent(project)}/specs/${encodeURIComponent(s.key)}`;
+  const qSpec = s?.key ?? q.spec;
+  const base = qSpec
+    ? `/projects/${encodeURIComponent(project)}/specs/${encodeURIComponent(qSpec)}`
+    : `/projects/${encodeURIComponent(project)}`;
   const refresh = () => qc.invalidateQueries({ queryKey: listKey });
 
   const answerM = useMutation({
@@ -219,7 +237,7 @@ function QuestionItem({
     onSuccess: async (v) => {
       await Promise.all([
         refresh(),
-        qc.invalidateQueries({ queryKey: ['revisions', project, s.key] }),
+        qc.invalidateQueries({ queryKey: ['revisions', project, qSpec] }),
         qc.invalidateQueries({ queryKey: ['specs', project] }),
       ]);
       navigate(`${base}/revisions/${v.revision.number}/edit`);
@@ -303,9 +321,11 @@ function QuestionItem({
             <button type="button" disabled={busy} onClick={() => toAdr.mutate()}>
               {t('questions.toAdr')}
             </button>
-            <button type="button" disabled={busy} onClick={() => toDraft.mutate()}>
-              {t('questions.toDraft')}
-            </button>
+            {s && (
+              <button type="button" disabled={busy} onClick={() => toDraft.mutate()}>
+                {t('questions.toDraft')}
+              </button>
+            )}
           </>
         )}
       </div>

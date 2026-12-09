@@ -12,9 +12,11 @@ import { DiffPage } from './pages/DiffPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { LoginPage } from './pages/LoginPage';
 import { MyReviewsPage } from './pages/MyReviewsPage';
+import { PlanPage } from './pages/PlanPage';
 import { ProjectPage } from './pages/ProjectPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { SpecPage } from './pages/SpecPage';
+import { TaskPage } from './pages/TaskPage';
 
 // CodeMirror is only needed in the editor; keep it out of the main chunk.
 const DraftEditorPage = lazy(() => import('./pages/DraftEditorPage'));
@@ -53,6 +55,8 @@ export function App() {
               />
               <Route path="/projects/:key/specs/:spec/diff" element={<DiffPage />} />
               <Route path="/projects/:key/decisions/:adr" element={<DecisionPage />} />
+              <Route path="/projects/:key/plans/:plan" element={<PlanPage />} />
+              <Route path="/projects/:key/tasks/:task" element={<TaskPage />} />
               <Route path="/projects/:key/audit" element={<AuditPage />} />
               <Route path="/projects/:key/history/:objectType/*" element={<HistoryPage />} />
               <Route path="/reviews" element={<MyReviewsPage />} />

@@ -100,7 +100,13 @@ export function historyPath(project: string, objectType: string, objectId: strin
 }
 
 /** Object types with a history view in the UI. */
-export const HISTORY_TYPES: readonly string[] = ['spec', 'spec_revision', 'decision'];
+export const HISTORY_TYPES: readonly string[] = [
+  'spec',
+  'spec_revision',
+  'decision',
+  'plan',
+  'task',
+];
 
 /** UI path of the audited object itself, if the UI has a page for it. */
 export function objectPath(project: string, objectType: string, objectId: string): string | null {
@@ -116,6 +122,10 @@ export function objectPath(project: string, objectType: string, objectId: string
       return b && /^\d+$/.test(b) ? `${p}/specs/${enc(a)}?revision=${b}` : `${p}/specs/${enc(a)}`;
     case 'decision':
       return a ? `${p}/decisions/${enc(a)}` : null;
+    case 'plan':
+      return a ? `${p}/plans/${enc(a)}` : null;
+    case 'task':
+      return a ? `${p}/tasks/${enc(a)}` : null;
     default:
       return null;
   }

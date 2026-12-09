@@ -238,6 +238,17 @@ export type RequirementTrace = {
   revision: number;
   criteria: { key: string; text: string }[];
   decisions: DecisionSummary[];
+  /** Phase 4; optional so a phase-3 server still renders. */
+  tasks?: RequirementTraceTask[];
+};
+
+/** `evidence` is read as count, boolean or list (not fixed by the contract, see UI notes). */
+export type RequirementTraceTask = {
+  key: string;
+  status: TaskStatus;
+  stale: boolean;
+  evidence: number | boolean | unknown[];
+  title?: string;
 };
 
 export type SpecTrace = {
@@ -246,8 +257,8 @@ export type SpecTrace = {
   requirements: { key: string; decisions: string[] }[];
 };
 
-export type SearchType = 'spec' | 'decision' | 'requirement';
-export const SEARCH_TYPES: SearchType[] = ['spec', 'requirement', 'decision'];
+export type SearchType = 'spec' | 'decision' | 'requirement' | 'task';
+export const SEARCH_TYPES: SearchType[] = ['spec', 'requirement', 'decision', 'task'];
 export type SearchHit = {
   type: SearchType;
   key: string;
@@ -383,3 +394,159 @@ export type AuditFilter = {
 };
 
 export type AuditVerifyResult = { ok: boolean; checked: number; firstBrokenId: string | null };
+
+/* Phase 4 (docs/contracts/phase4.md): plans, tasks, stale marking, coverage. */
+
+export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'in_review' | 'done';
+export const TASK_STATUSES: TaskStatus[] = ['todo', 'in_progress', 'blocked', 'in_review', 'done'];
+
+export type EvidenceType = 'pr' | 'commit' | 'test_run' | 'other';
+export const EVIDENCE_TYPES: EvidenceType[] = ['pr', 'commit', 'test_run', 'other'];
+
+export type Assignee = { kind: 'human' | 'agent'; id: string; label: string };
+export type AssigneeInput = { kind: 'human'; userId: string } | { kind: 'agent'; agentId: string };
+
+export type Evidence = {
+  id: string;
+  type: EvidenceType;
+  url: string;
+  label?: string | null;
+  addedBy: string;
+  addedAt: string;
+};
+
+/**
+ * Stored diff of a linked key at stale marking. `before`/`after` are read as text, as
+ * `{ text, priority? }` or null (shape not fixed by the contract, see UI notes).
+ */
+export type StaleChange = {
+  key: string;
+  change: ChangeKind | string;
+  before: unknown;
+  after: unknown;
+};
+
+export type TaskInput = {
+  title: string;
+  description?: string;
+  requirements?: string[];
+  criteria?: string[];
+  dependsOn?: string[];
+};
+
+export type TaskUpdate = Partial<TaskInput> & {
+  status?: TaskStatus;
+  notes?: string;
+  assignee?: AssigneeInput | null;
+  force?: boolean;
+};
+
+export type TaskSummary = {
+  key: string;
+  plan: string;
+  title: string;
+  status: TaskStatus;
+  assignee: Assignee | null;
+  stale: boolean;
+  requirements: string[];
+  criteria: string[];
+  evidenceCount: number;
+};
+
+export type TaskView = {
+  key: string;
+  plan: string;
+  spec: string;
+  revision: number;
+  title: string;
+  description: string;
+  requirements: string[];
+  criteria: string[];
+  dependsOn: string[];
+  dependents: string[];
+  status: TaskStatus;
+  assignee: Assignee | null;
+  notes: string;
+  evidence: Evidence[];
+  stale: boolean;
+  staleSince: string | null;
+  staleChanges: StaleChange[] | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PlanView = {
+  key: string;
+  spec: string;
+  revision: number;
+  latestApprovedRevision: number | null;
+  title: string;
+  approach: string;
+  stale: boolean;
+  staleSince: string | null;
+  version: number;
+  createdAt: string;
+  tasks: TaskSummary[];
+};
+
+/**
+ * Not defined by the contract (see UI notes). Task counts are read from `taskCounts`, else
+ * from `tasks`, else `taskCount`.
+ */
+export type PlanSummary = {
+  key: string;
+  spec: string;
+  revision: number;
+  title: string;
+  stale: boolean;
+  staleSince?: string | null;
+  createdAt?: string;
+  latestApprovedRevision?: number | null;
+  taskCount?: number;
+  taskCounts?: Partial<Record<TaskStatus, number>>;
+  tasks?: Pick<TaskSummary, 'status'>[];
+};
+
+export type TaskFilter = {
+  plan?: string;
+  spec?: string;
+  status?: TaskStatus[];
+  assignee?: 'me' | string;
+  stale?: boolean;
+  requirement?: string;
+};
+
+export type CoverageStatus = 'uncovered' | 'covered' | 'done' | 'evidenced';
+export const COVERAGE_STATUSES: CoverageStatus[] = ['uncovered', 'covered', 'done', 'evidenced'];
+export type CoverageCounts = { total: number } & Record<CoverageStatus, number>;
+export type CoverageCriterion = { key: string; status: CoverageStatus; tasks: string[] };
+export type CoverageRequirement = {
+  key: string;
+  priority: Priority;
+  status: CoverageStatus;
+  tasks: string[];
+  criteria: CoverageCriterion[];
+};
+export type CoverageView = {
+  spec: string;
+  revision: number;
+  summary: { requirements: CoverageCounts; criteria: CoverageCounts };
+  requirements: CoverageRequirement[];
+};
+
+/**
+ * Shape of `getTaskTrace` is only sketched by the contract ("task + requirement/criterion
+ * texts + decisions"); the UI reads this one and tolerates missing parts (see UI notes).
+ */
+export type TaskTraceView = {
+  task?: TaskView;
+  requirements?: {
+    key: string;
+    priority?: Priority;
+    text: string;
+    criteria?: { key: string; text: string }[];
+  }[];
+  criteria?: { key: string; text: string; requirement?: string }[];
+  decisions?: DecisionSummary[];
+};

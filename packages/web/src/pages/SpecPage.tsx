@@ -16,6 +16,7 @@ import { formatDate, t } from '../i18n';
 import { anchorDomId, anchorKey, groupThreads, parseAnchorKey } from '../lib/anchors';
 import { historyPath, revisionObjectId, specObjectId } from '../lib/audit';
 import { decisionPath } from '../lib/decision';
+import { CoveragePanel } from './spec/CoveragePanel';
 import { ExternalRefs } from './spec/ExternalRefs';
 import { QuestionsPanel } from './spec/QuestionsPanel';
 import { ReviewPanel } from './spec/ReviewPanel';
@@ -59,6 +60,18 @@ export function SpecPage() {
     enabled: shownRev !== undefined,
   });
   const reqParam = params.get('req');
+  const specView: 'content' | 'coverage' =
+    params.get('view') === 'coverage' ? 'coverage' : 'content';
+  const setView = (v: 'content' | 'coverage') =>
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        if (v === 'coverage') next.set('view', 'coverage');
+        else next.delete('view');
+        return next;
+      },
+      { replace: true },
+    );
   const openTrace = (req: string | null) =>
     setParams(
       (p) => {
@@ -138,6 +151,14 @@ export function SpecPage() {
         ]
       : [],
     [mayComment, reqParam],
+  );
+
+  useShortcuts(
+    [
+      { keys: 'g i', label: 'shortcuts.specContent', run: () => setView('content') },
+      { keys: 'g a', label: 'shortcuts.specCoverage', run: () => setView('coverage') },
+    ],
+    [params],
   );
 
   // Scroll to a requirement on navigation with a hash (search hit, decision link).
@@ -313,38 +334,77 @@ export function SpecPage() {
           <ErrorBox error={actionError} />
         )}
 
-        <div className="toolbar small comments-bar">
-          <label className="inline">
-            <input
-              type="checkbox"
-              checked={showResolved}
-              onChange={(e) => setShowResolved(e.target.checked)}
-            />
-            {t('comments.showResolved')}
-          </label>
-          {comments.data && (
-            <span className="muted">
-              {t('comments.openTotal', { n: comments.data.filter((th) => !th.resolved).length })}
-            </span>
-          )}
-          {mayComment && (
-            <span className="muted">
-              <kbd>c</kbd> {t('comments.add')}
-            </span>
-          )}
+        <div role="tablist" className="tabs" aria-label={t('spec.views')}>
+          {(['content', 'coverage'] as const).map((vw) => (
+            <button
+              key={vw}
+              role="tab"
+              type="button"
+              id={`spec-tab-${vw}`}
+              aria-selected={specView === vw}
+              aria-controls={`spec-panel-${vw}`}
+              tabIndex={specView === vw ? 0 : -1}
+              onClick={() => setView(vw)}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                  const next = vw === 'content' ? 'coverage' : 'content';
+                  setView(next);
+                  document.getElementById(`spec-tab-${next}`)?.focus();
+                }
+              }}
+            >
+              {t(`spec.view.${vw}` as const)}
+            </button>
+          ))}
         </div>
-        <ErrorBox error={comments.error} />
-        <CommentsProvider value={commentsState}>
-          <SpecContentView
-            s={s}
-            project={key}
-            decisionsByReq={decisionsByReq}
-            activeReq={reqParam}
-            onTrace={(req) => openTrace(req === reqParam ? null : req)}
-          />
-        </CommentsProvider>
-        <QuestionsPanel project={key} s={s} role={role} />
-        <ExternalRefs project={key} spec={spec} role={role} />
+        {specView === 'coverage' ? (
+          <div role="tabpanel" id="spec-panel-coverage" aria-labelledby="spec-tab-coverage">
+            <CoveragePanel
+              project={key}
+              spec={spec}
+              latestApproved={s.latestApprovedRevision}
+              revisions={revisions.data?.items}
+              role={role}
+            />
+          </div>
+        ) : (
+          <div role="tabpanel" id="spec-panel-content" aria-labelledby="spec-tab-content">
+            <div className="toolbar small comments-bar">
+              <label className="inline">
+                <input
+                  type="checkbox"
+                  checked={showResolved}
+                  onChange={(e) => setShowResolved(e.target.checked)}
+                />
+                {t('comments.showResolved')}
+              </label>
+              {comments.data && (
+                <span className="muted">
+                  {t('comments.openTotal', {
+                    n: comments.data.filter((th) => !th.resolved).length,
+                  })}
+                </span>
+              )}
+              {mayComment && (
+                <span className="muted">
+                  <kbd>c</kbd> {t('comments.add')}
+                </span>
+              )}
+            </div>
+            <ErrorBox error={comments.error} />
+            <CommentsProvider value={commentsState}>
+              <SpecContentView
+                s={s}
+                project={key}
+                decisionsByReq={decisionsByReq}
+                activeReq={reqParam}
+                onTrace={(req) => openTrace(req === reqParam ? null : req)}
+              />
+            </CommentsProvider>
+            <QuestionsPanel project={key} target={{ spec: s }} role={role} />
+            <ExternalRefs project={key} target={{ spec }} role={role} />
+          </div>
+        )}
       </div>
       <aside className="spec-side">
         {project.data && (

@@ -82,21 +82,21 @@ getTaskTrace(ctx, projectKey, taskKey): Promise<TaskTraceView>
 
 ## REST (additions)
 
-| Method | Path | Service |
-|---|---|---|
-| GET/POST | /api/v1/projects/:key/plans (`?spec=&stale=`) | listPlans / createPlan |
-| GET/PATCH | /api/v1/projects/:key/plans/:plan | getPlan / updatePlan (If-Match) |
-| POST | /api/v1/projects/:key/plans/:plan/rebase `{ force? }` | rebasePlan (If-Match) |
-| POST | /api/v1/projects/:key/plans/:plan/tasks | createTask |
-| GET | /api/v1/projects/:key/tasks (`?plan=&spec=&status=&assignee=&stale=&requirement=`) | listTasks |
-| GET/PATCH/DELETE | /api/v1/projects/:key/tasks/:task | getTask / updateTask / deleteTask (If-Match) |
-| POST | /api/v1/projects/:key/tasks/:task/claim | claimTask (If-Match optional) |
-| POST | /api/v1/projects/:key/tasks/:task/evidence | addTaskEvidence |
-| DELETE | /api/v1/projects/:key/tasks/:task/evidence/:id | removeTaskEvidence |
-| POST | /api/v1/projects/:key/tasks/:task/rebase | rebaseTask (If-Match) |
-| GET | /api/v1/projects/:key/tasks/:task/trace | getTaskTrace |
-| GET | /api/v1/projects/:key/specs/:spec/coverage?revision= | getCoverage |
-| GET/POST | /api/v1/projects/:key/tasks/:task/external-refs | list / add external refs on tasks |
+| Method           | Path                                                                               | Service                                      |
+| ---------------- | ---------------------------------------------------------------------------------- | -------------------------------------------- |
+| GET/POST         | /api/v1/projects/:key/plans (`?spec=&stale=`)                                      | listPlans / createPlan                       |
+| GET/PATCH        | /api/v1/projects/:key/plans/:plan                                                  | getPlan / updatePlan (If-Match)              |
+| POST             | /api/v1/projects/:key/plans/:plan/rebase `{ force? }`                              | rebasePlan (If-Match)                        |
+| POST             | /api/v1/projects/:key/plans/:plan/tasks                                            | createTask                                   |
+| GET              | /api/v1/projects/:key/tasks (`?plan=&spec=&status=&assignee=&stale=&requirement=`) | listTasks                                    |
+| GET/PATCH/DELETE | /api/v1/projects/:key/tasks/:task                                                  | getTask / updateTask / deleteTask (If-Match) |
+| POST             | /api/v1/projects/:key/tasks/:task/claim                                            | claimTask (If-Match optional)                |
+| POST             | /api/v1/projects/:key/tasks/:task/evidence                                         | addTaskEvidence                              |
+| DELETE           | /api/v1/projects/:key/tasks/:task/evidence/:id                                     | removeTaskEvidence                           |
+| POST             | /api/v1/projects/:key/tasks/:task/rebase                                           | rebaseTask (If-Match)                        |
+| GET              | /api/v1/projects/:key/tasks/:task/trace                                            | getTaskTrace                                 |
+| GET              | /api/v1/projects/:key/specs/:spec/coverage?revision=                               | getCoverage                                  |
+| GET/POST         | /api/v1/projects/:key/tasks/:task/external-refs                                    | list / add external refs on tasks            |
 
 ## UI (additions)
 
@@ -108,3 +108,50 @@ evidence list + add, stale banner showing staleChanges diff + rebase, questions 
 external refs, history link); coverage view on the spec page (tab or panel; requirement and
 criterion rows coloured by status, filter "nur nicht abgedeckt", links to tasks); requirement
 trace panel shows tasks; search shows tasks.
+
+## UI notes
+
+Added by the web agent (phase 4); readings the UI relies on where the contract leaves the shape
+open. The UI tolerates the alternatives named here; the server side should confirm one.
+
+1. **List shapes**: `GET .../plans`, `GET .../tasks` and `GET .../tasks/:task/external-refs` are
+   accepted as `{ items, nextCursor }` or as a bare array (as in phase 3). `status` in
+   `GET .../tasks` is sent comma-separated.
+2. **`PlanSummary`** is not defined. The UI reads `{ key, spec, revision, title, stale,
+staleSince?, createdAt?, latestApprovedRevision? }` plus task counts from `taskCounts`
+   (`Record<TaskStatus, number>`), else from `tasks[].status`, else `taskCount` (total only).
+   Recommended: `taskCounts`.
+3. **`staleChanges[].before/after`**: read as plain text, as `{ text, priority? }` (requirements)
+   or `null` (added/removed). `change` uses the diff kinds `added|removed|changed`; anything
+   else is derived from which side is null. The UI renders the stored diff as before/after text
+   diff (no extra request).
+4. **`getTaskTrace`** shape is only sketched. The UI reads
+   `{ task?, requirements?: [{ key, priority?, text, criteria?: [{ key, text }] }],
+criteria?: [{ key, text, requirement? }], decisions?: DecisionSummary[] }`; missing parts
+   show as "–". Criterion texts may come either nested or flat.
+5. **Requirement trace `tasks[].evidence`**: read as count, boolean or list; `title` is used when
+   present (recommended, the panel otherwise shows only the key).
+6. **Plan stale banner**: the changed REQ keys are computed client-side from
+   `GET .../specs/:spec/diff?from=<plan.revision>&to=<latestApprovedRevision>` (requirements
+   whose text, priority or criteria changed, or that were added/removed). Stale tasks come from
+   `PlanView.tasks[].stale`. "Plan auf Revision N umstellen" sends `{}`; when stale tasks remain
+   the button is offered to maintainers only and sends `{ force: true }` after confirmation.
+7. **Status changes**: `PATCH .../tasks/:task` with `{ status }` (If-Match); a maintainer's
+   `done` without evidence sends `{ status: 'done', force: true }`. The UI pre-explains the
+   dependency gate (dependency statuses from `PlanView.tasks`) and the evidence rule; the
+   server's `INVALID_TRANSITION` / `VALIDATION_FAILED` detail and hint are shown as returned.
+8. **Assignee**: the picker offers project members with role ≥ contributor and sends
+   `{ assignee: { kind: 'human', userId } }` or `{ assignee: null }`; "mir zuweisen" sends the
+   signed-in user's id (`/auth/me`). An agent assignee is shown and kept as option until agents
+   are listable (phase 5).
+9. **Evidence removal**: `DELETE .../evidence/:id` may answer the updated `TaskView` or 204; both
+   work (the UI refetches on 204).
+10. **Task questions**: `POST .../questions` with `{ task, text, blocking }`. For answered task
+    questions only "ADR-Entwurf erzeugen" is offered (no change draft, which needs a spec).
+11. **History**: audit object types `plan` and `task` with ids `KEY/PLAN-n`, `KEY/TASK-n`; UI
+    routes `/projects/:key/plans/:plan`, `/projects/:key/tasks/:task`,
+    `/projects/:key/history/{plan|task}/<id>`.
+12. **Coverage** without an approved revision is not requested (the panel explains it); the
+    revision selector offers approved and superseded revisions. Requirement/criterion texts
+    come from `GET .../revisions/:n` (coverage rows carry no texts).
+13. **Search**: hits with `type: 'task'` are grouped as "Aufgaben" and open the task page.

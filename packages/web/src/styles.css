@@ -1013,3 +1013,221 @@ button.comment-marker.has-open {
   background: var(--add-bg);
   color: var(--add-fg);
 }
+
+/* Phase 4: plans, tasks, stale marking, coverage */
+.tstatus-todo {
+  background: var(--bg-alt);
+}
+.tstatus-in_progress {
+  background: var(--selection);
+}
+.tstatus-blocked {
+  background: var(--del-bg);
+  color: var(--del-fg);
+}
+.tstatus-in_review {
+  background: var(--chg-bg);
+  color: var(--chg-fg);
+}
+.tstatus-done {
+  background: var(--add-bg);
+  color: var(--add-fg);
+}
+.badge.stale {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  font-weight: 600;
+}
+.badge.ev-count {
+  color: var(--ok);
+}
+.stale-banner h4 {
+  margin: 0.4rem 0 0.1rem;
+  font-size: 0.9rem;
+}
+.stale-row {
+  margin: 0.3rem 0;
+  padding: 0.2rem 0.4rem;
+}
+.board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(10rem, 1fr));
+  gap: 0.5rem;
+  overflow-x: auto;
+}
+.board-col {
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 0.3rem 0.4rem;
+  min-width: 0;
+}
+.board-col h3,
+.board-list h3 {
+  font-size: 0.85rem;
+  margin: 0.1rem 0 0.3rem;
+}
+.board-list .board-col {
+  margin: 0.35rem 0;
+}
+.board ul.plain li,
+.board-list ul.plain li {
+  margin: 0 0 0.3rem;
+}
+.task-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--fg);
+  text-decoration: none;
+}
+.board-list .task-card {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.task-card:hover {
+  border-color: var(--fg-muted);
+}
+.task-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.task-card.is-stale {
+  border-left-color: var(--warn-border);
+}
+.task-card-title {
+  font-weight: 500;
+}
+.tcol-done .task-card {
+  border-left-color: var(--ok);
+}
+.tcol-blocked .task-card {
+  border-left-color: var(--danger);
+}
+.status-buttons {
+  flex-wrap: wrap;
+  margin: 0.2rem 0 0.4rem;
+}
+.ev-icon {
+  display: inline-block;
+  width: 1.1em;
+  text-align: center;
+  font-weight: 700;
+}
+.ev-pr .ev-icon {
+  color: var(--accent);
+}
+.ev-commit .ev-icon {
+  color: var(--fg-muted);
+}
+.ev-test_run .ev-icon {
+  color: var(--ok);
+}
+.req-picker .crit-option {
+  margin-left: 1.6rem;
+}
+.req-picker .req-option {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  margin: 0.15rem 0;
+}
+.md-field .section-head {
+  margin-bottom: 0.15rem;
+}
+.md-preview {
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+  padding: 0.3rem 0.5rem;
+  min-height: 3em;
+}
+.cov-summary {
+  margin: 0.35rem 0;
+}
+.cov-bar {
+  display: flex;
+  height: 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--bg-alt);
+  margin-top: 0.15rem;
+}
+.cov-seg {
+  display: block;
+  height: 100%;
+}
+.cov-legend {
+  margin-right: 0.7rem;
+  white-space: nowrap;
+}
+.cov-dot {
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 2px;
+  margin-right: 0.25rem;
+  vertical-align: baseline;
+  border: 1px solid var(--border);
+}
+.cov-uncovered {
+  background: var(--del-bg);
+  color: var(--del-fg);
+}
+.cov-covered {
+  background: var(--chg-bg);
+  color: var(--chg-fg);
+}
+.cov-done {
+  background: var(--selection);
+}
+.cov-evidenced {
+  background: var(--add-bg);
+  color: var(--add-fg);
+}
+.cov-seg.cov-uncovered {
+  background: var(--danger);
+}
+.cov-seg.cov-covered {
+  background: var(--warn-border);
+}
+.cov-seg.cov-done {
+  background: var(--accent);
+}
+.cov-seg.cov-evidenced {
+  background: var(--ok);
+}
+.cov-rows > li {
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: 4px;
+  padding: 0.25rem 0.55rem;
+  margin: 0.3rem 0;
+}
+.cov-criteria > li {
+  border-left: 3px solid var(--border);
+  padding: 0.1rem 0.5rem;
+  margin: 0.2rem 0 0.2rem 1rem;
+}
+.cov-row-uncovered {
+  border-left-color: var(--danger) !important;
+}
+.cov-row-covered {
+  border-left-color: var(--warn-border) !important;
+}
+.cov-row-done {
+  border-left-color: var(--accent) !important;
+}
+.cov-row-evidenced {
+  border-left-color: var(--ok) !important;
+}
+.cov-head .chips {
+  margin-left: 0.4rem;
+}

@@ -5,7 +5,8 @@ import { api } from '../api/client';
 import type { RequirementDiff, SectionDiff, TextSection } from '../api/types';
 import { ChangeBadge, ErrorBox, Loading, priorityLabel } from '../components/common';
 import { t } from '../i18n';
-import { countChanges, lineDiff, onlyChanged, requirementDisplayChange } from '../lib/textdiff';
+import { countChanges, onlyChanged, requirementDisplayChange } from '../lib/textdiff';
+import { TextDiff } from '../components/diff';
 
 /** Order of text sections in the diff view; requirements are rendered after `nonGoals`. */
 const ORDER = ['context', 'goals', 'nonGoals', 'constraints', 'openQuestions'];
@@ -153,40 +154,6 @@ function RequirementBlock({ r }: { r: RequirementDiff }) {
           ))}
         </div>
       )}
-    </div>
-  );
-}
-
-/** Old and new text side by side plus a line-level diff for changed text. */
-function TextDiff({ before, after }: { before: string | null; after: string | null }) {
-  if (before === after) return <pre className="text">{after || t('common.empty')}</pre>;
-  if (before === null || before === '') return <pre className="text added">{after}</pre>;
-  if (after === null || after === '') return <pre className="text removed">{before}</pre>;
-  const ops = lineDiff(before, after);
-  return (
-    <div className="textdiff">
-      <div className="cols">
-        <div>
-          <div className="muted small">{t('diff.old')}</div>
-          <pre className="text removed">{before}</pre>
-        </div>
-        <div>
-          <div className="muted small">{t('diff.new')}</div>
-          <pre className="text added">{after}</pre>
-        </div>
-      </div>
-      <details>
-        <summary>{t('diff.lines')}</summary>
-        <pre className="lines">
-          {ops.map((o, i) => (
-            <span key={i} className={`line ${o.op}`}>
-              {o.op === 'add' ? '+ ' : o.op === 'del' ? '- ' : '  '}
-              {o.text}
-              {'\n'}
-            </span>
-          ))}
-        </pre>
-      </details>
     </div>
   );
 }

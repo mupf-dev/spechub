@@ -1,9 +1,10 @@
 import { SEARCH_TYPES, type SearchHit, type SearchType } from '../api/types';
 import { decisionPath, requirementPath, specOfRequirement, specPath } from './decision';
+import { taskPath } from './tasks';
 
 export type HitGroup = { type: SearchType; hits: SearchHit[] };
 
-/** Groups hits by type in a fixed order (specs, requirements, decisions); keeps rank order. */
+/** Groups hits by type in a fixed order (specs, requirements, decisions, tasks); keeps rank order. */
 export function groupHits(hits: SearchHit[]): HitGroup[] {
   return SEARCH_TYPES.map((type) => ({ type, hits: hits.filter((h) => h.type === type) })).filter(
     (g) => g.hits.length > 0,
@@ -29,6 +30,10 @@ export function hitPath(hit: SearchHit, currentProject?: string | null): string 
       return decisionPath(project, hit.key);
     case 'requirement':
       return requirementPath(project, hit.key, hit.spec ?? specOfRequirement(hit.key));
+    case 'task':
+      return taskPath(project, hit.key);
+    default:
+      return null;
   }
 }
 

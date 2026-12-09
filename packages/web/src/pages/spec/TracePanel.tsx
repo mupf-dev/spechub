@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { ErrorBox, Loading, Markdown, priorityLabel } from '../../components/common';
 import { DecisionMiniList } from '../../components/decisions';
+import { StaleBadge, TaskStatusBadge } from '../../components/tasks';
+import { evidenceCount, taskPath } from '../../lib/tasks';
 import { t } from '../../i18n';
 
 /** Link to the decisions tab with the propose form prefilled with spec (and requirement). */
@@ -13,7 +15,7 @@ export function proposePath(project: string, spec: string, req?: string): string
   return `/projects/${encodeURIComponent(project)}?${q.toString()}`;
 }
 
-/** Requirement trace: text, criteria, linked decisions; tasks follow in phase 4. */
+/** Requirement trace: text, criteria, linked decisions and tasks (status, stale, evidence). */
 export function TracePanel({
   project,
   req,
@@ -85,7 +87,30 @@ export function TracePanel({
             </Link>
           )}
           <h3>{t('trace.tasks')}</h3>
-          <p className="muted empty">{t('trace.tasksSoon')}</p>
+          {(trace.data.tasks ?? []).length === 0 ? (
+            <p className="muted empty">{t('trace.none')}</p>
+          ) : (
+            <ul className="plain">
+              {trace.data.tasks!.map((x) => {
+                const n = evidenceCount(x.evidence);
+                return (
+                  <li key={x.key}>
+                    <Link to={taskPath(project, x.key)}>
+                      <code>{x.key}</code>
+                      {x.title ? ` ${x.title}` : ''}
+                    </Link>{' '}
+                    <TaskStatusBadge status={x.status} />
+                    {x.stale && <StaleBadge />}
+                    {n > 0 && (
+                      <span className="badge ev-count" title={t('task.evidenceCount', { n })}>
+                        ✓ {n}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </>
       )}
     </section>
