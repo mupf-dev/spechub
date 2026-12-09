@@ -37,7 +37,9 @@ export function setLocale(l: Locale): void {
 /** Replaces `{name}` placeholders with values from `params`. */
 export function format(template: string, params?: Record<string, string | number>): string {
   if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (m, name: string) => (name in params ? String(params[name]) : m));
+  return template.replace(/\{(\w+)\}/g, (m, name: string) =>
+    name in params ? String(params[name]) : m,
+  );
 }
 
 /** Translate a key in the current locale. */

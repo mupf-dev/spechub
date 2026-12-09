@@ -34,7 +34,18 @@ const server = createServer((req, res) => {
     void isReady(db).then((ok) =>
       ok
         ? json(res, 200, { status: 'ready' })
-        : json(res, 503, { type: 'urn:spechub:problem:not-ready', title: 'Service Unavailable', status: 503, code: 'NOT_READY', detail: 'Database unreachable or migrations pending.' }, 'application/problem+json'),
+        : json(
+            res,
+            503,
+            {
+              type: 'urn:spechub:problem:not-ready',
+              title: 'Service Unavailable',
+              status: 503,
+              code: 'NOT_READY',
+              detail: 'Database unreachable or migrations pending.',
+            },
+            'application/problem+json',
+          ),
     );
     return;
   }
@@ -56,12 +67,20 @@ const server = createServer((req, res) => {
   return json(
     res,
     404,
-    { type: 'urn:spechub:problem:not-found', title: 'Not Found', status: 404, code: 'NOT_FOUND', detail: `No route for ${req.method} ${path}` },
+    {
+      type: 'urn:spechub:problem:not-found',
+      title: 'Not Found',
+      status: 404,
+      code: 'NOT_FOUND',
+      detail: `No route for ${req.method} ${path}`,
+    },
     'application/problem+json',
   );
 });
 
-server.listen(config.MCP_PORT, '0.0.0.0', () => log('info', 'mcp placeholder listening', { port: config.MCP_PORT }));
+server.listen(config.MCP_PORT, '0.0.0.0', () =>
+  log('info', 'mcp placeholder listening', { port: config.MCP_PORT }),
+);
 
 const shutdown = (signal: string) => {
   log('info', 'shutting down', { signal });

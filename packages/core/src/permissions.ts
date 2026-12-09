@@ -15,7 +15,12 @@ export type Permission =
   | 'spec.archive'
   | 'spec.import';
 
-const roleRank: Record<ProjectRole, number> = { reader: 0, contributor: 1, maintainer: 2, admin: 3 };
+const roleRank: Record<ProjectRole, number> = {
+  reader: 0,
+  contributor: 1,
+  maintainer: 2,
+  admin: 3,
+};
 
 const minimumRole: Record<Permission, ProjectRole> = {
   'project.read': 'reader',
@@ -38,9 +43,17 @@ const proposeAgentPermissions = new Set<Permission>([
 
 const humanOnly = new Set<Permission>(['spec.approve']);
 
-export type Membership = { role?: ProjectRole | undefined; agentScope?: 'read' | 'propose' | undefined };
+export type Membership = {
+  role?: ProjectRole | undefined;
+  agentScope?: 'read' | 'propose' | undefined;
+};
 
-export function can(actor: Actor, perm: Permission, m: Membership, isWorkspaceAdmin = false): boolean {
+export function can(
+  actor: Actor,
+  perm: Permission,
+  m: Membership,
+  isWorkspaceAdmin = false,
+): boolean {
   if (actor.kind === 'agent') {
     if (humanOnly.has(perm)) return false;
     if (!m.agentScope) return false;
@@ -52,7 +65,12 @@ export function can(actor: Actor, perm: Permission, m: Membership, isWorkspaceAd
   return roleRank[m.role] >= roleRank[minimumRole[perm]];
 }
 
-export function assertCan(actor: Actor, perm: Permission, m: Membership, isWorkspaceAdmin = false): void {
+export function assertCan(
+  actor: Actor,
+  perm: Permission,
+  m: Membership,
+  isWorkspaceAdmin = false,
+): void {
   if (can(actor, perm, m, isWorkspaceAdmin)) return;
   if (actor.kind === 'agent' && humanOnly.has(perm)) {
     throw new DomainError('HUMAN_APPROVAL_REQUIRED', 'Approval requires a human.', {
@@ -60,7 +78,8 @@ export function assertCan(actor: Actor, perm: Permission, m: Membership, isWorks
     });
   }
   if (actor.kind === 'agent') {
-    if (!m.agentScope) throw new DomainError('FORBIDDEN', 'This agent has no access to the project.');
+    if (!m.agentScope)
+      throw new DomainError('FORBIDDEN', 'This agent has no access to the project.');
     throw new DomainError('SCOPE_INSUFFICIENT', `Scope "${m.agentScope}" does not allow ${perm}.`, {
       hint: 'A token with scope "propose" is required. Ask a project admin for one.',
     });

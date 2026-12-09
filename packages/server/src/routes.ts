@@ -48,9 +48,13 @@ export function ifMatch(req: FastifyRequest): number | undefined {
   if (raw === undefined || raw === '') return undefined;
   const m = /^\s*(?:W\/)?"?(\d{1,15})"?\s*$/.exec(Array.isArray(raw) ? raw[0]! : raw);
   if (!m) {
-    throw new DomainError('VALIDATION_FAILED', 'If-Match must be the ETag of the object, e.g. "3".', {
-      hint: 'Use the ETag header (or the version field) from the last read.',
-    });
+    throw new DomainError(
+      'VALIDATION_FAILED',
+      'If-Match must be the ETag of the object, e.g. "3".',
+      {
+        hint: 'Use the ETag header (or the version field) from the last read.',
+      },
+    );
   }
   return Number(m[1]);
 }
@@ -68,21 +72,31 @@ const revisionParams = specParams.extend({ n: z.coerce.number().int().positive()
 const memberParams = projectParams.extend({ userId: z.uuid() });
 /** Payload-less POSTs: the UI sends `{}`; an empty body is accepted too. */
 const emptyBody = z.object({}).optional();
-const ifMatchHeader = z.looseObject({ 'if-match': z.string().optional().describe('"<version>" from the ETag of the last read') });
+const ifMatchHeader = z.looseObject({
+  'if-match': z.string().optional().describe('"<version>" from the ETag of the last read'),
+});
 
 export function registerApiRoutes(app: FastifyInstance, db: Db): void {
   const r = app.withTypeProvider<ZodTypeProvider>();
-  const ctx = (req: FastifyRequest): ServiceContext => ({ db, actor: requireActor(req), requestId: String(req.id) });
+  const ctx = (req: FastifyRequest): ServiceContext => ({
+    db,
+    actor: requireActor(req),
+    requestId: String(req.id),
+  });
   const P = '/api/v1/projects/:key';
   const S = `${P}/specs/:spec`;
 
-  r.get('/api/v1/users', { schema: { tags: ['users'], summary: 'Users of the workspace' } }, async (req) =>
-    page(await listUsers(ctx(req))),
+  r.get(
+    '/api/v1/users',
+    { schema: { tags: ['users'], summary: 'Users of the workspace' } },
+    async (req) => page(await listUsers(ctx(req))),
   );
 
   // Projects
-  r.get('/api/v1/projects', { schema: { tags: ['projects'], summary: 'Visible projects' } }, async (req) =>
-    page(await listProjects(ctx(req))),
+  r.get(
+    '/api/v1/projects',
+    { schema: { tags: ['projects'], summary: 'Visible projects' } },
+    async (req) => page(await listProjects(ctx(req))),
   );
   r.post(
     '/api/v1/projects',
@@ -93,11 +107,15 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
       return reply.code(201).send(p);
     },
   );
-  r.get(P, { schema: { tags: ['projects'], summary: 'Get a project', params: projectParams } }, async (req, reply) => {
-    const p = await getProject(ctx(req), req.params.key);
-    etag(reply, p.version);
-    return p;
-  });
+  r.get(
+    P,
+    { schema: { tags: ['projects'], summary: 'Get a project', params: projectParams } },
+    async (req, reply) => {
+      const p = await getProject(ctx(req), req.params.key);
+      etag(reply, p.version);
+      return p;
+    },
+  );
   r.patch(
     P,
     {
@@ -115,8 +133,10 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
       return p;
     },
   );
-  r.get(`${P}/members`, { schema: { tags: ['projects'], summary: 'Project members', params: projectParams } }, async (req) =>
-    page(await listMembers(ctx(req), req.params.key)),
+  r.get(
+    `${P}/members`,
+    { schema: { tags: ['projects'], summary: 'Project members', params: projectParams } },
+    async (req) => page(await listMembers(ctx(req), req.params.key)),
   );
   r.put(
     `${P}/members/:userId`,
@@ -153,11 +173,23 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
         querystring: z.object({ includeArchived: z.enum(['true', 'false']).optional() }),
       },
     },
-    async (req) => page(await listSpecs(ctx(req), req.params.key, { includeArchived: req.query.includeArchived === 'true' })),
+    async (req) =>
+      page(
+        await listSpecs(ctx(req), req.params.key, {
+          includeArchived: req.query.includeArchived === 'true',
+        }),
+      ),
   );
   r.post(
     `${P}/specs`,
-    { schema: { tags: ['specs'], summary: 'Create a spec (revision 1 = draft)', params: projectParams, body: createSpecSchema } },
+    {
+      schema: {
+        tags: ['specs'],
+        summary: 'Create a spec (revision 1 = draft)',
+        params: projectParams,
+        body: createSpecSchema,
+      },
+    },
     async (req, reply) => {
       const s = await createSpec(ctx(req), req.params.key, req.body);
       etag(reply, s.version);
@@ -191,7 +223,9 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
       },
     },
     async (req, reply) => {
-      const s = await getSpec(ctx(req), req.params.key, req.params.spec, { revision: toRef(req.query.revision) ?? 'approved' });
+      const s = await getSpec(ctx(req), req.params.key, req.params.spec, {
+        revision: toRef(req.query.revision) ?? 'approved',
+      });
       etag(reply, s.version);
       return s;
     },
@@ -208,7 +242,13 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
       },
     },
     async (req, reply) => {
-      const s = await updateSpecMeta(ctx(req), req.params.key, req.params.spec, req.body, ifMatch(req));
+      const s = await updateSpecMeta(
+        ctx(req),
+        req.params.key,
+        req.params.spec,
+        req.body,
+        ifMatch(req),
+      );
       etag(reply, s.version);
       return s;
     },
@@ -230,8 +270,10 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
       return s;
     },
   );
-  r.get(`${S}/revisions`, { schema: { tags: ['revisions'], summary: 'Revisions of a spec', params: specParams } }, async (req) =>
-    page(await listRevisions(ctx(req), req.params.key, req.params.spec)),
+  r.get(
+    `${S}/revisions`,
+    { schema: { tags: ['revisions'], summary: 'Revisions of a spec', params: specParams } },
+    async (req) => page(await listRevisions(ctx(req), req.params.key, req.params.spec)),
   );
   r.post(
     `${S}/revisions`,
@@ -245,7 +287,12 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
     },
     async (req, reply) => {
       const content = req.body?.content;
-      const s = await createDraft(ctx(req), req.params.key, req.params.spec, content ? { content } : {});
+      const s = await createDraft(
+        ctx(req),
+        req.params.key,
+        req.params.spec,
+        content ? { content } : {},
+      );
       etag(reply, s.revision.version);
       return reply.code(201).send(s);
     },
@@ -254,7 +301,9 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
     `${S}/revisions/:n`,
     { schema: { tags: ['revisions'], summary: 'Get a revision', params: revisionParams } },
     async (req, reply) => {
-      const s = await getSpec(ctx(req), req.params.key, req.params.spec, { revision: req.params.n });
+      const s = await getSpec(ctx(req), req.params.key, req.params.spec, {
+        revision: req.params.n,
+      });
       etag(reply, s.revision.version);
       return s;
     },
@@ -271,7 +320,14 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
       },
     },
     async (req, reply) => {
-      const s = await updateDraft(ctx(req), req.params.key, req.params.spec, req.params.n, req.body, ifMatch(req));
+      const s = await updateDraft(
+        ctx(req),
+        req.params.key,
+        req.params.spec,
+        req.params.n,
+        req.body,
+        ifMatch(req),
+      );
       etag(reply, s.revision.version);
       return s;
     },
@@ -308,10 +364,14 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
         tags: ['revisions'],
         summary: 'Structured diff between two revisions',
         params: specParams,
-        querystring: z.object({ from: z.coerce.number().int().positive(), to: z.coerce.number().int().positive() }),
+        querystring: z.object({
+          from: z.coerce.number().int().positive(),
+          to: z.coerce.number().int().positive(),
+        }),
       },
     },
-    async (req) => diffRevisions(ctx(req), req.params.key, req.params.spec, req.query.from, req.query.to),
+    async (req) =>
+      diffRevisions(ctx(req), req.params.key, req.params.spec, req.query.from, req.query.to),
   );
   r.get(
     `${S}/export`,
@@ -325,7 +385,12 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
       },
     },
     async (req, reply) => {
-      const out = await exportSpec(ctx(req), req.params.key, req.params.spec, toRef(req.query.revision));
+      const out = await exportSpec(
+        ctx(req),
+        req.params.key,
+        req.params.spec,
+        toRef(req.query.revision),
+      );
       const safe = out.filename.replace(/[^A-Za-z0-9._-]/g, '_');
       return reply
         .type('text/markdown; charset=utf-8')

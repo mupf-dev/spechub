@@ -41,7 +41,13 @@ export function LoginPage() {
           <p className="muted">{t('auth.devNote')}</p>
           <label>
             {t('auth.email')}
-            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoFocus
+            />
           </label>
           <label>
             {t('auth.name')}

@@ -19,7 +19,10 @@ import {
 } from './common.ts';
 
 /** Canonical section headings of the exchange format (ADR-1). */
-const SECTIONS: { key: Exclude<keyof SpecContent, 'requirements'> | 'requirements'; heading: string }[] = [
+const SECTIONS: {
+  key: Exclude<keyof SpecContent, 'requirements'> | 'requirements';
+  heading: string;
+}[] = [
   { key: 'context', heading: 'Context and Problem' },
   { key: 'goals', heading: 'Goals' },
   { key: 'nonGoals', heading: 'Non-Goals' },
@@ -28,7 +31,9 @@ const SECTIONS: { key: Exclude<keyof SpecContent, 'requirements'> | 'requirement
   { key: 'openQuestions', heading: 'Open Questions' },
 ];
 
-const statusByLabel = new Map(Object.entries(STATUS_LABEL).map(([k, v]) => [v, k as RevisionStatus]));
+const statusByLabel = new Map(
+  Object.entries(STATUS_LABEL).map(([k, v]) => [v, k as RevisionStatus]),
+);
 const priorityByLabel = new Map(Object.entries(PRIORITY_LABEL).map(([k, v]) => [v, k as Priority]));
 
 function block(heading: string, body: string): string {
@@ -59,10 +64,12 @@ export function renderSpec(doc: SpecDocument): string {
     }
     parts.push('## Requirements\n');
     for (const r of content.requirements) {
-      if (r.number === undefined) throw validation('Requirement without number cannot be exported.');
+      if (r.number === undefined)
+        throw validation('Requirement without number cannot be exported.');
       parts.push(block(`### REQ-${specNo}.${r.number} [${PRIORITY_LABEL[r.priority]}]`, r.text));
       for (const c of r.criteria) {
-        if (c.number === undefined) throw validation('Criterion without number cannot be exported.');
+        if (c.number === undefined)
+          throw validation('Criterion without number cannot be exported.');
         parts.push(block(`#### AC-${specNo}.${r.number}.${c.number}`, c.text));
       }
     }
@@ -79,10 +86,12 @@ export function parseSpec(source: string): SpecDocument {
   const status = statusByLabel.get(statusLabel);
   if (!status) throw validation(`Unknown status "${statusLabel}".`);
   const revision = Number(data.revision ?? 1);
-  if (!Number.isInteger(revision) || revision < 1) throw validation('revision must be a positive integer.');
+  if (!Number.isInteger(revision) || revision < 1)
+    throw validation('revision must be a positive integer.');
   const basedOnRaw = data.based_on;
   const basedOn = basedOnRaw === null || basedOnRaw === undefined ? null : Number(basedOnRaw);
-  if (basedOn !== null && !Number.isInteger(basedOn)) throw validation('based_on must be an integer or null.');
+  if (basedOn !== null && !Number.isInteger(basedOn))
+    throw validation('based_on must be an integer or null.');
 
   const content: SpecContent = {
     context: '',
@@ -124,13 +133,18 @@ export function parseSpec(source: string): SpecDocument {
 
 function parseRequirements(body: string, specNo: number): RequirementInput[] {
   const { preamble, blocks } = splitHeadings(body, 3);
-  if (normalizeBlock(preamble) !== '') throw validation('Text in "Requirements" must belong to a requirement (### REQ-…).');
+  if (normalizeBlock(preamble) !== '')
+    throw validation('Text in "Requirements" must belong to a requirement (### REQ-…).');
   const reqs: RequirementInput[] = [];
   const reqNumbers = new Set<number>();
   for (const b of blocks) {
     const m = /^REQ-(\d+)\.(\d+) \[(Must|Should|Could)\]$/.exec(b.heading);
-    if (!m) throw validation(`Invalid requirement heading "### ${b.heading}" (expected "REQ-${specNo}.<n> [Must|Should|Could]").`);
-    if (Number(m[1]) !== specNo) throw validation(`Requirement ${b.heading} does not belong to SPEC-${specNo}.`);
+    if (!m)
+      throw validation(
+        `Invalid requirement heading "### ${b.heading}" (expected "REQ-${specNo}.<n> [Must|Should|Could]").`,
+      );
+    if (Number(m[1]) !== specNo)
+      throw validation(`Requirement ${b.heading} does not belong to SPEC-${specNo}.`);
     const number = Number(m[2]);
     if (reqNumbers.has(number)) throw validation(`Duplicate requirement REQ-${specNo}.${number}.`);
     reqNumbers.add(number);
@@ -144,7 +158,8 @@ function parseRequirements(body: string, specNo: number): RequirementInput[] {
       return { number: Number(cm[3]), text: normalizeBlock(c.body) };
     });
     const acNumbers = new Set(criteria.map((c) => c.number));
-    if (acNumbers.size !== criteria.length) throw validation(`Duplicate criterion in REQ-${specNo}.${number}.`);
+    if (acNumbers.size !== criteria.length)
+      throw validation(`Duplicate criterion in REQ-${specNo}.${number}.`);
     reqs.push({
       number,
       priority: priorityByLabel.get(m[3]!)!,

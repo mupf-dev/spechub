@@ -56,7 +56,9 @@ export function Markdown({ source, className }: { source: string; className?: st
   const html = useMemo(() => renderMarkdown(source), [source]);
   if (!source.trim()) return <p className="muted empty">{t('common.empty')}</p>;
   // markdown-it runs with html: false and a link allowlist, so the output is safe to inject.
-  return <div className={`markdown ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    <div className={`markdown ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: html }} />
+  );
 }
 
 export function Loading() {

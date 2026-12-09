@@ -110,7 +110,9 @@ export async function up(db: Kysely<unknown>): Promise<void> {
       version int not null default 1,
       unique (spec_id, number)
     )`.execute(db);
-  await sql`create unique index one_approved_revision on spec_revisions(spec_id) where status = 'approved'`.execute(db);
+  await sql`create unique index one_approved_revision on spec_revisions(spec_id) where status = 'approved'`.execute(
+    db,
+  );
 
   await sql`
     create table requirement_counters (

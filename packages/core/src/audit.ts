@@ -47,7 +47,10 @@ export async function appendAudit(
     prev_hash: prev?.hash ?? null,
   };
   const hash = auditHash({ ...row, before: e.before ?? null, after: e.after ?? null });
-  await trx.insertInto('audit_log').values({ ...row, hash }).execute();
+  await trx
+    .insertInto('audit_log')
+    .values({ ...row, hash })
+    .execute();
 }
 
 /** Key-order independent JSON, so the hash can be recomputed from jsonb columns. */

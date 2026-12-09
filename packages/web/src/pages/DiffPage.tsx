@@ -28,27 +28,48 @@ export function DiffPage() {
     <>
       <nav className="crumbs" aria-label={t('nav.breadcrumb')}>
         <Link to="/projects">{t('nav.projects')}</Link> /{' '}
-        <Link to={`/projects/${encodeURIComponent(key)}`}>{key}</Link> / <Link to={base}>{spec}</Link> /{' '}
-        {t('diff.title')}
+        <Link to={`/projects/${encodeURIComponent(key)}`}>{key}</Link> /{' '}
+        <Link to={base}>{spec}</Link> / {t('diff.title')}
       </nav>
       <div className="page-head">
-        <h1>
-          {t('diff.heading', { spec, from, to })}
-        </h1>
+        <h1>{t('diff.heading', { spec, from, to })}</h1>
         <label className="inline">
-          <input type="checkbox" checked={changesOnly} onChange={(e) => setChangesOnly(e.target.checked)} />
+          <input
+            type="checkbox"
+            checked={changesOnly}
+            onChange={(e) => setChangesOnly(e.target.checked)}
+          />
           {t('diff.changesOnly')}
         </label>
       </div>
       <p className="muted small">
-        <Link to={`${base}?revision=${from}`}>r{from}</Link> → <Link to={`${base}?revision=${to}`}>r{to}</Link>
+        <Link to={`${base}?revision=${from}`}>r{from}</Link> →{' '}
+        <Link to={`${base}?revision=${to}`}>r{to}</Link>
       </p>
     </>
   );
 
-  if (!valid) return <section>{head}<p className="alert error">{t('diff.invalid')}</p></section>;
-  if (diff.isPending) return <section>{head}<Loading /></section>;
-  if (diff.error) return <section>{head}<ErrorBox error={diff.error} onRetry={() => void diff.refetch()} /></section>;
+  if (!valid)
+    return (
+      <section>
+        {head}
+        <p className="alert error">{t('diff.invalid')}</p>
+      </section>
+    );
+  if (diff.isPending)
+    return (
+      <section>
+        {head}
+        <Loading />
+      </section>
+    );
+  if (diff.error)
+    return (
+      <section>
+        {head}
+        <ErrorBox error={diff.error} onRetry={() => void diff.refetch()} />
+      </section>
+    );
 
   const d = changesOnly ? onlyChanged(diff.data) : diff.data;
   const counts = countChanges(diff.data);
@@ -111,10 +132,13 @@ function RequirementBlock({ r }: { r: RequirementDiff }) {
         <code>{r.key}</code> <ChangeBadge change={change} />{' '}
         {prioChanged ? (
           <span className="small">
-            <del>{priorityLabel(r.before!.priority)}</del> → <ins>{priorityLabel(r.after!.priority)}</ins>
+            <del>{priorityLabel(r.before!.priority)}</del> →{' '}
+            <ins>{priorityLabel(r.after!.priority)}</ins>
           </span>
         ) : (
-          (r.after ?? r.before) && <span className="badge">{priorityLabel((r.after ?? r.before)!.priority)}</span>
+          (r.after ?? r.before) && (
+            <span className="badge">{priorityLabel((r.after ?? r.before)!.priority)}</span>
+          )
         )}
       </h3>
       <TextDiff before={r.before?.text ?? null} after={r.after?.text ?? null} />

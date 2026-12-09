@@ -1,4 +1,10 @@
-import { ConfigError, createDb, ensureDefaultWorkspace, loadConfig, migrateToLatest } from '@spechub/core';
+import {
+  ConfigError,
+  createDb,
+  ensureDefaultWorkspace,
+  loadConfig,
+  migrateToLatest,
+} from '@spechub/core';
 import { buildApp } from './app.ts';
 import { seedSampleData } from './seed.ts';
 
@@ -28,7 +34,10 @@ async function main(): Promise<void> {
     await db.destroy();
     process.exit(1);
   }
-  if (config.DEV_LOGIN) app.log.warn('DEV_LOGIN is enabled: anyone can sign in with any e-mail address. Never use in production.');
+  if (config.DEV_LOGIN)
+    app.log.warn(
+      'DEV_LOGIN is enabled: anyone can sign in with any e-mail address. Never use in production.',
+    );
 
   let closing = false;
   const shutdown = async (signal: string) => {

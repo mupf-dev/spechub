@@ -11,7 +11,11 @@ import {
 
 export type DecisionStatus = 'proposed' | 'accepted' | 'rejected' | 'superseded';
 export type DecisionOption = { name: string; description: string; pros: string[]; cons: string[] };
-export type DecisionOrigin = { kind: 'human' | 'agent' | 'system'; actor: string; task: string | null };
+export type DecisionOrigin = {
+  kind: 'human' | 'agent' | 'system';
+  actor: string;
+  task: string | null;
+};
 
 export type DecisionDocument = {
   id: string; // ADR-<n>
@@ -37,7 +41,9 @@ export const DECISION_STATUS_LABEL: Record<DecisionStatus, string> = {
   rejected: 'Rejected',
   superseded: 'Superseded',
 };
-const statusByLabel = new Map(Object.entries(DECISION_STATUS_LABEL).map(([k, v]) => [v, k as DecisionStatus]));
+const statusByLabel = new Map(
+  Object.entries(DECISION_STATUS_LABEL).map(([k, v]) => [v, k as DecisionStatus]),
+);
 
 const SECTIONS = ['Context', 'Options', 'Decision', 'Consequences'] as const;
 
@@ -99,10 +105,12 @@ export function parseDecision(source: string): DecisionDocument {
   const status = statusByLabel.get(statusLabel);
   if (!status) throw validation(`Unknown decision status "${statusLabel}".`);
   const scope = asString(data.scope ?? 'project', 'scope');
-  if (scope !== 'project' && scope !== 'spec') throw validation('scope must be "project" or "spec".');
+  if (scope !== 'project' && scope !== 'spec')
+    throw validation('scope must be "project" or "spec".');
   const o = (data.origin ?? {}) as Record<string, unknown>;
   const originKind = asString(o.kind ?? 'human', 'origin.kind');
-  if (!['human', 'agent', 'system'].includes(originKind)) throw validation('origin.kind must be human, agent or system.');
+  if (!['human', 'agent', 'system'].includes(originKind))
+    throw validation('origin.kind must be human, agent or system.');
 
   const doc: DecisionDocument = {
     id,
@@ -132,7 +140,8 @@ export function parseDecision(source: string): DecisionDocument {
   }
   const seen = new Set<string>();
   for (const b of blocks) {
-    if (!(SECTIONS as readonly string[]).includes(b.heading)) throw validation(`Unknown section "## ${b.heading}".`);
+    if (!(SECTIONS as readonly string[]).includes(b.heading))
+      throw validation(`Unknown section "## ${b.heading}".`);
     if (seen.has(b.heading)) throw validation(`Duplicate section "## ${b.heading}".`);
     seen.add(b.heading);
     if (b.heading === 'Context') doc.context = normalizeBlock(b.body);
@@ -156,14 +165,19 @@ function parseList(text: string, what: string): string[] {
 
 function parseOptions(body: string): DecisionOption[] {
   const { preamble, blocks } = splitHeadings(body, 3);
-  if (normalizeBlock(preamble) !== '') throw validation('Text in "Options" must belong to an option (### name).');
+  if (normalizeBlock(preamble) !== '')
+    throw validation('Text in "Options" must belong to an option (### name).');
   return blocks.map((b) => {
     const text = normalizeBlock(b.body);
     const prosAt = text.search(/^\*\*Pros\*\*$/m);
     const consAt = text.search(/^\*\*Cons\*\*$/m);
-    if (consAt >= 0 && prosAt > consAt) throw validation(`Option "${b.heading}": **Pros** must come before **Cons**.`);
+    if (consAt >= 0 && prosAt > consAt)
+      throw validation(`Option "${b.heading}": **Pros** must come before **Cons**.`);
     const descEnd = [prosAt, consAt].filter((i) => i >= 0)[0] ?? text.length;
-    const pros = prosAt >= 0 ? parseList(text.slice(prosAt + 8, consAt >= 0 ? consAt : undefined), 'Pros') : [];
+    const pros =
+      prosAt >= 0
+        ? parseList(text.slice(prosAt + 8, consAt >= 0 ? consAt : undefined), 'Pros')
+        : [];
     const cons = consAt >= 0 ? parseList(text.slice(consAt + 8), 'Cons') : [];
     return { name: b.heading, description: normalizeBlock(text.slice(0, descEnd)), pros, cons };
   });

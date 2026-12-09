@@ -99,7 +99,9 @@ export const api = {
   project: (key: string) => request<ProjectView>(P(key)),
   updateProject: (
     key: string,
-    input: Partial<Pick<ProjectView, 'name' | 'description' | 'requiredApprovals' | 'authorMayApprove'>>,
+    input: Partial<
+      Pick<ProjectView, 'name' | 'description' | 'requiredApprovals' | 'authorMayApprove'>
+    >,
     version: number,
   ) => request<ProjectView>(P(key), { method: 'PATCH', body: input, ifMatch: version }),
   members: (key: string) => request<Page<MemberView>>(`${P(key)}/members`),
@@ -119,22 +121,33 @@ export const api = {
     }),
   spec: (key: string, spec: string, revision?: RevisionRef) =>
     request<SpecView>(`${S(key, spec)}${revision !== undefined ? `?revision=${revision}` : ''}`),
-  revision: (key: string, spec: string, n: number) => request<SpecView>(`${S(key, spec)}/revisions/${n}`),
-  revisions: (key: string, spec: string) => request<Page<RevisionSummary>>(`${S(key, spec)}/revisions`),
+  revision: (key: string, spec: string, n: number) =>
+    request<SpecView>(`${S(key, spec)}/revisions/${n}`),
+  revisions: (key: string, spec: string) =>
+    request<Page<RevisionSummary>>(`${S(key, spec)}/revisions`),
   createDraft: (key: string, spec: string) =>
     request<SpecView>(`${S(key, spec)}/revisions`, { method: 'POST', body: {} }),
   updateDraft: (key: string, spec: string, n: number, content: SpecContentInput, version: number) =>
-    request<SpecView>(`${S(key, spec)}/revisions/${n}`, { method: 'PUT', body: content, ifMatch: version }),
+    request<SpecView>(`${S(key, spec)}/revisions/${n}`, {
+      method: 'PUT',
+      body: content,
+      ifMatch: version,
+    }),
   transition: (
     key: string,
     spec: string,
     n: number,
     action: 'submit' | 'withdraw' | 'approve' | 'reject',
     version: number,
-  ) => request<SpecView>(`${S(key, spec)}/revisions/${n}/${action}`, { method: 'POST', ifMatch: version }),
+  ) =>
+    request<SpecView>(`${S(key, spec)}/revisions/${n}/${action}`, {
+      method: 'POST',
+      ifMatch: version,
+    }),
   archive: (key: string, spec: string, version: number) =>
     request<SpecView>(`${S(key, spec)}/archive`, { method: 'POST', ifMatch: version }),
   diff: (key: string, spec: string, from: number, to: number) =>
     request<SpecDiff>(`${S(key, spec)}/diff?from=${from}&to=${to}`),
-  exportUrl: (key: string, spec: string, revision: RevisionRef) => `${S(key, spec)}/export?revision=${revision}`,
+  exportUrl: (key: string, spec: string, revision: RevisionRef) =>
+    `${S(key, spec)}/export?revision=${revision}`,
 };

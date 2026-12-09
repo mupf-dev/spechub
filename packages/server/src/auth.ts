@@ -72,7 +72,12 @@ export function sessionResolver(config: Config, db: Db): AuthResolver {
  * authenticated by a bearer token (i.e. cookie or anonymous, incl. login/logout) must carry
  * `X-Requested-With: spechub`, which cross-site forms cannot set (ADR-6).
  */
-export function registerAuthHook(app: FastifyInstance, config: Config, db: Db, opts: AuthOptions): void {
+export function registerAuthHook(
+  app: FastifyInstance,
+  config: Config,
+  db: Db,
+  opts: AuthOptions,
+): void {
   const resolvers = [...(opts.resolvers ?? []), sessionResolver(config, db)];
   app.decorateRequest('auth', null);
   app.addHook('onRequest', async (req, reply) => {
@@ -84,19 +89,33 @@ export function registerAuthHook(app: FastifyInstance, config: Config, db: Db, o
       if (auth) break;
     }
     req.auth = auth;
-    if (!SAFE_METHODS.has(req.method) && auth?.via !== 'bearer' && req.headers[CSRF_HEADER] !== CSRF_VALUE) {
+    if (
+      !SAFE_METHODS.has(req.method) &&
+      auth?.via !== 'bearer' &&
+      req.headers[CSRF_HEADER] !== CSRF_VALUE
+    ) {
       return sendProblem(
         req,
         reply,
-        problem(403, 'CSRF_HEADER_MISSING', 'State-changing requests must carry the header X-Requested-With: spechub.', {
-          hint: 'Send X-Requested-With: spechub with every POST/PUT/PATCH/DELETE made with a session cookie.',
-        }),
+        problem(
+          403,
+          'CSRF_HEADER_MISSING',
+          'State-changing requests must carry the header X-Requested-With: spechub.',
+          {
+            hint: 'Send X-Requested-With: spechub with every POST/PUT/PATCH/DELETE made with a session cookie.',
+          },
+        ),
       );
     }
   });
 }
 
-function setSessionCookie(reply: FastifyReply, config: Config, token: string, expiresAt: Date): void {
+function setSessionCookie(
+  reply: FastifyReply,
+  config: Config,
+  token: string,
+  expiresAt: Date,
+): void {
   reply.setCookie(SESSION_COOKIE, token, {
     path: '/',
     httpOnly: true,
@@ -113,7 +132,12 @@ async function userView(db: Db, userId: string) {
     .where('id', '=', userId)
     .executeTakeFirst();
   if (!u) throw new DomainError('UNAUTHENTICATED', 'Unknown user.');
-  return { id: u.id, displayName: u.display_name, email: u.email, isWorkspaceAdmin: u.is_workspace_admin };
+  return {
+    id: u.id,
+    displayName: u.display_name,
+    email: u.email,
+    isWorkspaceAdmin: u.is_workspace_admin,
+  };
 }
 
 const meSchema = z.object({
@@ -131,8 +155,15 @@ function oidcClient(config: Config) {
   return () => {
     if (!pending) {
       const issuer = new URL(config.OIDC_ISSUER!);
-      const options: oidc.DiscoveryRequestOptions = issuer.protocol === 'http:' ? { execute: [oidc.allowInsecureRequests] } : {};
-      pending = oidc.discovery(issuer, config.OIDC_CLIENT_ID!, config.OIDC_CLIENT_SECRET, undefined, options);
+      const options: oidc.DiscoveryRequestOptions =
+        issuer.protocol === 'http:' ? { execute: [oidc.allowInsecureRequests] } : {};
+      pending = oidc.discovery(
+        issuer,
+        config.OIDC_CLIENT_ID!,
+        config.OIDC_CLIENT_SECRET,
+        undefined,
+        options,
+      );
       pending.catch(() => {
         pending = null;
       });
@@ -141,22 +172,36 @@ function oidcClient(config: Config) {
   };
 }
 
-export function registerAuthRoutes(app: FastifyInstance, config: Config, db: Db, opts: AuthOptions): void {
+export function registerAuthRoutes(
+  app: FastifyInstance,
+  config: Config,
+  db: Db,
+  opts: AuthOptions,
+): void {
   const r = app.withTypeProvider<ZodTypeProvider>();
   const tags = ['auth'];
   const redirectUri = new URL('/auth/callback', config.PUBLIC_URL).toString();
   const getOidc = config.oidcEnabled ? oidcClient(config) : null;
 
-  r.get('/auth/config', { schema: { tags, summary: 'Sign-in methods offered by the login page' } }, async () => ({
-    oidc: config.oidcEnabled,
-    devLogin: config.DEV_LOGIN,
-  }));
+  r.get(
+    '/auth/config',
+    { schema: { tags, summary: 'Sign-in methods offered by the login page' } },
+    async () => ({
+      oidc: config.oidcEnabled,
+      devLogin: config.DEV_LOGIN,
+    }),
+  );
 
-  r.get('/auth/me', { schema: { tags, summary: 'Current user', response: { 200: meSchema } } }, async (req) => {
-    const actor = requireActor(req);
-    if (actor.kind !== 'human') throw new DomainError('FORBIDDEN', 'Only humans have a user profile.');
-    return userView(db, actor.userId);
-  });
+  r.get(
+    '/auth/me',
+    { schema: { tags, summary: 'Current user', response: { 200: meSchema } } },
+    async (req) => {
+      const actor = requireActor(req);
+      if (actor.kind !== 'human')
+        throw new DomainError('FORBIDDEN', 'Only humans have a user profile.');
+      return userView(db, actor.userId);
+    },
+  );
 
   r.post(
     '/auth/dev-login',
@@ -164,7 +209,10 @@ export function registerAuthRoutes(app: FastifyInstance, config: Config, db: Db,
       schema: {
         tags,
         summary: 'Development login (only when DEV_LOGIN=true)',
-        body: z.object({ email: z.string().trim().email().max(320), displayName: z.string().trim().min(1).max(200) }),
+        body: z.object({
+          email: z.string().trim().email().max(320),
+          displayName: z.string().trim().min(1).max(200),
+        }),
         response: { 200: meSchema },
       },
       preValidation: async () => {
@@ -188,37 +236,50 @@ export function registerAuthRoutes(app: FastifyInstance, config: Config, db: Db,
     },
   );
 
-  r.post('/auth/logout', { schema: { tags, summary: 'End the session', body: emptyBody } }, async (req, reply) => {
-    const token = req.cookies[SESSION_COOKIE];
-    if (token) await deleteSession(db, token);
-    reply.clearCookie(SESSION_COOKIE, { path: '/', httpOnly: true, sameSite: 'lax', secure: isSecure(config) });
-    return reply.code(204).send();
-  });
+  r.post(
+    '/auth/logout',
+    { schema: { tags, summary: 'End the session', body: emptyBody } },
+    async (req, reply) => {
+      const token = req.cookies[SESSION_COOKIE];
+      if (token) await deleteSession(db, token);
+      reply.clearCookie(SESSION_COOKIE, {
+        path: '/',
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: isSecure(config),
+      });
+      return reply.code(204).send();
+    },
+  );
 
-  r.get('/auth/login', { schema: { tags, summary: 'Start the OIDC sign-in (redirect)' } }, async (_req, reply) => {
-    if (!getOidc) throw new DomainError('NOT_FOUND', 'OIDC sign-in is not configured.');
-    const client = await getOidc();
-    const verifier = oidc.randomPKCECodeVerifier();
-    const state = oidc.randomState();
-    const nonce = oidc.randomNonce();
-    const url = oidc.buildAuthorizationUrl(client, {
-      redirect_uri: redirectUri,
-      scope: config.OIDC_SCOPES,
-      code_challenge: await oidc.calculatePKCECodeChallenge(verifier),
-      code_challenge_method: 'S256',
-      state,
-      nonce,
-    });
-    reply.setCookie(OIDC_COOKIE, JSON.stringify({ verifier, state, nonce }), {
-      path: '/auth/callback',
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isSecure(config),
-      maxAge: OIDC_COOKIE_MAX_AGE_S,
-      signed: true,
-    });
-    return reply.redirect(url.href, 302);
-  });
+  r.get(
+    '/auth/login',
+    { schema: { tags, summary: 'Start the OIDC sign-in (redirect)' } },
+    async (_req, reply) => {
+      if (!getOidc) throw new DomainError('NOT_FOUND', 'OIDC sign-in is not configured.');
+      const client = await getOidc();
+      const verifier = oidc.randomPKCECodeVerifier();
+      const state = oidc.randomState();
+      const nonce = oidc.randomNonce();
+      const url = oidc.buildAuthorizationUrl(client, {
+        redirect_uri: redirectUri,
+        scope: config.OIDC_SCOPES,
+        code_challenge: await oidc.calculatePKCECodeChallenge(verifier),
+        code_challenge_method: 'S256',
+        state,
+        nonce,
+      });
+      reply.setCookie(OIDC_COOKIE, JSON.stringify({ verifier, state, nonce }), {
+        path: '/auth/callback',
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: isSecure(config),
+        maxAge: OIDC_COOKIE_MAX_AGE_S,
+        signed: true,
+      });
+      return reply.redirect(url.href, 302);
+    },
+  );
 
   r.get(
     '/auth/callback',
@@ -226,7 +287,9 @@ export function registerAuthRoutes(app: FastifyInstance, config: Config, db: Db,
       schema: {
         tags,
         summary: 'OIDC redirect target',
-        querystring: z.object({ code: z.string().optional(), state: z.string().optional() }).passthrough(),
+        querystring: z
+          .object({ code: z.string().optional(), state: z.string().optional() })
+          .passthrough(),
       },
     },
     async (req, reply) => {
@@ -235,28 +298,44 @@ export function registerAuthRoutes(app: FastifyInstance, config: Config, db: Db,
       const unsigned = raw ? req.unsignCookie(raw) : null;
       reply.clearCookie(OIDC_COOKIE, { path: '/auth/callback' });
       if (!unsigned?.valid || !unsigned.value) {
-        throw new DomainError('UNAUTHENTICATED', 'The sign-in attempt expired or was started in another browser.', {
-          hint: 'Start the sign-in again via /auth/login.',
-        });
+        throw new DomainError(
+          'UNAUTHENTICATED',
+          'The sign-in attempt expired or was started in another browser.',
+          {
+            hint: 'Start the sign-in again via /auth/login.',
+          },
+        );
       }
-      const pending = JSON.parse(unsigned.value) as { verifier: string; state: string; nonce: string };
+      const pending = JSON.parse(unsigned.value) as {
+        verifier: string;
+        state: string;
+        nonce: string;
+      };
       const client = await getOidc();
       let claims: oidc.IDToken | undefined;
       try {
-        const tokens = await oidc.authorizationCodeGrant(client, new URL(req.url, config.PUBLIC_URL), {
-          pkceCodeVerifier: pending.verifier,
-          expectedState: pending.state,
-          expectedNonce: pending.nonce,
-          idTokenExpected: true,
-        });
+        const tokens = await oidc.authorizationCodeGrant(
+          client,
+          new URL(req.url, config.PUBLIC_URL),
+          {
+            pkceCodeVerifier: pending.verifier,
+            expectedState: pending.state,
+            expectedNonce: pending.nonce,
+            idTokenExpected: true,
+          },
+        );
         claims = tokens.claims();
       } catch (err) {
-        req.log.warn({ errName: (err as Error).name, errCode: (err as { code?: string }).code }, 'oidc callback failed');
+        req.log.warn(
+          { errName: (err as Error).name, errCode: (err as { code?: string }).code },
+          'oidc callback failed',
+        );
         throw new DomainError('UNAUTHENTICATED', 'Sign-in failed at the identity provider.', {
           hint: 'Start the sign-in again via /auth/login.',
         });
       }
-      if (!claims) throw new DomainError('UNAUTHENTICATED', 'The identity provider returned no ID token.');
+      if (!claims)
+        throw new DomainError('UNAUTHENTICATED', 'The identity provider returned no ID token.');
       const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
       const upn = str(claims.preferred_username);
       const email = str(claims.email) ?? (upn?.includes('@') ? upn : null);

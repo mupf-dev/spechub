@@ -10,7 +10,8 @@ import { t } from '../i18n';
 type Tab = 'specs' | 'members' | 'settings';
 const TABS: Tab[] = ['specs', 'members', 'settings'];
 
-const canWrite = (r: ProjectRole | null) => r === 'admin' || r === 'maintainer' || r === 'contributor';
+const canWrite = (r: ProjectRole | null) =>
+  r === 'admin' || r === 'maintainer' || r === 'contributor';
 const isMaintainer = (r: ProjectRole | null) => r === 'admin' || r === 'maintainer';
 
 export function ProjectPage() {
@@ -18,7 +19,8 @@ export function ProjectPage() {
   const [params, setParams] = useSearchParams();
   const tab: Tab = TABS.includes(params.get('tab') as Tab) ? (params.get('tab') as Tab) : 'specs';
   const project = useQuery({ queryKey: ['project', key], queryFn: () => api.project(key) });
-  const selectTab = (next: Tab) => setParams(next === 'specs' ? {} : { tab: next }, { replace: true });
+  const selectTab = (next: Tab) =>
+    setParams(next === 'specs' ? {} : { tab: next }, { replace: true });
 
   useShortcuts(
     [
@@ -30,7 +32,8 @@ export function ProjectPage() {
   );
 
   if (project.isPending) return <Loading />;
-  if (project.error) return <ErrorBox error={project.error} onRetry={() => void project.refetch()} />;
+  if (project.error)
+    return <ErrorBox error={project.error} onRetry={() => void project.refetch()} />;
   const p = project.data;
 
   return (
@@ -61,7 +64,8 @@ export function ProjectPage() {
             onKeyDown={(e) => {
               const i = TABS.indexOf(tab);
               if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-                const next = TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]!;
+                const next =
+                  TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]!;
                 selectTab(next);
                 document.getElementById(`tab-${next}`)?.focus();
               }
@@ -87,7 +91,10 @@ function SpecsTab({ project }: { project: ProjectView }) {
   const [archived, setArchived] = useState(false);
   const [creating, setCreating] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  const specs = useQuery({ queryKey: ['specs', key, archived], queryFn: () => api.specs(key, archived) });
+  const specs = useQuery({
+    queryKey: ['specs', key, archived],
+    queryFn: () => api.specs(key, archived),
+  });
   const importMd = useMutation({
     mutationFn: async (file: File) => api.importSpec(key, await file.text()),
     onSuccess: async (s) => {
@@ -97,7 +104,9 @@ function SpecsTab({ project }: { project: ProjectView }) {
   });
 
   useShortcuts(
-    canWrite(project.myRole) ? [{ keys: 'n', label: 'shortcuts.newSpec', run: () => setCreating(true) }] : [],
+    canWrite(project.myRole)
+      ? [{ keys: 'n', label: 'shortcuts.newSpec', run: () => setCreating(true) }]
+      : [],
     [project.myRole],
   );
 
@@ -111,7 +120,11 @@ function SpecsTab({ project }: { project: ProjectView }) {
         )}
         {isMaintainer(project.myRole) && (
           <>
-            <button type="button" onClick={() => fileInput.current?.click()} disabled={importMd.isPending}>
+            <button
+              type="button"
+              onClick={() => fileInput.current?.click()}
+              disabled={importMd.isPending}
+            >
               {t('specs.import')}
             </button>
             <input
@@ -128,7 +141,11 @@ function SpecsTab({ project }: { project: ProjectView }) {
           </>
         )}
         <label className="inline">
-          <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />
+          <input
+            type="checkbox"
+            checked={archived}
+            onChange={(e) => setArchived(e.target.checked)}
+          />
           {t('specs.showArchived')}
         </label>
       </div>
@@ -156,12 +173,16 @@ function SpecsTab({ project }: { project: ProjectView }) {
               {specs.data.items.map((s) => (
                 <tr key={s.key} className={s.archived ? 'archived' : undefined}>
                   <td>
-                    <Link to={`/projects/${encodeURIComponent(key)}/specs/${encodeURIComponent(s.key)}`}>
+                    <Link
+                      to={`/projects/${encodeURIComponent(key)}/specs/${encodeURIComponent(s.key)}`}
+                    >
                       <code>{s.key}</code>
                     </Link>
                   </td>
                   <td>
-                    <Link to={`/projects/${encodeURIComponent(key)}/specs/${encodeURIComponent(s.key)}`}>
+                    <Link
+                      to={`/projects/${encodeURIComponent(key)}/specs/${encodeURIComponent(s.key)}`}
+                    >
                       {s.title}
                     </Link>
                     {s.archived && <span className="badge archived">{t('spec.archived')}</span>}
@@ -174,7 +195,9 @@ function SpecsTab({ project }: { project: ProjectView }) {
                       </span>
                     ))}
                   </td>
-                  <td>{s.latestApprovedRevision !== null ? `r${s.latestApprovedRevision}` : '–'}</td>
+                  <td>
+                    {s.latestApprovedRevision !== null ? `r${s.latestApprovedRevision}` : '–'}
+                  </td>
                   <td>
                     r{s.latestRevision} <StatusBadge status={s.latestStatus} />
                   </td>
@@ -221,7 +244,13 @@ function CreateSpec({ projectKey, onDone }: { projectKey: string; onDone: () => 
       <h2>{t('specs.new')}</h2>
       <label>
         {t('spec.title')}
-        <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={300} autoFocus />
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          required
+          maxLength={300}
+          autoFocus
+        />
       </label>
       <label>
         {t('spec.owner')}
@@ -229,7 +258,11 @@ function CreateSpec({ projectKey, onDone }: { projectKey: string; onDone: () => 
       </label>
       <label>
         {t('spec.tags')}
-        <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder={t('specs.tagsHint')} />
+        <input
+          value={tags}
+          onChange={(e) => setTags(e.target.value)}
+          placeholder={t('specs.tagsHint')}
+        />
       </label>
       <ErrorBox error={create.error} />
       <div className="actions">
@@ -264,7 +297,8 @@ function MembersTab({ project }: { project: ProjectView }) {
   });
 
   if (members.isPending) return <Loading />;
-  if (members.error) return <ErrorBox error={members.error} onRetry={() => void members.refetch()} />;
+  if (members.error)
+    return <ErrorBox error={members.error} onRetry={() => void members.refetch()} />;
   const memberIds = new Set(members.data.items.map((m) => m.userId));
   const candidates = (users.data?.items ?? []).filter((u) => !memberIds.has(u.id));
 
@@ -291,7 +325,9 @@ function MembersTab({ project }: { project: ProjectView }) {
                     value={m.role}
                     aria-label={t('members.roleFor', { name: m.displayName })}
                     disabled={setRole.isPending}
-                    onChange={(e) => setRole.mutate({ userId: m.userId, role: e.target.value as ProjectRole })}
+                    onChange={(e) =>
+                      setRole.mutate({ userId: m.userId, role: e.target.value as ProjectRole })
+                    }
                   >
                     {ROLES.map((r) => (
                       <option key={r} value={r}>
@@ -327,7 +363,11 @@ function MembersTab({ project }: { project: ProjectView }) {
           className="toolbar"
           onSubmit={(e) => {
             e.preventDefault();
-            if (newUser) setRole.mutate({ userId: newUser, role: newRole }, { onSuccess: () => setNewUser('') });
+            if (newUser)
+              setRole.mutate(
+                { userId: newUser, role: newRole },
+                { onSuccess: () => setNewUser('') },
+              );
           }}
         >
           <label className="inline">
@@ -342,7 +382,11 @@ function MembersTab({ project }: { project: ProjectView }) {
               ))}
             </select>
           </label>
-          <select value={newRole} onChange={(e) => setNewRole(e.target.value as ProjectRole)} aria-label={t('members.role')}>
+          <select
+            value={newRole}
+            onChange={(e) => setNewRole(e.target.value as ProjectRole)}
+            aria-label={t('members.role')}
+          >
             {ROLES.map((r) => (
               <option key={r} value={r}>
                 {roleLabel(r)}
@@ -371,7 +415,12 @@ function SettingsTab({ project }: { project: ProjectView }) {
     mutationFn: () =>
       api.updateProject(
         project.key,
-        { name: name.trim(), description, requiredApprovals: required, authorMayApprove: authorMay },
+        {
+          name: name.trim(),
+          description,
+          requiredApprovals: required,
+          authorMayApprove: authorMay,
+        },
         project.version,
       ),
     onSuccess: (p) => {
@@ -382,7 +431,10 @@ function SettingsTab({ project }: { project: ProjectView }) {
   });
   const stale = save.error instanceof ApiError && save.error.status === 412;
   const reload = async () => {
-    const fresh = await qc.fetchQuery({ queryKey: ['project', project.key], queryFn: () => api.project(project.key) });
+    const fresh = await qc.fetchQuery({
+      queryKey: ['project', project.key],
+      queryFn: () => api.project(project.key),
+    });
     setName(fresh.name);
     setDescription(fresh.description);
     setRequired(fresh.requiredApprovals);
@@ -421,7 +473,11 @@ function SettingsTab({ project }: { project: ProjectView }) {
           />
         </label>
         <label className="inline">
-          <input type="checkbox" checked={authorMay} onChange={(e) => setAuthorMay(e.target.checked)} />
+          <input
+            type="checkbox"
+            checked={authorMay}
+            onChange={(e) => setAuthorMay(e.target.checked)}
+          />
           {t('settings.authorMayApprove')}
         </label>
         {stale ? (

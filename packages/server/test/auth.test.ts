@@ -30,10 +30,21 @@ describe('auth', () => {
     expect(cookie.secure).toBeFalsy(); // PUBLIC_URL is http in tests
     expect(cookie.path).toBe('/');
 
-    const s = { cookie: `spechub_session=${cookie.value}`, token: cookie.value, id: '', email, displayName: 'Dora' };
+    const s = {
+      cookie: `spechub_session=${cookie.value}`,
+      token: cookie.value,
+      id: '',
+      email,
+      displayName: 'Dora',
+    };
     const me = await call(app, s, 'GET', '/auth/me');
     expect(me.statusCode).toBe(200);
-    expect(me.json()).toEqual({ id: login.json().id, displayName: 'Dora', email, isWorkspaceAdmin: false });
+    expect(me.json()).toEqual({
+      id: login.json().id,
+      displayName: 'Dora',
+      email,
+      isWorkspaceAdmin: false,
+    });
 
     // Same e-mail again = same user (issuer dev-login, subject = e-mail).
     const again = await devLogin(app, 'x').then(() =>
@@ -82,11 +93,19 @@ describe('auth', () => {
     expectProblem(res, 404, 'NOT_FOUND');
     // Also without a valid body: the route does not reveal anything.
     expectProblem(
-      await app.inject({ method: 'POST', url: '/auth/dev-login', headers: { 'x-requested-with': 'spechub' }, payload: {} }),
+      await app.inject({
+        method: 'POST',
+        url: '/auth/dev-login',
+        headers: { 'x-requested-with': 'spechub' },
+        payload: {},
+      }),
       404,
       'NOT_FOUND',
     );
-    expect((await app.inject({ method: 'GET', url: '/auth/config' })).json()).toEqual({ oidc: false, devLogin: false });
+    expect((await app.inject({ method: 'GET', url: '/auth/config' })).json()).toEqual({
+      oidc: false,
+      devLogin: false,
+    });
     await app.close();
   });
 
@@ -98,8 +117,12 @@ describe('auth', () => {
       headers: { 'x-requested-with': 'spechub' },
       payload: { email: 'not-an-email', displayName: '' },
     });
-    const p = expectProblem(res, 400, 'VALIDATION_FAILED') as unknown as { issues: { path: string }[] };
-    expect(p.issues.map((i) => i.path)).toEqual(expect.arrayContaining(['body.email', 'body.displayName']));
+    const p = expectProblem(res, 400, 'VALIDATION_FAILED') as unknown as {
+      issues: { path: string }[];
+    };
+    expect(p.issues.map((i) => i.path)).toEqual(
+      expect.arrayContaining(['body.email', 'body.displayName']),
+    );
     await app.close();
   });
 
@@ -107,19 +130,32 @@ describe('auth', () => {
     const { app } = await makeApp();
     const s = await devLogin(app, 'Csrf');
     const key = projectKey();
-    const blocked = await call(app, s, 'POST', '/api/v1/projects', { body: { key, name: 'Csrf' }, csrf: false });
+    const blocked = await call(app, s, 'POST', '/api/v1/projects', {
+      body: { key, name: 'Csrf' },
+      csrf: false,
+    });
     const p = expectProblem(blocked, 403, 'CSRF_HEADER_MISSING');
     expect(p.hint).toMatch(/X-Requested-With/);
     expectProblem(
-      await call(app, s, 'POST', '/api/v1/projects', { body: { key, name: 'Csrf' }, headers: { 'x-requested-with': 'XMLHttpRequest' }, csrf: false }),
+      await call(app, s, 'POST', '/api/v1/projects', {
+        body: { key, name: 'Csrf' },
+        headers: { 'x-requested-with': 'XMLHttpRequest' },
+        csrf: false,
+      }),
       403,
       'CSRF_HEADER_MISSING',
     );
     // Logout and login are state-changing too.
-    expectProblem(await call(app, s, 'POST', '/auth/logout', { csrf: false }), 403, 'CSRF_HEADER_MISSING');
+    expectProblem(
+      await call(app, s, 'POST', '/auth/logout', { csrf: false }),
+      403,
+      'CSRF_HEADER_MISSING',
+    );
     // Reads need no header; with the header the write succeeds.
     expect((await call(app, s, 'GET', '/api/v1/projects')).statusCode).toBe(200);
-    expect((await call(app, s, 'POST', '/api/v1/projects', { body: { key, name: 'Csrf' } })).statusCode).toBe(201);
+    expect(
+      (await call(app, s, 'POST', '/api/v1/projects', { body: { key, name: 'Csrf' } })).statusCode,
+    ).toBe(201);
     await app.close();
   });
 
@@ -127,7 +163,13 @@ describe('auth', () => {
     const { app } = await makeApp();
     expectProblem(await call(app, null, 'GET', '/api/v1/projects'), 401, 'UNAUTHENTICATED');
     expectProblem(await call(app, null, 'GET', '/api/v1/users'), 401, 'UNAUTHENTICATED');
-    const forged = { cookie: 'spechub_session=forged', token: 'forged', id: '', email: '', displayName: '' };
+    const forged = {
+      cookie: 'spechub_session=forged',
+      token: 'forged',
+      id: '',
+      email: '',
+      displayName: '',
+    };
     expectProblem(await call(app, forged, 'GET', '/api/v1/projects'), 401, 'UNAUTHENTICATED');
     await app.close();
   });
@@ -137,8 +179,12 @@ describe('auth', () => {
     const s = await devLogin(app, 'Logger');
     const key = projectKey();
     const marker = `secret-content-${Date.now()}`;
-    await call(app, s, 'POST', '/api/v1/projects', { body: { key, name: 'Logs', description: marker } });
-    await call(app, s, 'GET', `/api/v1/projects/${key}`, { headers: { authorization: 'Bearer sh_abc_supersecret' } });
+    await call(app, s, 'POST', '/api/v1/projects', {
+      body: { key, name: 'Logs', description: marker },
+    });
+    await call(app, s, 'GET', `/api/v1/projects/${key}`, {
+      headers: { authorization: 'Bearer sh_abc_supersecret' },
+    });
     await call(app, s, 'GET', '/auth/me');
     await call(app, s, 'POST', '/auth/logout');
     const text = logs.text;

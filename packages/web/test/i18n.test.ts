@@ -18,10 +18,13 @@ describe('message catalogues', () => {
   });
 
   it('covers every revision status, role, priority and change kind', () => {
-    for (const s of ['draft', 'in_review', 'approved', 'superseded', 'rejected']) expect(de).toHaveProperty([`status.${s}`]);
-    for (const r of ['admin', 'maintainer', 'contributor', 'reader']) expect(de).toHaveProperty([`role.${r}`]);
+    for (const s of ['draft', 'in_review', 'approved', 'superseded', 'rejected'])
+      expect(de).toHaveProperty([`status.${s}`]);
+    for (const r of ['admin', 'maintainer', 'contributor', 'reader'])
+      expect(de).toHaveProperty([`role.${r}`]);
     for (const p of ['must', 'should', 'could']) expect(de).toHaveProperty([`priority.${p}`]);
-    for (const c of ['added', 'removed', 'changed', 'unchanged', 'criteria']) expect(de).toHaveProperty([`change.${c}`]);
+    for (const c of ['added', 'removed', 'changed', 'unchanged', 'criteria'])
+      expect(de).toHaveProperty([`change.${c}`]);
   });
 
   it('format replaces known placeholders and keeps unknown ones', () => {

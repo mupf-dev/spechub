@@ -3,15 +3,19 @@ import { validation } from '../errors.ts';
 
 /** Normalise line endings and trim blank lines around a block; keeps inner formatting. */
 export function normalizeBlock(text: string): string {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/[ \t]+$/, ''));
+  const lines = text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((l) => l.replace(/[ \t]+$/, ''));
   while (lines.length && lines[0] === '') lines.shift();
   while (lines.length && lines[lines.length - 1] === '') lines.pop();
   return lines.join('\n');
 }
 
 export function splitFrontMatter(source: string): { data: Record<string, unknown>; body: string } {
-  const text = source.replace(/\r\n?/g, '\n').replace(/^﻿/, '');
-  if (!text.startsWith('---\n')) throw validation('Missing YAML front matter (file must start with ---).');
+  const text = source.replace(/\r\n?/g, '\n').replace(/^\uFEFF/, '');
+  if (!text.startsWith('---\n'))
+    throw validation('Missing YAML front matter (file must start with ---).');
   const end = text.indexOf('\n---\n', 3);
   if (end < 0) throw validation('Unterminated YAML front matter.');
   let data: unknown;
@@ -20,7 +24,8 @@ export function splitFrontMatter(source: string): { data: Record<string, unknown
   } catch (e) {
     throw validation(`Invalid YAML front matter: ${(e as Error).message}`);
   }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw validation('Front matter must be a mapping.');
+  if (!data || typeof data !== 'object' || Array.isArray(data))
+    throw validation('Front matter must be a mapping.');
   return { data: data as Record<string, unknown>, body: text.slice(end + 5) };
 }
 

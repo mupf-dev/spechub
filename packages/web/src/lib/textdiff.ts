@@ -14,7 +14,8 @@ export function lineDiff(before: string | null, after: string | null): LineOp[] 
   const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
-      lcs[i]![j] = a[i] === b[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
+      lcs[i]![j] =
+        a[i] === b[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
     }
   }
   const out: LineOp[] = [];
@@ -39,7 +40,11 @@ export function lineDiff(before: string | null, after: string | null): LineOp[] 
 export type DiffCounts = Record<ChangeKind, number>;
 
 /** Counts of changes over sections, requirements and criteria. */
-export function countChanges(d: SpecDiff): { sections: DiffCounts; requirements: DiffCounts; criteria: DiffCounts } {
+export function countChanges(d: SpecDiff): {
+  sections: DiffCounts;
+  requirements: DiffCounts;
+  criteria: DiffCounts;
+} {
   const zero = (): DiffCounts => ({ added: 0, removed: 0, changed: 0, unchanged: 0 });
   const sections = zero();
   const requirements = zero();
@@ -56,7 +61,9 @@ export function countChanges(d: SpecDiff): { sections: DiffCounts; requirements:
  * Effective change of a requirement row for display: a requirement whose own text is
  * unchanged but whose criteria changed is shown as "changed (criteria)".
  */
-export function requirementDisplayChange(r: SpecDiff['requirements'][number]): ChangeKind | 'criteria' {
+export function requirementDisplayChange(
+  r: SpecDiff['requirements'][number],
+): ChangeKind | 'criteria' {
   if (r.change !== 'unchanged') return r.change;
   return r.criteria.some((c) => c.change !== 'unchanged') ? 'criteria' : 'unchanged';
 }

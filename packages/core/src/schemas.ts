@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
 /** Input schemas shared by REST, MCP and import (ADR-3). */
-export const projectKeySchema = z.string().regex(/^[A-Z][A-Z0-9]{1,15}$/, 'Key: 2–16 characters, A–Z and 0–9, starting with a letter');
+export const projectKeySchema = z
+  .string()
+  .regex(/^[A-Z][A-Z0-9]{1,15}$/, 'Key: 2–16 characters, A–Z and 0–9, starting with a letter');
 
 export const createProjectSchema = z.object({
   key: projectKeySchema,
@@ -47,7 +49,12 @@ export const createSpecSchema = z.object({
   owner: z.string().max(200).optional(),
   tags: z.array(z.string().trim().min(1).max(50)).max(30).default([]),
   content: specContentSchema.default({
-    context: '', goals: '', nonGoals: '', constraints: '', openQuestions: '', requirements: [],
+    context: '',
+    goals: '',
+    nonGoals: '',
+    constraints: '',
+    openQuestions: '',
+    requirements: [],
   }),
 });
 

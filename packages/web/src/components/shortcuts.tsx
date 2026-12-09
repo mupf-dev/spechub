@@ -63,7 +63,9 @@ export function ShortcutProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={registry.current}>
       {children}
-      {helpOpen && <HelpOverlay shortcuts={registry.current.list()} onClose={() => setHelpOpen(false)} />}
+      {helpOpen && (
+        <HelpOverlay shortcuts={registry.current.list()} onClose={() => setHelpOpen(false)} />
+      )}
     </Ctx.Provider>
   );
 }

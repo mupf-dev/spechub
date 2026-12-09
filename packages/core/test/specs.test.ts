@@ -57,8 +57,13 @@ beforeEach(async () => {
 });
 
 /** Spec with revision 1 approved (author: contributor, approver: maintainer). */
-async function approvedSpec(requirements: Req[] = [req('A', ['a1']), req('B'), req('C', ['c1'])]): Promise<SpecView> {
-  const s = await createSpec(ctx(t.contributor), t.key, { title: 'Spec', content: { requirements } });
+async function approvedSpec(
+  requirements: Req[] = [req('A', ['a1']), req('B'), req('C', ['c1'])],
+): Promise<SpecView> {
+  const s = await createSpec(ctx(t.contributor), t.key, {
+    title: 'Spec',
+    content: { requirements },
+  });
   await submitRevision(ctx(t.contributor), t.key, s.key, 1, 1);
   return approveRevision(ctx(t.maintainer), t.key, s.key, 1, 2);
 }
@@ -79,11 +84,30 @@ describe('spec creation and stable IDs', () => {
       archived: false,
       version: 1,
       latestApprovedRevision: null,
-      revision: { number: 1, status: 'draft', basedOn: null, baseOutdated: false, approved: false, author: 'Carl', authorKind: 'human', version: 1, approvedBy: [] },
+      revision: {
+        number: 1,
+        status: 'draft',
+        basedOn: null,
+        baseOutdated: false,
+        approved: false,
+        author: 'Carl',
+        authorKind: 'human',
+        version: 1,
+        approvedBy: [],
+      },
     });
     expect(s.content.context).toBe('Why');
     expect(s.content.requirements).toEqual([
-      { key: 'REQ-1.1', number: 1, priority: 'must', text: 'R1', criteria: [{ key: 'AC-1.1.1', number: 1, text: 'x' }, { key: 'AC-1.1.2', number: 2, text: 'y' }] },
+      {
+        key: 'REQ-1.1',
+        number: 1,
+        priority: 'must',
+        text: 'R1',
+        criteria: [
+          { key: 'AC-1.1.1', number: 1, text: 'x' },
+          { key: 'AC-1.1.2', number: 2, text: 'y' },
+        ],
+      },
       { key: 'REQ-1.2', number: 2, priority: 'must', text: 'R2', criteria: [] },
     ]);
   });
@@ -95,19 +119,34 @@ describe('spec creation and stable IDs', () => {
   });
 
   it('numbers in the input of a new spec are rejected (nothing to refer to)', async () => {
-    await expectCode(createSpec(ctx(t.contributor), t.key, { title: 'x', content: { requirements: [req('A', [], 1)] } }), 'VALIDATION_FAILED');
+    await expectCode(
+      createSpec(ctx(t.contributor), t.key, {
+        title: 'x',
+        content: { requirements: [req('A', [], 1)] },
+      }),
+      'VALIDATION_FAILED',
+    );
   });
 
   it('AC-1.4.1: an acceptance criterion needs a requirement; empty texts are rejected', async () => {
     await expectCode(
-      createSpec(ctx(t.contributor), t.key, { title: 'x', content: { criteria: [{ text: 'orphan' }] } as never }),
+      createSpec(ctx(t.contributor), t.key, {
+        title: 'x',
+        content: { criteria: [{ text: 'orphan' }] } as never,
+      }),
       'VALIDATION_FAILED',
     );
-    await expectCode(createSpec(ctx(t.contributor), t.key, { title: 'x', content: { requirements: [req('  ')] } }), 'VALIDATION_FAILED');
+    await expectCode(
+      createSpec(ctx(t.contributor), t.key, { title: 'x', content: { requirements: [req('  ')] } }),
+      'VALIDATION_FAILED',
+    );
   });
 
   it('AC-1.4.2: criteria without Given/When/Then are accepted', async () => {
-    const s = await createSpec(ctx(t.contributor), t.key, { title: 'x', content: { requirements: [req('A', ['just text'])] } });
+    const s = await createSpec(ctx(t.contributor), t.key, {
+      title: 'x',
+      content: { requirements: [req('A', ['just text'])] },
+    });
     expect(s.content.requirements[0]!.criteria[0]!.text).toBe('just text');
   });
 
@@ -118,7 +157,9 @@ describe('spec creation and stable IDs', () => {
     const three = await createSpec(ctx(t.contributor), t.key, { title: 'three' });
     expect(three.key).toBe('SPEC-3');
     expect((await listSpecs(ctx(t.reader), t.key)).map((s) => s.key)).toEqual(['SPEC-1', 'SPEC-3']);
-    expect((await listSpecs(ctx(t.reader), t.key, { includeArchived: true })).map((s) => s.key)).toEqual(['SPEC-1', 'SPEC-2', 'SPEC-3']);
+    expect(
+      (await listSpecs(ctx(t.reader), t.key, { includeArchived: true })).map((s) => s.key),
+    ).toEqual(['SPEC-1', 'SPEC-2', 'SPEC-3']);
   });
 
   it('AC-1.3.1: a deleted requirement number is not reused; parallel drafts never share new numbers', async () => {
@@ -132,17 +173,37 @@ describe('spec creation and stable IDs', () => {
     const u2 = await updateDraft(ctx(t.contributor), t.key, v1.key, 2, input, 1);
     expect(keys(u2)).toEqual(['REQ-1.1', 'REQ-1.2', 'REQ-1.4']);
 
-    const d3 = await createDraft(ctx(t.maintainer), t.key, v1.key, { content: { requirements: [req('E')] } });
+    const d3 = await createDraft(ctx(t.maintainer), t.key, v1.key, {
+      content: { requirements: [req('E')] },
+    });
     expect(keys(d3)).toEqual(['REQ-1.5']);
     // Re-adding a removed number that exists in the base is allowed; an unknown one is not.
     const again = asInput(u2);
     again.requirements!.push(req('C again', [], 3));
-    expect(keys(await updateDraft(ctx(t.contributor), t.key, v1.key, 2, again, 2))).toEqual(['REQ-1.1', 'REQ-1.2', 'REQ-1.4', 'REQ-1.3']);
-    await expectCode(updateDraft(ctx(t.contributor), t.key, v1.key, 2, { requirements: [req('X', [], 99)] }, 3), 'VALIDATION_FAILED');
-    // REQ-1.5 lives only in draft 3, not in draft 2 or its base.
-    await expectCode(updateDraft(ctx(t.contributor), t.key, v1.key, 2, { requirements: [req('X', [], 5)] }, 3), 'VALIDATION_FAILED');
+    expect(keys(await updateDraft(ctx(t.contributor), t.key, v1.key, 2, again, 2))).toEqual([
+      'REQ-1.1',
+      'REQ-1.2',
+      'REQ-1.4',
+      'REQ-1.3',
+    ]);
     await expectCode(
-      updateDraft(ctx(t.contributor), t.key, v1.key, 2, { requirements: [req('X', [], 1), req('Y', [], 1)] }, 3),
+      updateDraft(ctx(t.contributor), t.key, v1.key, 2, { requirements: [req('X', [], 99)] }, 3),
+      'VALIDATION_FAILED',
+    );
+    // REQ-1.5 lives only in draft 3, not in draft 2 or its base.
+    await expectCode(
+      updateDraft(ctx(t.contributor), t.key, v1.key, 2, { requirements: [req('X', [], 5)] }, 3),
+      'VALIDATION_FAILED',
+    );
+    await expectCode(
+      updateDraft(
+        ctx(t.contributor),
+        t.key,
+        v1.key,
+        2,
+        { requirements: [req('X', [], 1), req('Y', [], 1)] },
+        3,
+      ),
       'VALIDATION_FAILED',
     );
   });
@@ -155,10 +216,20 @@ describe('spec creation and stable IDs', () => {
     const u = await updateDraft(ctx(t.contributor), t.key, v1.key, 2, input, 1);
     expect(u.content.requirements[0]!.criteria.map((c) => c.key)).toEqual(['AC-1.1.1', 'AC-1.1.3']);
     input.requirements![0]!.criteria = [{ number: 7, text: 'nope' }];
-    await expectCode(updateDraft(ctx(t.contributor), t.key, v1.key, 2, input, 2), 'VALIDATION_FAILED');
+    await expectCode(
+      updateDraft(ctx(t.contributor), t.key, v1.key, 2, input, 2),
+      'VALIDATION_FAILED',
+    );
     // A criterion number may not be moved to another requirement.
     await expectCode(
-      updateDraft(ctx(t.contributor), t.key, v1.key, 2, { requirements: [{ priority: 'must', text: 'new', criteria: [{ number: 1, text: 'x' }] }] }, 2),
+      updateDraft(
+        ctx(t.contributor),
+        t.key,
+        v1.key,
+        2,
+        { requirements: [{ priority: 'must', text: 'new', criteria: [{ number: 1, text: 'x' }] }] },
+        2,
+      ),
       'VALIDATION_FAILED',
     );
   });
@@ -170,7 +241,9 @@ describe('spec creation and stable IDs', () => {
     input.requirements![0]!.text = 'New text';
     input.requirements![0]!.priority = 'should';
     const u = await updateDraft(ctx(t.contributor), t.key, v1.key, 2, input, 1);
-    expect(u.content.requirements).toEqual([{ key: 'REQ-1.1', number: 1, priority: 'should', text: 'New text', criteria: [] }]);
+    expect(u.content.requirements).toEqual([
+      { key: 'REQ-1.1', number: 1, priority: 'should', text: 'New text', criteria: [] },
+    ]);
   });
 });
 
@@ -178,12 +251,22 @@ describe('revision lifecycle', () => {
   it('draft -> in review -> draft -> in review -> approved, versions increase', async () => {
     const s = await createSpec(ctx(t.contributor), t.key, { title: 'x' });
     const sub = await submitRevision(ctx(t.contributor), t.key, s.key, 1, 1);
-    expect(sub.revision).toMatchObject({ status: 'in_review', version: 2, submittedAt: expect.any(String) });
+    expect(sub.revision).toMatchObject({
+      status: 'in_review',
+      version: 2,
+      submittedAt: expect.any(String),
+    });
     const wd = await withdrawRevision(ctx(t.contributor), t.key, s.key, 1, 2);
     expect(wd.revision).toMatchObject({ status: 'draft', version: 3, submittedAt: null });
     await submitRevision(ctx(t.contributor), t.key, s.key, 1, 3);
     const ap = await approveRevision(ctx(t.maintainer), t.key, s.key, 1, 4);
-    expect(ap.revision).toMatchObject({ status: 'approved', approved: true, version: 5, approvedBy: ['Maria'], approvedAt: expect.any(String) });
+    expect(ap.revision).toMatchObject({
+      status: 'approved',
+      approved: true,
+      version: 5,
+      approvedBy: ['Maria'],
+      approvedAt: expect.any(String),
+    });
     expect(ap.latestApprovedRevision).toBe(1);
   });
 
@@ -194,7 +277,10 @@ describe('revision lifecycle', () => {
     const r = await rejectRevision(ctx(t.maintainer), t.key, s.key, 1, 2);
     expect(r.revision.status).toBe('rejected');
     await expectCode(submitRevision(ctx(t.contributor), t.key, s.key, 1, 3), 'INVALID_TRANSITION');
-    await expectCode(withdrawRevision(ctx(t.contributor), t.key, s.key, 1, 3), 'INVALID_TRANSITION');
+    await expectCode(
+      withdrawRevision(ctx(t.contributor), t.key, s.key, 1, 3),
+      'INVALID_TRANSITION',
+    );
     await expectCode(approveRevision(ctx(t.maintainer), t.key, s.key, 1, 3), 'INVALID_TRANSITION');
     await expectCode(rejectRevision(ctx(t.maintainer), t.key, s.key, 1, 3), 'INVALID_TRANSITION');
     await expectCode(updateDraft(ctx(t.contributor), t.key, s.key, 1, {}, 3), 'REVISION_IMMUTABLE');
@@ -204,7 +290,10 @@ describe('revision lifecycle', () => {
     const s = await createSpec(ctx(t.contributor), t.key, { title: 'x' });
     await expectCode(approveRevision(ctx(t.maintainer), t.key, s.key, 1, 1), 'INVALID_TRANSITION');
     await expectCode(rejectRevision(ctx(t.maintainer), t.key, s.key, 1, 1), 'INVALID_TRANSITION');
-    await expectCode(withdrawRevision(ctx(t.contributor), t.key, s.key, 1, 1), 'INVALID_TRANSITION');
+    await expectCode(
+      withdrawRevision(ctx(t.contributor), t.key, s.key, 1, 1),
+      'INVALID_TRANSITION',
+    );
     await submitRevision(ctx(t.contributor), t.key, s.key, 1, 1);
     await expectCode(submitRevision(ctx(t.contributor), t.key, s.key, 1, 2), 'INVALID_TRANSITION');
     await expectCode(updateDraft(ctx(t.contributor), t.key, s.key, 1, {}, 2), 'REVISION_IMMUTABLE');
@@ -225,16 +314,31 @@ describe('revision lifecycle', () => {
 
   it('optimistic locking on revisions and spec meta', async () => {
     const s = await createSpec(ctx(t.contributor), t.key, { title: 'x' });
-    await expectCode(updateDraft(ctx(t.contributor), t.key, s.key, 1, {}, undefined), 'PRECONDITION_REQUIRED');
+    await expectCode(
+      updateDraft(ctx(t.contributor), t.key, s.key, 1, {}, undefined),
+      'PRECONDITION_REQUIRED',
+    );
     await expectCode(updateDraft(ctx(t.contributor), t.key, s.key, 1, {}, 5), 'VERSION_MISMATCH');
     await expectCode(submitRevision(ctx(t.contributor), t.key, s.key, 1, 2), 'VERSION_MISMATCH');
     const u = await updateDraft(ctx(t.contributor), t.key, s.key, 1, { goals: 'G' }, 1);
     expect(u.revision.version).toBe(2);
     await expectCode(updateDraft(ctx(t.contributor), t.key, s.key, 1, {}, 1), 'VERSION_MISMATCH');
-    await expectCode(updateSpecMeta(ctx(t.contributor), t.key, s.key, { title: 'y' }, undefined), 'PRECONDITION_REQUIRED');
-    const m = await updateSpecMeta(ctx(t.contributor), t.key, s.key, { title: 'y', tags: ['a'], owner: 'Team' }, 1);
+    await expectCode(
+      updateSpecMeta(ctx(t.contributor), t.key, s.key, { title: 'y' }, undefined),
+      'PRECONDITION_REQUIRED',
+    );
+    const m = await updateSpecMeta(
+      ctx(t.contributor),
+      t.key,
+      s.key,
+      { title: 'y', tags: ['a'], owner: 'Team' },
+      1,
+    );
     expect(m).toMatchObject({ title: 'y', tags: ['a'], owner: 'Team', version: 2 });
-    await expectCode(updateSpecMeta(ctx(t.contributor), t.key, s.key, { title: 'z' }, 1), 'VERSION_MISMATCH');
+    await expectCode(
+      updateSpecMeta(ctx(t.contributor), t.key, s.key, { title: 'z' }, 1),
+      'VERSION_MISMATCH',
+    );
     await expectCode(archiveSpec(ctx(t.maintainer), t.key, s.key, 1), 'VERSION_MISMATCH');
   });
 
@@ -246,7 +350,9 @@ describe('revision lifecycle', () => {
     await expectCode(updateSpecMeta(ctx(t.reader), t.key, s.key, { title: 'y' }, 1), 'FORBIDDEN');
     await expectCode(archiveSpec(ctx(t.contributor), t.key, s.key, 1), 'FORBIDDEN');
     // Humans with the role may edit drafts of other humans.
-    expect((await updateDraft(ctx(t.maintainer), t.key, s.key, 1, { goals: 'x' }, 1)).content.goals).toBe('x');
+    expect(
+      (await updateDraft(ctx(t.maintainer), t.key, s.key, 1, { goals: 'x' }, 1)).content.goals,
+    ).toBe('x');
   });
 
   it('archived specs cannot be changed', async () => {
@@ -270,15 +376,39 @@ describe('revision lifecycle', () => {
     expect(def.revision).toMatchObject({ number: 1, approved: true });
     expect(def.content.goals).toBe('v1');
     const latest = await getSpec(ctx(t.reader), t.key, s.key, { revision: 'latest' });
-    expect(latest.revision).toMatchObject({ number: 2, status: 'draft', approved: false, basedOn: 1, baseOutdated: false });
+    expect(latest.revision).toMatchObject({
+      number: 2,
+      status: 'draft',
+      approved: false,
+      basedOn: 1,
+      baseOutdated: false,
+    });
     expect(latest.content.goals).toBe('v2');
     expect((await getSpec(ctx(t.reader), t.key, s.key, { revision: 2 })).revision.number).toBe(2);
     expect(await listRevisions(ctx(t.reader), t.key, s.key)).toMatchObject([
-      { number: 1, status: 'approved', basedOn: null, author: 'Carl', approvedAt: expect.any(String), version: 3 },
+      {
+        number: 1,
+        status: 'approved',
+        basedOn: null,
+        author: 'Carl',
+        approvedAt: expect.any(String),
+        version: 3,
+      },
       { number: 2, status: 'draft', basedOn: 1, author: 'Carl', approvedAt: null, version: 1 },
     ]);
     expect(await listSpecs(ctx(t.reader), t.key)).toEqual([
-      { key: s.key, number: 1, title: 'x', owner: 'Carl', tags: [], archived: false, latestApprovedRevision: 1, latestRevision: 2, latestStatus: 'draft', openDrafts: 1 },
+      {
+        key: s.key,
+        number: 1,
+        title: 'x',
+        owner: 'Carl',
+        tags: [],
+        archived: false,
+        latestApprovedRevision: 1,
+        latestRevision: 2,
+        latestStatus: 'draft',
+        openDrafts: 1,
+      },
     ]);
   });
 });
@@ -299,15 +429,23 @@ describe('approval rules', () => {
     await submitRevision(ctx(t.contributor), t.key, s.key, 1, 1);
     await expectCode(approveRevision(ctx(t.contributor), t.key, s.key, 1, 2), 'FORBIDDEN');
     await expectCode(approveRevision(ctx(t.reader), t.key, s.key, 1, 2), 'FORBIDDEN');
-    expect((await approveRevision(ctx(t.admin), t.key, s.key, 1, 2)).revision.status).toBe('approved');
+    expect((await approveRevision(ctx(t.admin), t.key, s.key, 1, 2)).revision.status).toBe(
+      'approved',
+    );
   });
 
   it('AC-1.14.3: agents get HUMAN_APPROVAL_REQUIRED with a hint to request a review', async () => {
     const s = await createSpec(ctx(t.contributor), t.key, { title: 'x' });
     await submitRevision(ctx(t.contributor), t.key, s.key, 1, 1);
     const err = await approveRevision(ctx(makeAgent()), t.key, s.key, 1, 2).catch((e) => e);
-    expect(err).toMatchObject({ code: 'HUMAN_APPROVAL_REQUIRED', hint: expect.stringContaining('review') });
-    await expectCode(rejectRevision(ctx(makeAgent()), t.key, s.key, 1, 2), 'HUMAN_APPROVAL_REQUIRED');
+    expect(err).toMatchObject({
+      code: 'HUMAN_APPROVAL_REQUIRED',
+      hint: expect.stringContaining('review'),
+    });
+    await expectCode(
+      rejectRevision(ctx(makeAgent()), t.key, s.key, 1, 2),
+      'HUMAN_APPROVAL_REQUIRED',
+    );
   });
 
   it('AC-1.5.2: approving revision 2 supersedes revision 1 in the same transaction', async () => {
@@ -339,9 +477,14 @@ describe('approval rules', () => {
     const r3 = await getSpec(ctx(t.reader), t.key, v1.key, { revision: 3 });
     expect(r3.revision).toMatchObject({ basedOn: 1, baseOutdated: true });
     const err = await approveRevision(ctx(t.maintainer), t.key, v1.key, 3, 2).catch((e) => e);
-    expect(err).toMatchObject({ code: 'BASE_OUTDATED', hint: expect.stringContaining('new draft from the latest approved revision (2)') });
+    expect(err).toMatchObject({
+      code: 'BASE_OUTDATED',
+      hint: expect.stringContaining('new draft from the latest approved revision (2)'),
+    });
     // Nothing changed.
-    expect((await getSpec(ctx(t.reader), t.key, v1.key, { revision: 3 })).revision.status).toBe('in_review');
+    expect((await getSpec(ctx(t.reader), t.key, v1.key, { revision: 3 })).revision.status).toBe(
+      'in_review',
+    );
   });
 
   it('a parallel first draft (based on nothing) cannot be approved once another is approved', async () => {
@@ -358,7 +501,12 @@ describe('approval rules', () => {
     const s = await createSpec(ctx(t.contributor), t.key, { title: 'x' });
     await submitRevision(ctx(t.contributor), t.key, s.key, 1, 1);
     const one = await approveRevision(ctx(t.maintainer), t.key, s.key, 1, 2);
-    expect(one.revision).toMatchObject({ status: 'in_review', approvedBy: ['Maria'], version: 3, approved: false });
+    expect(one.revision).toMatchObject({
+      status: 'in_review',
+      approvedBy: ['Maria'],
+      version: 3,
+      approved: false,
+    });
     await expectCode(approveRevision(ctx(t.maintainer), t.key, s.key, 1, 3), 'CONFLICT');
     const wd = await withdrawRevision(ctx(t.contributor), t.key, s.key, 1, 3);
     expect(wd.revision.approvedBy).toEqual([]);
@@ -372,12 +520,20 @@ describe('approval rules', () => {
 describe('immutability (AC-1.5.1, AC-1.18.2)', () => {
   it('service: approved and superseded revisions reject changes with a hint to create a new revision', async () => {
     const v1 = await approvedSpec();
-    const err = await updateDraft(ctx(t.contributor), t.key, v1.key, 1, { goals: 'x' }, 3).catch((e) => e);
-    expect(err).toMatchObject({ code: 'REVISION_IMMUTABLE', hint: expect.stringContaining('new draft') });
+    const err = await updateDraft(ctx(t.contributor), t.key, v1.key, 1, { goals: 'x' }, 3).catch(
+      (e) => e,
+    );
+    expect(err).toMatchObject({
+      code: 'REVISION_IMMUTABLE',
+      hint: expect.stringContaining('new draft'),
+    });
     await createDraft(ctx(t.contributor), t.key, v1.key);
     await submitRevision(ctx(t.contributor), t.key, v1.key, 2, 1);
     await approveRevision(ctx(t.maintainer), t.key, v1.key, 2, 2);
-    await expectCode(updateDraft(ctx(t.contributor), t.key, v1.key, 1, { goals: 'x' }, 4), 'REVISION_IMMUTABLE');
+    await expectCode(
+      updateDraft(ctx(t.contributor), t.key, v1.key, 1, { goals: 'x' }, 4),
+      'REVISION_IMMUTABLE',
+    );
   });
 
   it('database: frozen revisions and their content cannot be changed even with direct SQL', async () => {
@@ -388,36 +544,83 @@ describe('immutability (AC-1.5.1, AC-1.18.2)', () => {
       .select('specs.id')
       .where('projects.key', '=', t.key)
       .executeTakeFirstOrThrow();
-    const rev = await db.selectFrom('spec_revisions').selectAll().where('spec_id', '=', spec.id).where('number', '=', 1).executeTakeFirstOrThrow();
-    const req = await db.selectFrom('requirements').selectAll().where('revision_id', '=', rev.id).orderBy('number').executeTakeFirstOrThrow();
+    const rev = await db
+      .selectFrom('spec_revisions')
+      .selectAll()
+      .where('spec_id', '=', spec.id)
+      .where('number', '=', 1)
+      .executeTakeFirstOrThrow();
+    const req = await db
+      .selectFrom('requirements')
+      .selectAll()
+      .where('revision_id', '=', rev.id)
+      .orderBy('number')
+      .executeTakeFirstOrThrow();
     const frozen = /frozen/;
-    await expect(db.updateTable('spec_revisions').set({ goals: 'hacked' }).where('id', '=', rev.id).execute()).rejects.toThrow(frozen);
-    await expect(db.updateTable('spec_revisions').set({ status: 'draft' }).where('id', '=', rev.id).execute()).rejects.toThrow(frozen);
-    await expect(db.deleteFrom('spec_revisions').where('id', '=', rev.id).execute()).rejects.toThrow(frozen);
-    await expect(db.updateTable('requirements').set({ text: 'hacked' }).where('id', '=', req.id).execute()).rejects.toThrow(frozen);
-    await expect(db.deleteFrom('requirements').where('id', '=', req.id).execute()).rejects.toThrow(frozen);
     await expect(
-      db.insertInto('requirements').values({ revision_id: rev.id, number: 50, priority: 'must', text: 'x', position: 9 }).execute(),
+      db.updateTable('spec_revisions').set({ goals: 'hacked' }).where('id', '=', rev.id).execute(),
     ).rejects.toThrow(frozen);
     await expect(
-      db.insertInto('acceptance_criteria').values({ requirement_id: req.id, number: 50, text: 'x', position: 9 }).execute(),
+      db.updateTable('spec_revisions').set({ status: 'draft' }).where('id', '=', rev.id).execute(),
     ).rejects.toThrow(frozen);
-    await expect(db.updateTable('acceptance_criteria').set({ text: 'x' }).where('requirement_id', '=', req.id).execute()).rejects.toThrow(frozen);
+    await expect(
+      db.deleteFrom('spec_revisions').where('id', '=', rev.id).execute(),
+    ).rejects.toThrow(frozen);
+    await expect(
+      db.updateTable('requirements').set({ text: 'hacked' }).where('id', '=', req.id).execute(),
+    ).rejects.toThrow(frozen);
+    await expect(db.deleteFrom('requirements').where('id', '=', req.id).execute()).rejects.toThrow(
+      frozen,
+    );
+    await expect(
+      db
+        .insertInto('requirements')
+        .values({ revision_id: rev.id, number: 50, priority: 'must', text: 'x', position: 9 })
+        .execute(),
+    ).rejects.toThrow(frozen);
+    await expect(
+      db
+        .insertInto('acceptance_criteria')
+        .values({ requirement_id: req.id, number: 50, text: 'x', position: 9 })
+        .execute(),
+    ).rejects.toThrow(frozen);
+    await expect(
+      db
+        .updateTable('acceptance_criteria')
+        .set({ text: 'x' })
+        .where('requirement_id', '=', req.id)
+        .execute(),
+    ).rejects.toThrow(frozen);
 
     // Superseded is final as well.
     await createDraft(ctx(t.contributor), t.key, v1.key);
     await submitRevision(ctx(t.contributor), t.key, v1.key, 2, 1);
     await approveRevision(ctx(t.maintainer), t.key, v1.key, 2, 2);
-    await expect(db.updateTable('spec_revisions').set({ status: 'approved' }).where('id', '=', rev.id).execute()).rejects.toThrow(frozen);
+    await expect(
+      db
+        .updateTable('spec_revisions')
+        .set({ status: 'approved' })
+        .where('id', '=', rev.id)
+        .execute(),
+    ).rejects.toThrow(frozen);
     const after = await getSpec(ctx(t.reader), t.key, v1.key, { revision: 1 });
     expect(after.content).toEqual(v1.content);
   });
 
   it('database: the audit log is append-only (UPDATE, DELETE, TRUNCATE rejected)', async () => {
     await createSpec(ctx(t.contributor), t.key, { title: 'x' });
-    const row = await db.selectFrom('audit_log').select('id').orderBy('id', 'desc').limit(1).executeTakeFirstOrThrow();
-    await expect(db.updateTable('audit_log').set({ action: 'x' }).where('id', '=', row.id).execute()).rejects.toThrow(/append-only/);
-    await expect(db.deleteFrom('audit_log').where('id', '=', row.id).execute()).rejects.toThrow(/append-only/);
+    const row = await db
+      .selectFrom('audit_log')
+      .select('id')
+      .orderBy('id', 'desc')
+      .limit(1)
+      .executeTakeFirstOrThrow();
+    await expect(
+      db.updateTable('audit_log').set({ action: 'x' }).where('id', '=', row.id).execute(),
+    ).rejects.toThrow(/append-only/);
+    await expect(db.deleteFrom('audit_log').where('id', '=', row.id).execute()).rejects.toThrow(
+      /append-only/,
+    );
     await expect(sql`truncate audit_log`.execute(db)).rejects.toThrow(/append-only/);
   });
 });
@@ -428,16 +631,63 @@ describe('audit (AC-1.18.1)', () => {
     const m = ctx(t.maintainer);
     let key = '';
     const steps: [string, () => Promise<unknown>, string, boolean][] = [
-      ['spec.created', async () => (key = (await createSpec(c, t.key, { title: 'x', content: { requirements: [req('A')] } })).key), t.contributor.userId, false],
-      ['spec.meta_updated', () => updateSpecMeta(c, t.key, key, { title: 'y' }, 1), t.contributor.userId, true],
-      ['spec.draft_updated', () => updateDraft(c, t.key, key, 1, { goals: 'g', requirements: [req('A2', [], 1)] }, 1), t.contributor.userId, true],
-      ['spec.revision_submitted', () => submitRevision(c, t.key, key, 1, 2), t.contributor.userId, true],
-      ['spec.revision_withdrawn', () => withdrawRevision(c, t.key, key, 1, 3), t.contributor.userId, true],
-      ['spec.revision_submitted', () => submitRevision(c, t.key, key, 1, 4), t.contributor.userId, true],
-      ['spec.revision_approved', () => approveRevision(m, t.key, key, 1, 5), t.maintainer.userId, true],
+      [
+        'spec.created',
+        async () =>
+          (key = (await createSpec(c, t.key, { title: 'x', content: { requirements: [req('A')] } }))
+            .key),
+        t.contributor.userId,
+        false,
+      ],
+      [
+        'spec.meta_updated',
+        () => updateSpecMeta(c, t.key, key, { title: 'y' }, 1),
+        t.contributor.userId,
+        true,
+      ],
+      [
+        'spec.draft_updated',
+        () => updateDraft(c, t.key, key, 1, { goals: 'g', requirements: [req('A2', [], 1)] }, 1),
+        t.contributor.userId,
+        true,
+      ],
+      [
+        'spec.revision_submitted',
+        () => submitRevision(c, t.key, key, 1, 2),
+        t.contributor.userId,
+        true,
+      ],
+      [
+        'spec.revision_withdrawn',
+        () => withdrawRevision(c, t.key, key, 1, 3),
+        t.contributor.userId,
+        true,
+      ],
+      [
+        'spec.revision_submitted',
+        () => submitRevision(c, t.key, key, 1, 4),
+        t.contributor.userId,
+        true,
+      ],
+      [
+        'spec.revision_approved',
+        () => approveRevision(m, t.key, key, 1, 5),
+        t.maintainer.userId,
+        true,
+      ],
       ['spec.draft_created', () => createDraft(c, t.key, key), t.contributor.userId, false],
-      ['spec.revision_submitted', () => submitRevision(c, t.key, key, 2, 1), t.contributor.userId, true],
-      ['spec.revision_rejected', () => rejectRevision(m, t.key, key, 2, 2), t.maintainer.userId, true],
+      [
+        'spec.revision_submitted',
+        () => submitRevision(c, t.key, key, 2, 1),
+        t.contributor.userId,
+        true,
+      ],
+      [
+        'spec.revision_rejected',
+        () => rejectRevision(m, t.key, key, 2, 2),
+        t.maintainer.userId,
+        true,
+      ],
       ['spec.archived', () => archiveSpec(m, t.key, key, 2), t.maintainer.userId, true],
     ];
     for (const [action, fn, userId, hasBefore] of steps) {
@@ -445,7 +695,12 @@ describe('audit (AC-1.18.1)', () => {
       expect(error, action).toBeUndefined();
       expect(entries, action).toHaveLength(1);
       const e = entries[0]!;
-      expect(e).toMatchObject({ action, actor_kind: 'human', actor_user_id: userId, project_id: expect.any(String) });
+      expect(e).toMatchObject({
+        action,
+        actor_kind: 'human',
+        actor_user_id: userId,
+        project_id: expect.any(String),
+      });
       expect(e.after, action).not.toBeNull();
       if (hasBefore) expect(e.before, action).not.toBeNull();
       else expect(e.before, action).toBeNull();
@@ -456,16 +711,24 @@ describe('audit (AC-1.18.1)', () => {
       .where('action', '=', 'spec.draft_updated')
       .where('object_id', '=', `${t.key}/${key}/1`)
       .executeTakeFirstOrThrow();
-    expect(updated.before).toMatchObject({ content: { goals: '', requirements: [{ key: 'REQ-1.1', text: 'A' }] } });
-    expect(updated.after).toMatchObject({ content: { goals: 'g', requirements: [{ key: 'REQ-1.1', text: 'A2' }] } });
+    expect(updated.before).toMatchObject({
+      content: { goals: '', requirements: [{ key: 'REQ-1.1', text: 'A' }] },
+    });
+    expect(updated.after).toMatchObject({
+      content: { goals: 'g', requirements: [{ key: 'REQ-1.1', text: 'A2' }] },
+    });
   });
 
   it('failed writes leave no audit entry', async () => {
     const s = await createSpec(ctx(t.contributor), t.key, { title: 'x' });
-    const { entries, error } = await auditOf(() => approveRevision(ctx(t.maintainer), t.key, s.key, 1, 1));
+    const { entries, error } = await auditOf(() =>
+      approveRevision(ctx(t.maintainer), t.key, s.key, 1, 1),
+    );
     expect(error).toMatchObject({ code: 'INVALID_TRANSITION' });
     expect(entries).toHaveLength(0);
-    const r2 = await auditOf(() => updateDraft(ctx(t.contributor), t.key, s.key, 1, { requirements: [req('x', [], 42)] }, 1));
+    const r2 = await auditOf(() =>
+      updateDraft(ctx(t.contributor), t.key, s.key, 1, { requirements: [req('x', [], 42)] }, 1),
+    );
     expect(r2.error).toMatchObject({ code: 'VALIDATION_FAILED' });
     expect(r2.entries).toHaveLength(0);
   });
@@ -473,7 +736,12 @@ describe('audit (AC-1.18.1)', () => {
   it('entries form a verifiable hash chain', async () => {
     await createSpec(ctx(t.contributor), t.key, { title: 'x' });
     await createSpec(ctx(t.contributor), t.key, { title: 'y' });
-    const rows = await db.selectFrom('audit_log').selectAll().orderBy('id', 'desc').limit(3).execute();
+    const rows = await db
+      .selectFrom('audit_log')
+      .selectAll()
+      .orderBy('id', 'desc')
+      .limit(3)
+      .execute();
     const [last, prev] = rows;
     expect(last!.prev_hash).toBe(prev!.hash);
     const { id: _id, hash, ...rest } = last!;
@@ -493,7 +761,11 @@ describe('diff (AC-1.6.1)', () => {
     await updateDraft(ctx(t.contributor), t.key, v1.key, 2, input, 1);
     const diff = await diffRevisions(ctx(t.reader), t.key, v1.key, 1, 2);
     const r2 = diff.requirements.find((r) => r.key === 'REQ-1.2');
-    expect(r2).toMatchObject({ change: 'changed', before: { text: 'Two' }, after: { text: 'Two, changed' } });
+    expect(r2).toMatchObject({
+      change: 'changed',
+      before: { text: 'Two' },
+      after: { text: 'Two, changed' },
+    });
     const r3 = diff.requirements.find((r) => r.key === 'REQ-1.3')!;
     expect(r3.change).toBe('unchanged');
     expect(r3.criteria).toEqual([
@@ -501,7 +773,10 @@ describe('diff (AC-1.6.1)', () => {
       { key: 'AC-1.3.2', change: 'added', before: null, after: 't2' },
     ]);
     expect(diff.requirements.find((r) => r.key === 'REQ-1.1')!.change).toBe('unchanged');
-    expect(diff.sections.find((s) => s.section === 'goals')).toMatchObject({ change: 'changed', after: 'new goal' });
+    expect(diff.sections.find((s) => s.section === 'goals')).toMatchObject({
+      change: 'changed',
+      after: 'new goal',
+    });
     await expectCode(diffRevisions(ctx(t.reader), t.key, v1.key, 1, 9), 'NOT_FOUND');
   });
 });
@@ -523,16 +798,28 @@ describe('agents (scopes resolved by the agent module)', () => {
     scopes.set(reader.agentId, 'read');
     const v1 = await approvedSpec();
 
-    const { entries } = await auditOf(() => createDraft(ctx(bot), t.key, v1.key, { content: { goals: 'proposal' } }));
+    const { entries } = await auditOf(() =>
+      createDraft(ctx(bot), t.key, v1.key, { content: { goals: 'proposal' } }),
+    );
     expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({ actor_kind: 'agent', actor_agent_id: bot.agentId, actor_token_id: bot.tokenId, actor_user_id: null });
+    expect(entries[0]).toMatchObject({
+      actor_kind: 'agent',
+      actor_agent_id: bot.agentId,
+      actor_token_id: bot.tokenId,
+      actor_user_id: null,
+    });
     const d = await getSpec(ctx(bot), t.key, v1.key, { revision: 2 });
     expect(d.revision).toMatchObject({ authorKind: 'agent', author: 'bot', approved: false });
 
-    expect((await updateDraft(ctx(bot), t.key, v1.key, 2, { goals: 'better' }, 1)).content.goals).toBe('better');
+    expect(
+      (await updateDraft(ctx(bot), t.key, v1.key, 2, { goals: 'better' }, 1)).content.goals,
+    ).toBe('better');
     await expectCode(updateDraft(ctx(other), t.key, v1.key, 2, { goals: 'mine' }, 2), 'FORBIDDEN');
     const human = await createDraft(ctx(t.contributor), t.key, v1.key);
-    await expectCode(updateDraft(ctx(bot), t.key, v1.key, human.revision.number, { goals: 'x' }, 1), 'FORBIDDEN');
+    await expectCode(
+      updateDraft(ctx(bot), t.key, v1.key, human.revision.number, { goals: 'x' }, 1),
+      'FORBIDDEN',
+    );
     // Humans may edit agent drafts.
     await updateDraft(ctx(t.contributor), t.key, v1.key, 2, { goals: 'edited by human' }, 2);
 

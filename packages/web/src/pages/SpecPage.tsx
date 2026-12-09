@@ -7,7 +7,8 @@ import { ErrorBox, Loading, Markdown, priorityLabel, StatusBadge } from '../comp
 import { useShortcuts } from '../components/shortcuts';
 import { formatDate, t } from '../i18n';
 
-const canWrite = (r: ProjectRole | null | undefined) => r === 'admin' || r === 'maintainer' || r === 'contributor';
+const canWrite = (r: ProjectRole | null | undefined) =>
+  r === 'admin' || r === 'maintainer' || r === 'contributor';
 const isMaintainer = (r: ProjectRole | null | undefined) => r === 'admin' || r === 'maintainer';
 
 type Transition = 'submit' | 'withdraw' | 'approve' | 'reject';
@@ -25,7 +26,10 @@ export function SpecPage() {
     queryKey: ['spec', key, spec, rev ?? 'default'],
     queryFn: () => (rev !== undefined ? api.revision(key, spec, rev) : api.spec(key, spec)),
   });
-  const revisions = useQuery({ queryKey: ['revisions', key, spec], queryFn: () => api.revisions(key, spec) });
+  const revisions = useQuery({
+    queryKey: ['revisions', key, spec],
+    queryFn: () => api.revisions(key, spec),
+  });
   const role = project.data?.myRole;
   const base = `/projects/${encodeURIComponent(key)}/specs/${encodeURIComponent(spec)}`;
 
@@ -61,7 +65,15 @@ export function SpecPage() {
   const current = view.data;
   const editable = current?.revision.status === 'draft' && canWrite(role) && !current.archived;
   useShortcuts(
-    editable ? [{ keys: 'e', label: 'shortcuts.edit', run: () => navigate(`${base}/revisions/${current.revision.number}/edit`) }] : [],
+    editable
+      ? [
+          {
+            keys: 'e',
+            label: 'shortcuts.edit',
+            run: () => navigate(`${base}/revisions/${current.revision.number}/edit`),
+          },
+        ]
+      : [],
     [editable, current?.revision.number, base],
   );
 
@@ -161,10 +173,20 @@ export function SpecPage() {
           )}
           {r.status === 'in_review' && isMaintainer(role) && (
             <>
-              <button type="button" className="primary" disabled={busy} onClick={() => run('approve')}>
+              <button
+                type="button"
+                className="primary"
+                disabled={busy}
+                onClick={() => run('approve')}
+              >
                 {t('spec.approve')}
               </button>
-              <button type="button" className="danger" disabled={busy} onClick={() => run('reject')}>
+              <button
+                type="button"
+                className="danger"
+                disabled={busy}
+                onClick={() => run('reject')}
+              >
                 {t('spec.reject')}
               </button>
             </>
@@ -182,7 +204,9 @@ export function SpecPage() {
               type="button"
               className="danger"
               disabled={busy}
-              onClick={() => window.confirm(t('spec.confirmArchive', { key: s.key })) && archive.mutate(s)}
+              onClick={() =>
+                window.confirm(t('spec.confirmArchive', { key: s.key })) && archive.mutate(s)
+              }
             >
               {t('spec.archive')}
             </button>
@@ -244,7 +268,8 @@ function SpecContentView({ s }: { s: SpecView }) {
         {c.requirements.map((req) => (
           <div key={req.key} className="requirement" id={req.key}>
             <h3>
-              <code>{req.key}</code> <span className={`badge prio-${req.priority}`}>{priorityLabel(req.priority)}</span>
+              <code>{req.key}</code>{' '}
+              <span className={`badge prio-${req.priority}`}>{priorityLabel(req.priority)}</span>
             </h3>
             <Markdown source={req.text} />
             <div className="criteria" aria-label={t('section.criteria')}>
@@ -287,7 +312,8 @@ function RevisionList(props: {
       <ol className="revisions">
         {sorted.map((x) => (
           <li key={x.number} aria-current={x.number === current ? 'true' : undefined}>
-            <Link to={`${props.base}?revision=${x.number}`}>r{x.number}</Link> <StatusBadge status={x.status} />
+            <Link to={`${props.base}?revision=${x.number}`}>r{x.number}</Link>{' '}
+            <StatusBadge status={x.status} />
             <div className="muted small">
               {x.author} · {formatDate(x.createdAt)}
               {x.basedOn !== null && ` · ${t('revisions.basedOn', { n: x.basedOn })}`}

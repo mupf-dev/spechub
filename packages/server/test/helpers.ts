@@ -49,7 +49,13 @@ export async function makeApp(env: Record<string, string> = {}, opts: AppOptions
   return { app, logs };
 }
 
-export type Session = { cookie: string; token: string; id: string; email: string; displayName: string };
+export type Session = {
+  cookie: string;
+  token: string;
+  id: string;
+  email: string;
+  displayName: string;
+};
 
 export async function devLogin(app: FastifyInstance, name: string): Promise<Session> {
   const email = `${name.toLowerCase()}-${uid()}@example.test`;
@@ -62,7 +68,13 @@ export async function devLogin(app: FastifyInstance, name: string): Promise<Sess
   if (res.statusCode !== 200) throw new Error(`dev login failed: ${res.statusCode} ${res.body}`);
   const c = res.cookies.find((x) => x.name === 'spechub_session');
   if (!c) throw new Error('no session cookie');
-  return { cookie: `spechub_session=${c.value}`, token: c.value, id: res.json().id, email, displayName: name };
+  return {
+    cookie: `spechub_session=${c.value}`,
+    token: c.value,
+    id: res.json().id,
+    email,
+    displayName: name,
+  };
 }
 
 type CallOptions = {
@@ -84,7 +96,8 @@ export function call(
   const headers: Record<string, string> = { accept: 'application/json', ...o.headers };
   if (s) headers.cookie = s.cookie;
   if (method !== 'GET' && o.csrf !== false) headers['x-requested-with'] = 'spechub';
-  if (o.ifMatch !== undefined) headers['if-match'] = typeof o.ifMatch === 'number' ? `"${o.ifMatch}"` : o.ifMatch;
+  if (o.ifMatch !== undefined)
+    headers['if-match'] = typeof o.ifMatch === 'number' ? `"${o.ifMatch}"` : o.ifMatch;
   const req: InjectOptions = { method, url, headers };
   if (o.text !== undefined) {
     headers['content-type'] = 'text/markdown; charset=utf-8';
@@ -107,5 +120,13 @@ export function expectProblem(res: LightMyRequestResponse, status: number, code:
   for (const k of ['type', 'title', 'status', 'detail', 'code']) {
     if (!(k in body)) throw new Error(`problem lacks ${k}: ${res.body}`);
   }
-  return body as { type: string; title: string; status: number; detail: string; code: string; hint?: string; requestId: string };
+  return body as {
+    type: string;
+    title: string;
+    status: number;
+    detail: string;
+    code: string;
+    hint?: string;
+    requestId: string;
+  };
 }

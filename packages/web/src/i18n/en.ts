@@ -43,7 +43,8 @@ export const en: Catalogue = {
 
   'conflict.project': 'The project was changed in the meantime. Please reload and save again.',
   'conflict.revision': 'The revision was changed in the meantime. Please reload.',
-  'conflict.draft': 'Someone else changed the draft in the meantime. Reloading discards your unsaved changes.',
+  'conflict.draft':
+    'Someone else changed the draft in the meantime. Reloading discards your unsaved changes.',
   'conflict.reload': 'Reload',
   'conflict.reloadDiscard': 'Reload and discard changes',
   'conflict.keep': 'Keep editing',

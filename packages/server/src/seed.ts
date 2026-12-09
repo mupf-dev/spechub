@@ -28,14 +28,23 @@ async function sampleUser(db: Db): Promise<HumanActor> {
     email: null,
     displayName: 'SpecHub Sample',
   });
-  return { kind: 'human', userId: row.id, displayName: row.display_name, isWorkspaceAdmin: row.is_workspace_admin };
+  return {
+    kind: 'human',
+    userId: row.id,
+    displayName: row.display_name,
+    isWorkspaceAdmin: row.is_workspace_admin,
+  };
 }
 
 /**
  * Seeds sample data when no project exists yet: project SPECHUB with the repository's own
  * specs, imported by the system user "SpecHub Sample" (REQ-1.25). Decisions follow in phase 2.
  */
-export async function seedSampleData(db: Db, log: FastifyBaseLogger, docsDir = DEFAULT_DOCS_DIR): Promise<void> {
+export async function seedSampleData(
+  db: Db,
+  log: FastifyBaseLogger,
+  docsDir = DEFAULT_DOCS_DIR,
+): Promise<void> {
   const any = await db.selectFrom('projects').select('id').limit(1).executeTakeFirst();
   if (any) {
     log.info('sample data: projects exist, skipping');
@@ -55,10 +64,17 @@ export async function seedSampleData(db: Db, log: FastifyBaseLogger, docsDir = D
   const files = (await readdir(specsDir)).filter((f) => f.endsWith('.md')).sort();
   for (const f of files) {
     try {
-      const s = await importSpec(ctx, SAMPLE_PROJECT_KEY, await readFile(join(specsDir, f), 'utf8'));
+      const s = await importSpec(
+        ctx,
+        SAMPLE_PROJECT_KEY,
+        await readFile(join(specsDir, f), 'utf8'),
+      );
       log.info({ spec: s.key }, 'sample data: spec imported');
     } catch (err) {
-      log.warn({ file: f, code: (err as { code?: string }).code }, 'sample data: spec import failed');
+      log.warn(
+        { file: f, code: (err as { code?: string }).code },
+        'sample data: spec import failed',
+      );
     }
   }
 }
@@ -68,7 +84,11 @@ export async function seedSampleData(db: Db, log: FastifyBaseLogger, docsDir = D
  * sample project so the sample data is visible and reviewable. Never active with OIDC only.
  */
 export async function grantSampleAccess(db: Db, userId: string): Promise<void> {
-  const project = await db.selectFrom('projects').select('id').where('key', '=', SAMPLE_PROJECT_KEY).executeTakeFirst();
+  const project = await db
+    .selectFrom('projects')
+    .select('id')
+    .where('key', '=', SAMPLE_PROJECT_KEY)
+    .executeTakeFirst();
   if (!project) return;
   const owner = await db
     .selectFrom('users')
@@ -79,7 +99,12 @@ export async function grantSampleAccess(db: Db, userId: string): Promise<void> {
   if (!owner || owner.id === userId) return;
   const ctx: ServiceContext = {
     db,
-    actor: { kind: 'human', userId: owner.id, displayName: 'SpecHub Sample', isWorkspaceAdmin: false },
+    actor: {
+      kind: 'human',
+      userId: owner.id,
+      displayName: 'SpecHub Sample',
+      isWorkspaceAdmin: false,
+    },
   };
   const members = await listMembers(ctx, SAMPLE_PROJECT_KEY);
   if (members.some((m) => m.userId === userId)) return;

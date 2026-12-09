@@ -24,4 +24,9 @@ export type Actor = HumanActor | AgentActor;
 /** Internal actor for migrations, seeding and imports run by operators. */
 export type SystemActor = { kind: 'system'; displayName: string };
 
-export const PROJECT_ROLES: readonly ProjectRole[] = ['admin', 'maintainer', 'contributor', 'reader'];
+export const PROJECT_ROLES: readonly ProjectRole[] = [
+  'admin',
+  'maintainer',
+  'contributor',
+  'reader',
+];

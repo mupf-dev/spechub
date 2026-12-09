@@ -43,7 +43,10 @@ export function App() {
               <Route path="/projects" element={<ProjectsPage />} />
               <Route path="/projects/:key" element={<ProjectPage />} />
               <Route path="/projects/:key/specs/:spec" element={<SpecPage />} />
-              <Route path="/projects/:key/specs/:spec/revisions/:n/edit" element={<DraftEditorPage />} />
+              <Route
+                path="/projects/:key/specs/:spec/revisions/:n/edit"
+                element={<DraftEditorPage />}
+              />
               <Route path="/projects/:key/specs/:spec/diff" element={<DiffPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>

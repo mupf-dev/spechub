@@ -6,7 +6,11 @@ import { assertCan, type Membership, type Permission } from './permissions.ts';
 
 export type ServiceContext = { db: Db; actor: Actor; requestId?: string | undefined };
 
-export type AgentScopeResolver = (db: Db, agent: AgentActor, projectId: string) => Promise<AgentScope | undefined>;
+export type AgentScopeResolver = (
+  db: Db,
+  agent: AgentActor,
+  projectId: string,
+) => Promise<AgentScope | undefined>;
 
 let agentScopeResolver: AgentScopeResolver | null = null;
 
@@ -34,8 +38,16 @@ export async function membershipOf(db: Db, actor: Actor, projectId: string): Pro
 }
 
 /** Loads a project by key and checks the permission in one step. Unknown and invisible look alike. */
-export async function projectFor(ctx: ServiceContext, key: string, perm: Permission): Promise<ProjectRow> {
-  const project = await ctx.db.selectFrom('projects').selectAll().where('key', '=', key).executeTakeFirst();
+export async function projectFor(
+  ctx: ServiceContext,
+  key: string,
+  perm: Permission,
+): Promise<ProjectRow> {
+  const project = await ctx.db
+    .selectFrom('projects')
+    .selectAll()
+    .where('key', '=', key)
+    .executeTakeFirst();
   if (!project) throw new DomainError('NOT_FOUND', `Project ${key} not found`);
   const m = await membershipOf(ctx.db, ctx.actor, project.id);
   const wsAdmin = ctx.actor.kind === 'human' && ctx.actor.isWorkspaceAdmin;
@@ -45,13 +57,21 @@ export async function projectFor(ctx: ServiceContext, key: string, perm: Permiss
 
 export function checkVersion(current: number, expected: number | undefined, what: string): void {
   if (expected === undefined) {
-    throw new DomainError('PRECONDITION_REQUIRED', `${what}: the expected version is required for this change.`, {
-      hint: 'Send If-Match with the ETag from the last read (REST) or expectedVersion (MCP).',
-    });
+    throw new DomainError(
+      'PRECONDITION_REQUIRED',
+      `${what}: the expected version is required for this change.`,
+      {
+        hint: 'Send If-Match with the ETag from the last read (REST) or expectedVersion (MCP).',
+      },
+    );
   }
   if (current !== expected) {
-    throw new DomainError('VERSION_MISMATCH', `${what} was changed by someone else (version ${current}, expected ${expected}).`, {
-      hint: 'Reload the object, re-apply your change and retry.',
-    });
+    throw new DomainError(
+      'VERSION_MISMATCH',
+      `${what} was changed by someone else (version ${current}, expected ${expected}).`,
+      {
+        hint: 'Reload the object, re-apply your change and retry.',
+      },
+    );
   }
 }

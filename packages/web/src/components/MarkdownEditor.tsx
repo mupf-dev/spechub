@@ -70,5 +70,7 @@ export function MarkdownEditor({ value, onChange, label, placeholder, minLines =
     }
   }, [value]);
 
-  return <div ref={host} className="md-editor" style={{ minHeight: `${minLines * 1.5 + 0.8}em` }} />;
+  return (
+    <div ref={host} className="md-editor" style={{ minHeight: `${minLines * 1.5 + 0.8}em` }} />
+  );
 }

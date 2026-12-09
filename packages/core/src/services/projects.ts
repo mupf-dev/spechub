@@ -18,7 +18,12 @@ export type ProjectView = {
   myRole: ProjectRole | null;
 };
 
-export type MemberView = { userId: string; displayName: string; email: string | null; role: ProjectRole };
+export type MemberView = {
+  userId: string;
+  displayName: string;
+  email: string | null;
+  role: ProjectRole;
+};
 
 function toView(p: ProjectRow, myRole: ProjectRole | null): ProjectView {
   return {
@@ -41,15 +46,24 @@ function snapshot(p: ProjectRow) {
 
 async function workspaceOf(ctx: ServiceContext): Promise<string> {
   if (ctx.actor.kind !== 'human') throw new DomainError('FORBIDDEN', 'Agents cannot do this.');
-  const u = await ctx.db.selectFrom('users').select('workspace_id').where('id', '=', ctx.actor.userId).executeTakeFirst();
+  const u = await ctx.db
+    .selectFrom('users')
+    .select('workspace_id')
+    .where('id', '=', ctx.actor.userId)
+    .executeTakeFirst();
   if (!u) throw new DomainError('UNAUTHENTICATED', 'Unknown user.');
   return u.workspace_id;
 }
 
 /** Any human may create a project and becomes its admin. Agents cannot. */
-export async function createProject(ctx: ServiceContext, input: z.input<typeof createProjectSchema>): Promise<ProjectView> {
+export async function createProject(
+  ctx: ServiceContext,
+  input: z.input<typeof createProjectSchema>,
+): Promise<ProjectView> {
   if (ctx.actor.kind !== 'human') {
-    throw new DomainError('FORBIDDEN', 'Agents cannot create projects.', { hint: 'Ask a human to create the project.' });
+    throw new DomainError('FORBIDDEN', 'Agents cannot create projects.', {
+      hint: 'Ask a human to create the project.',
+    });
   }
   const actor = ctx.actor;
   const data = parseInput(createProjectSchema, input);
@@ -62,14 +76,29 @@ export async function createProject(ctx: ServiceContext, input: z.input<typeof c
         .where('workspace_id', '=', workspaceId)
         .where('key', '=', data.key)
         .executeTakeFirst();
-      if (taken) throw validation(`Project key ${data.key} is already taken.`, { field: 'key', key: data.key });
+      if (taken)
+        throw validation(`Project key ${data.key} is already taken.`, {
+          field: 'key',
+          key: data.key,
+        });
       const p = await trx
         .insertInto('projects')
-        .values({ workspace_id: workspaceId, key: data.key, name: data.name, description: data.description })
+        .values({
+          workspace_id: workspaceId,
+          key: data.key,
+          name: data.name,
+          description: data.description,
+        })
         .returningAll()
         .executeTakeFirstOrThrow();
-      await trx.insertInto('project_members').values({ project_id: p.id, user_id: actor.userId, role: 'admin' }).execute();
-      await trx.insertInto('project_counters').values({ project_id: p.id, kind: 'spec', value: 0 }).execute();
+      await trx
+        .insertInto('project_members')
+        .values({ project_id: p.id, user_id: actor.userId, role: 'admin' })
+        .execute();
+      await trx
+        .insertInto('project_counters')
+        .values({ project_id: p.id, kind: 'spec', value: 0 })
+        .execute();
       await appendAudit(trx, actor, {
         projectId: p.id,
         action: 'project.created',
@@ -81,7 +110,11 @@ export async function createProject(ctx: ServiceContext, input: z.input<typeof c
       return toView(p, 'admin');
     });
   } catch (e) {
-    if (isUniqueViolation(e)) throw validation(`Project key ${data.key} is already taken.`, { field: 'key', key: data.key });
+    if (isUniqueViolation(e))
+      throw validation(`Project key ${data.key} is already taken.`, {
+        field: 'key',
+        key: data.key,
+      });
     throw e;
   }
 }
@@ -93,7 +126,9 @@ export async function listProjects(ctx: ServiceContext): Promise<ProjectView[]> 
     const workspaceId = await workspaceOf(ctx);
     const rows = await ctx.db
       .selectFrom('projects')
-      .leftJoin('project_members as m', (j) => j.onRef('m.project_id', '=', 'projects.id').on('m.user_id', '=', actor.userId))
+      .leftJoin('project_members as m', (j) =>
+        j.onRef('m.project_id', '=', 'projects.id').on('m.user_id', '=', actor.userId),
+      )
       .selectAll('projects')
       .select('m.role as my_role')
       .where('projects.workspace_id', '=', workspaceId)
@@ -131,7 +166,12 @@ export async function updateProject(
   return ctx.db.transaction().execute(async (trx) => {
     const tctx = { ...ctx, db: trx };
     const found = await projectFor(tctx, key, 'project.admin');
-    const before = await trx.selectFrom('projects').selectAll().where('id', '=', found.id).forUpdate().executeTakeFirstOrThrow();
+    const before = await trx
+      .selectFrom('projects')
+      .selectAll()
+      .where('id', '=', found.id)
+      .forUpdate()
+      .executeTakeFirstOrThrow();
     checkVersion(before.version, expectedVersion, `Project ${key}`);
     const after = await trx
       .updateTable('projects')
@@ -168,21 +208,41 @@ export async function listMembers(ctx: ServiceContext, key: string): Promise<Mem
     .orderBy('u.display_name')
     .orderBy('u.id')
     .execute();
-  return rows.map((r) => ({ userId: r.user_id, displayName: r.display_name, email: r.email, role: r.role }));
+  return rows.map((r) => ({
+    userId: r.user_id,
+    displayName: r.display_name,
+    email: r.email,
+    role: r.role,
+  }));
 }
 
 /** Adds, changes or (role null) removes a member. The last admin cannot be removed or demoted. */
-export async function setMember(ctx: ServiceContext, key: string, userId: string, role: ProjectRole | null): Promise<void> {
+export async function setMember(
+  ctx: ServiceContext,
+  key: string,
+  userId: string,
+  role: ProjectRole | null,
+): Promise<void> {
   const newRole = role === null ? null : parseInput(roleSchema, role);
   await ctx.db.transaction().execute(async (trx) => {
     const tctx = { ...ctx, db: trx };
     const found = await projectFor(tctx, key, 'project.admin');
     // Serialise membership changes per project so the last-admin check cannot race.
-    const p = await trx.selectFrom('projects').selectAll().where('id', '=', found.id).forUpdate().executeTakeFirstOrThrow();
+    const p = await trx
+      .selectFrom('projects')
+      .selectAll()
+      .where('id', '=', found.id)
+      .forUpdate()
+      .executeTakeFirstOrThrow();
     const user = /^[0-9a-f-]{36}$/i.test(userId)
-      ? await trx.selectFrom('users').select(['id', 'workspace_id']).where('id', '=', userId).executeTakeFirst()
+      ? await trx
+          .selectFrom('users')
+          .select(['id', 'workspace_id'])
+          .where('id', '=', userId)
+          .executeTakeFirst()
       : undefined;
-    if (!user || user.workspace_id !== p.workspace_id) throw new DomainError('NOT_FOUND', `User ${userId} not found`);
+    if (!user || user.workspace_id !== p.workspace_id)
+      throw new DomainError('NOT_FOUND', `User ${userId} not found`);
     const current = await trx
       .selectFrom('project_members')
       .select('role')
@@ -199,13 +259,21 @@ export async function setMember(ctx: ServiceContext, key: string, userId: string
         .where('role', '=', 'admin')
         .executeTakeFirstOrThrow();
       if (Number(admins.n) <= 1) {
-        throw new DomainError('CONFLICT', 'The last admin of a project cannot be removed or demoted.', {
-          hint: 'Make another member admin first.',
-        });
+        throw new DomainError(
+          'CONFLICT',
+          'The last admin of a project cannot be removed or demoted.',
+          {
+            hint: 'Make another member admin first.',
+          },
+        );
       }
     }
     if (newRole === null) {
-      await trx.deleteFrom('project_members').where('project_id', '=', p.id).where('user_id', '=', userId).execute();
+      await trx
+        .deleteFrom('project_members')
+        .where('project_id', '=', p.id)
+        .where('user_id', '=', userId)
+        .execute();
     } else {
       await trx
         .insertInto('project_members')

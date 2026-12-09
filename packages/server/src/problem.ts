@@ -1,6 +1,9 @@
 import { DomainError } from '@spechub/core';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
-import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } from 'fastify-type-provider-zod';
+import {
+  hasZodFastifySchemaValidationErrors,
+  isResponseSerializationError,
+} from 'fastify-type-provider-zod';
 
 /** RFC 9457 problem document with SpecHub's stable `code` and `hint` (ADR-16). */
 export type Problem = {
@@ -74,7 +77,11 @@ export function sendProblem(req: FastifyRequest, reply: FastifyReply, p: Problem
 }
 
 const issuesOf = (details: unknown): Problem['issues'] => {
-  if (details && typeof details === 'object' && Array.isArray((details as { issues?: unknown }).issues)) {
+  if (
+    details &&
+    typeof details === 'object' &&
+    Array.isArray((details as { issues?: unknown }).issues)
+  ) {
     return (details as { issues: { path: string; message: string }[] }).issues.map((i) => ({
       path: String(i.path),
       message: String(i.message),
@@ -86,7 +93,10 @@ const issuesOf = (details: unknown): Problem['issues'] => {
 /** Converts any thrown error into a problem document. Unknown errors never leak internals. */
 export function toProblem(err: unknown, req: FastifyRequest): Problem {
   if (err instanceof DomainError) {
-    return problem(err.status, err.code, err.message, { hint: err.hint, issues: issuesOf(err.details) });
+    return problem(err.status, err.code, err.message, {
+      hint: err.hint,
+      issues: issuesOf(err.details),
+    });
   }
   if (hasZodFastifySchemaValidationErrors(err)) {
     const where = (err as { validationContext?: string }).validationContext ?? 'request';
@@ -95,10 +105,15 @@ export function toProblem(err: unknown, req: FastifyRequest): Problem {
       return { path: path ? `${where}.${path}` : where, message: v.message ?? 'Invalid value' };
     });
     const first = issues[0];
-    return problem(400, 'VALIDATION_FAILED', first ? `${first.path}: ${first.message}` : 'Invalid request', {
-      issues,
-      hint: 'Fix the listed fields and retry.',
-    });
+    return problem(
+      400,
+      'VALIDATION_FAILED',
+      first ? `${first.path}: ${first.message}` : 'Invalid request',
+      {
+        issues,
+        hint: 'Fix the listed fields and retry.',
+      },
+    );
   }
   if (err !== null && typeof err === 'object' && isResponseSerializationError(err)) {
     req.log.error({ err }, 'response serialization failed');
@@ -107,8 +122,16 @@ export function toProblem(err: unknown, req: FastifyRequest): Problem {
   const fe = err as Partial<FastifyError>;
   const status = typeof fe.statusCode === 'number' ? fe.statusCode : 500;
   if (status >= 400 && status < 500) {
-    return problem(status, CODE_BY_STATUS[status] ?? 'BAD_REQUEST', fe.message ?? TITLES[status] ?? 'Bad request');
+    return problem(
+      status,
+      CODE_BY_STATUS[status] ?? 'BAD_REQUEST',
+      fe.message ?? TITLES[status] ?? 'Bad request',
+    );
   }
   req.log.error({ err }, 'unhandled error');
-  return problem(500, 'INTERNAL', 'An unexpected error occurred. Quote the request id when reporting it.');
+  return problem(
+    500,
+    'INTERNAL',
+    'An unexpected error occurred. Quote the request id when reporting it.',
+  );
 }

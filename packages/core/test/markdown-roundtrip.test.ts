@@ -78,7 +78,15 @@ describe('import / export (AC-1.22.1)', () => {
       constraints: 'PSD2',
       openQuestions: '',
       requirements: [
-        { number: 2, priority: 'must', text: 'Keys are unique.', criteria: [{ number: 1, text: 'Given a key' }, { number: 4, text: 'When reused' }] },
+        {
+          number: 2,
+          priority: 'must',
+          text: 'Keys are unique.',
+          criteria: [
+            { number: 1, text: 'Given a key' },
+            { number: 4, text: 'When reused' },
+          ],
+        },
         { number: 5, priority: 'could', text: 'Metrics.', criteria: [] },
       ],
     },
@@ -89,12 +97,21 @@ describe('import / export (AC-1.22.1)', () => {
     expect(renderSpec(parseSpec(approvedMd))).toBe(approvedMd);
     const { entries } = await auditOf(() => importSpec(ctx(t.maintainer), t.key, approvedMd));
     expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({ action: 'spec.imported', actor_user_id: t.maintainer.userId });
+    expect(entries[0]).toMatchObject({
+      action: 'spec.imported',
+      actor_user_id: t.maintainer.userId,
+    });
     const v = await getSpec(ctx(t.reader), t.key, 'SPEC-7');
     expect(v).toMatchObject({
       key: 'SPEC-7',
       latestApprovedRevision: 4,
-      revision: { number: 4, status: 'approved', basedOn: 2, approvedAt: '2026-11-30T08:15:00.000Z', approvedBy: ['Maria Muster'] },
+      revision: {
+        number: 4,
+        status: 'approved',
+        basedOn: 2,
+        approvedAt: '2026-11-30T08:15:00.000Z',
+        approvedBy: ['Maria Muster'],
+      },
     });
     const out = await exportSpec(ctx(t.reader), t.key, 'SPEC-7');
     expect(out.markdown).toBe(approvedMd);
@@ -113,7 +130,12 @@ describe('import / export (AC-1.22.1)', () => {
       5,
       {
         requirements: [
-          { number: 2, priority: 'must', text: 'Keys are unique.', criteria: [{ number: 4, text: 'x' }, { text: 'new' }] },
+          {
+            number: 2,
+            priority: 'must',
+            text: 'Keys are unique.',
+            criteria: [{ number: 4, text: 'x' }, { text: 'new' }],
+          },
           { priority: 'should', text: 'New requirement' },
         ],
       },
@@ -127,7 +149,11 @@ describe('import / export (AC-1.22.1)', () => {
 
   it('an imported spec number that is taken -> CONFLICT', async () => {
     await createSpec(ctx(t.contributor), t.key, { title: 'one' });
-    const md = renderSpec({ ...approvedDoc, meta: { ...approvedDoc.meta, id: 'SPEC-1' }, content: { ...approvedDoc.content, requirements: [] } });
+    const md = renderSpec({
+      ...approvedDoc,
+      meta: { ...approvedDoc.meta, id: 'SPEC-1' },
+      content: { ...approvedDoc.content, requirements: [] },
+    });
     await expectCode(importSpec(ctx(t.maintainer), t.key, md), 'CONFLICT');
   });
 
@@ -138,10 +164,20 @@ describe('import / export (AC-1.22.1)', () => {
   });
 
   it('invalid files are rejected with VALIDATION_FAILED', async () => {
-    await expectCode(importSpec(ctx(t.maintainer), t.key, '# no front matter'), 'VALIDATION_FAILED');
-    await expectCode(importSpec(ctx(t.maintainer), t.key, approvedMd.replace('## Goals', '## Goalz')), 'VALIDATION_FAILED');
     await expectCode(
-      importSpec(ctx(t.maintainer), t.key, approvedMd.replace('"2026-11-30T08:15:00.000Z"', 'yesterday')),
+      importSpec(ctx(t.maintainer), t.key, '# no front matter'),
+      'VALIDATION_FAILED',
+    );
+    await expectCode(
+      importSpec(ctx(t.maintainer), t.key, approvedMd.replace('## Goals', '## Goalz')),
+      'VALIDATION_FAILED',
+    );
+    await expectCode(
+      importSpec(
+        ctx(t.maintainer),
+        t.key,
+        approvedMd.replace('"2026-11-30T08:15:00.000Z"', 'yesterday'),
+      ),
       'VALIDATION_FAILED',
     );
   });

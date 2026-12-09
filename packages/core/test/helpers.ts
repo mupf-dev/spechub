@@ -14,7 +14,10 @@ afterAll(async () => {
 
 export const uid = () => randomBytes(4).toString('hex');
 
-export async function makeUser(name: string, opts: { workspaceAdmin?: boolean } = {}): Promise<HumanActor> {
+export async function makeUser(
+  name: string,
+  opts: { workspaceAdmin?: boolean } = {},
+): Promise<HumanActor> {
   const email = `${name.toLowerCase()}-${uid()}@example.test`;
   const row = await upsertOidcUser(db, {
     issuer: 'https://issuer.test',
@@ -23,7 +26,12 @@ export async function makeUser(name: string, opts: { workspaceAdmin?: boolean } 
     displayName: name,
     ...(opts.workspaceAdmin && { bootstrapAdminEmail: email }),
   });
-  return { kind: 'human', userId: row.id, displayName: row.display_name, isWorkspaceAdmin: row.is_workspace_admin };
+  return {
+    kind: 'human',
+    userId: row.id,
+    displayName: row.display_name,
+    isWorkspaceAdmin: row.is_workspace_admin,
+  };
 }
 
 export function makeAgent(name = 'agent'): AgentActor {
@@ -75,7 +83,10 @@ export async function expectCode(p: Promise<unknown>, code: ErrorCode): Promise<
 
 /** Runs fn and returns the audit entries it wrote. */
 export async function auditOf(fn: () => Promise<unknown>) {
-  const last = await db.selectFrom('audit_log').select((eb) => eb.fn.max('id').as('id')).executeTakeFirst();
+  const last = await db
+    .selectFrom('audit_log')
+    .select((eb) => eb.fn.max('id').as('id'))
+    .executeTakeFirst();
   const lastId = (last?.id as string | null) ?? '0';
   let error: unknown;
   try {
@@ -83,6 +94,11 @@ export async function auditOf(fn: () => Promise<unknown>) {
   } catch (e) {
     error = e;
   }
-  const entries = await db.selectFrom('audit_log').selectAll().where('id', '>', lastId).orderBy('id').execute();
+  const entries = await db
+    .selectFrom('audit_log')
+    .selectAll()
+    .where('id', '>', lastId)
+    .orderBy('id')
+    .execute();
   return { entries, error };
 }

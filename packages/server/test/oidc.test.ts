@@ -11,7 +11,10 @@ class FakeIdp {
   issuer = '';
   readonly clientId = 'spechub-test';
   private readonly keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  private readonly codes = new Map<string, { challenge: string; nonce: string; sub: string; email: string; name: string }>();
+  private readonly codes = new Map<
+    string,
+    { challenge: string; nonce: string; sub: string; email: string; name: string }
+  >();
   tokenRequests = 0;
 
   async start() {
@@ -34,7 +37,16 @@ class FakeIdp {
         });
       }
       if (url.pathname === '/jwks') {
-        return send(200, { keys: [{ ...this.keys.publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' }] });
+        return send(200, {
+          keys: [
+            {
+              ...this.keys.publicKey.export({ format: 'jwk' }),
+              kid: 'k1',
+              alg: 'RS256',
+              use: 'sig',
+            },
+          ],
+        });
       }
       if (url.pathname === '/token' && req.method === 'POST') {
         let raw = '';
@@ -58,7 +70,12 @@ class FakeIdp {
             email: entry.email,
             name: entry.name,
           });
-          send(200, { access_token: 'at', token_type: 'Bearer', expires_in: 300, id_token: idToken });
+          send(200, {
+            access_token: 'at',
+            token_type: 'Bearer',
+            expires_in: 300,
+            id_token: idToken,
+          });
         });
         return;
       }
@@ -82,7 +99,10 @@ class FakeIdp {
   private sign(claims: Record<string, unknown>): string {
     const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
     const input = `${b64({ alg: 'RS256', typ: 'JWT', kid: 'k1' })}.${b64(claims)}`;
-    const sig = createSign('RSA-SHA256').update(input).sign(this.keys.privateKey).toString('base64url');
+    const sig = createSign('RSA-SHA256')
+      .update(input)
+      .sign(this.keys.privateKey)
+      .toString('base64url');
     return `${input}.${sig}`;
   }
 }
@@ -114,12 +134,17 @@ describe('OIDC sign-in (authorization code + PKCE)', () => {
     expect(pending.httpOnly).toBe(true);
     expect(pending.path).toBe('/auth/callback');
     // Send the cookie back exactly as set (still URL-encoded), like a browser does.
-    const raw = ([] as string[]).concat(res.headers['set-cookie'] ?? []).find((h) => h.startsWith('spechub_oidc='))!;
+    const raw = ([] as string[])
+      .concat(res.headers['set-cookie'] ?? [])
+      .find((h) => h.startsWith('spechub_oidc='))!;
     return { location, cookie: raw.split(';')[0]! };
   }
 
   it('redirects to the IdP with PKCE, state and nonce, and signs in on callback', async () => {
-    expect((await app.inject({ method: 'GET', url: '/auth/config' })).json()).toEqual({ oidc: true, devLogin: false });
+    expect((await app.inject({ method: 'GET', url: '/auth/config' })).json()).toEqual({
+      oidc: true,
+      devLogin: false,
+    });
     const { location, cookie } = await startLogin();
     expect(location.origin + location.pathname).toBe(`${idp.issuer}/authorize`);
     expect(location.searchParams.get('client_id')).toBe(idp.clientId);
@@ -142,7 +167,11 @@ describe('OIDC sign-in (authorization code + PKCE)', () => {
     expect(session.httpOnly).toBe(true);
     expect(session.sameSite).toBe('Lax');
 
-    const me = await app.inject({ method: 'GET', url: '/auth/me', headers: { cookie: `spechub_session=${session.value}` } });
+    const me = await app.inject({
+      method: 'GET',
+      url: '/auth/me',
+      headers: { cookie: `spechub_session=${session.value}` },
+    });
     expect(me.json()).toMatchObject({ displayName: 'Olga OIDC', email });
   });
 
@@ -150,12 +179,19 @@ describe('OIDC sign-in (authorization code + PKCE)', () => {
     const { location, cookie } = await startLogin();
     const code = idp.authorize(location, { sub: 'x', email: 'x@example.test', name: 'X' });
     expectProblem(
-      await app.inject({ method: 'GET', url: `/auth/callback?code=${code}&state=forged`, headers: { cookie } }),
+      await app.inject({
+        method: 'GET',
+        url: `/auth/callback?code=${code}&state=forged`,
+        headers: { cookie },
+      }),
       401,
       'UNAUTHENTICATED',
     );
     expectProblem(
-      await app.inject({ method: 'GET', url: `/auth/callback?code=${code}&state=${location.searchParams.get('state')}` }),
+      await app.inject({
+        method: 'GET',
+        url: `/auth/callback?code=${code}&state=${location.searchParams.get('state')}`,
+      }),
       401,
       'UNAUTHENTICATED',
     );

@@ -7,7 +7,9 @@ export function parseInput<S extends z.ZodType>(schema: S, input: unknown): z.ou
   if (r.success) return r.data;
   const issues = r.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
   const first = issues[0];
-  throw validation(first ? `${first.path || 'input'}: ${first.message}` : 'Invalid input', { issues });
+  throw validation(first ? `${first.path || 'input'}: ${first.message}` : 'Invalid input', {
+    issues,
+  });
 }
 
 /** Postgres unique violation (SQLSTATE 23505). */

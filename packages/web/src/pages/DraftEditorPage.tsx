@@ -6,7 +6,15 @@ import { PRIORITIES, type Priority, type SpecView, type TextSection } from '../a
 import { ErrorBox, Loading, Markdown, priorityLabel, StatusBadge } from '../components/common';
 import { MarkdownEditor } from '../components/MarkdownEditor';
 import { t, type MessageKey } from '../i18n';
-import { lacksGivenWhenThen, move, toDraft, toInput, uid, type DraftRequirement, type DraftState } from '../lib/draft';
+import {
+  lacksGivenWhenThen,
+  move,
+  toDraft,
+  toInput,
+  uid,
+  type DraftRequirement,
+  type DraftState,
+} from '../lib/draft';
 
 const BEFORE_REQ: TextSection[] = ['context', 'goals', 'nonGoals'];
 const AFTER_REQ: TextSection[] = ['constraints', 'openQuestions'];
@@ -23,10 +31,22 @@ export default function DraftEditorPage() {
   });
   if (query.isPending) return <Loading />;
   if (query.error) return <ErrorBox error={query.error} onRetry={() => void query.refetch()} />;
-  return <Editor key={`${query.data.revision.number}`} initial={query.data} reload={() => query.refetch()} />;
+  return (
+    <Editor
+      key={`${query.data.revision.number}`}
+      initial={query.data}
+      reload={() => query.refetch()}
+    />
+  );
 }
 
-function Editor({ initial, reload }: { initial: SpecView; reload: () => Promise<{ data?: SpecView | undefined }> }) {
+function Editor({
+  initial,
+  reload,
+}: {
+  initial: SpecView;
+  reload: () => Promise<{ data?: SpecView | undefined }>;
+}) {
   const { key = '', spec = '' } = useParams();
   const qc = useQueryClient();
   const [view, setView] = useState(initial);
@@ -143,7 +163,10 @@ function Editor({ initial, reload }: { initial: SpecView; reload: () => Promise<
     focusNext.current = `prio-${id}`;
     update((d) => ({
       ...d,
-      requirements: [...d.requirements, { uid: id, number: null, priority: 'must', text: '', criteria: [] }],
+      requirements: [
+        ...d.requirements,
+        { uid: id, number: null, priority: 'must', text: '', criteria: [] },
+      ],
     }));
   };
 
@@ -156,13 +179,23 @@ function Editor({ initial, reload }: { initial: SpecView; reload: () => Promise<
       </nav>
       <div className="page-head sticky">
         <h1>
-          <code>{view.key}</code> {view.title} <span className="muted">r{r.number}</span> <StatusBadge status={r.status} />
+          <code>{view.key}</code> {view.title} <span className="muted">r{r.number}</span>{' '}
+          <StatusBadge status={r.status} />
         </h1>
         <div className="actions">
           <span className="muted small" role="status">
-            {dirty ? t('editor.unsaved') : savedAt ? t('editor.savedAt', { time: savedAt.toLocaleTimeString() }) : ''}
+            {dirty
+              ? t('editor.unsaved')
+              : savedAt
+                ? t('editor.savedAt', { time: savedAt.toLocaleTimeString() })
+                : ''}
           </span>
-          <button type="button" className="primary" onClick={() => save.mutate()} disabled={save.isPending}>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => save.mutate()}
+            disabled={save.isPending}
+          >
             {t('common.save')} <kbd>{t('keys.save')}</kbd>
           </button>
           <Link
@@ -203,7 +236,8 @@ function Editor({ initial, reload }: { initial: SpecView; reload: () => Promise<
         </div>
         {draft.requirements.length === 0 && <p className="muted empty">{t('common.empty')}</p>}
         {draft.requirements.map((req, i) => {
-          const label = req.number !== null ? `REQ-${specNo}.${req.number}` : t('editor.newRequirement');
+          const label =
+            req.number !== null ? `REQ-${specNo}.${req.number}` : t('editor.newRequirement');
           return (
             <div key={req.uid} className="requirement edit" role="group" aria-label={label}>
               <div className="section-head">
@@ -215,7 +249,9 @@ function Editor({ initial, reload }: { initial: SpecView; reload: () => Promise<
                   <select
                     id={`prio-${req.uid}`}
                     value={req.priority}
-                    onChange={(e) => setReq(req.uid, (x) => ({ ...x, priority: e.target.value as Priority }))}
+                    onChange={(e) =>
+                      setReq(req.uid, (x) => ({ ...x, priority: e.target.value as Priority }))
+                    }
                   >
                     {PRIORITIES.map((p) => (
                       <option key={p} value={p}>
@@ -250,8 +286,15 @@ function Editor({ initial, reload }: { initial: SpecView; reload: () => Promise<
                   type="button"
                   className="danger"
                   onClick={() => {
-                    if (req.text.trim() && !window.confirm(t('editor.confirmRemoveRequirement', { label }))) return;
-                    update((d) => ({ ...d, requirements: d.requirements.filter((x) => x.uid !== req.uid) }));
+                    if (
+                      req.text.trim() &&
+                      !window.confirm(t('editor.confirmRemoveRequirement', { label }))
+                    )
+                      return;
+                    update((d) => ({
+                      ...d,
+                      requirements: d.requirements.filter((x) => x.uid !== req.uid),
+                    }));
                   }}
                 >
                   {t('editor.remove')}
@@ -278,12 +321,18 @@ function Editor({ initial, reload }: { initial: SpecView; reload: () => Promise<
                       <div className="section-head">
                         <code>{acLabel}</code>
                         <span className="spacer" />
-                        <PreviewToggle on={preview.has(ac.uid)} onToggle={() => togglePreview(ac.uid)} />
+                        <PreviewToggle
+                          on={preview.has(ac.uid)}
+                          onToggle={() => togglePreview(ac.uid)}
+                        />
                         <button
                           type="button"
                           className="danger"
                           onClick={() =>
-                            setReq(req.uid, (x) => ({ ...x, criteria: x.criteria.filter((c) => c.uid !== ac.uid) }))
+                            setReq(req.uid, (x) => ({
+                              ...x,
+                              criteria: x.criteria.filter((c) => c.uid !== ac.uid),
+                            }))
                           }
                         >
                           {t('editor.remove')}
@@ -300,7 +349,9 @@ function Editor({ initial, reload }: { initial: SpecView; reload: () => Promise<
                           onChange={(v) =>
                             setReq(req.uid, (x) => ({
                               ...x,
-                              criteria: x.criteria.map((c) => (c.uid === ac.uid ? { ...c, text: v } : c)),
+                              criteria: x.criteria.map((c) =>
+                                c.uid === ac.uid ? { ...c, text: v } : c,
+                              ),
                             }))
                           }
                         />
@@ -316,7 +367,10 @@ function Editor({ initial, reload }: { initial: SpecView; reload: () => Promise<
                 <button
                   type="button"
                   onClick={() =>
-                    setReq(req.uid, (x) => ({ ...x, criteria: [...x.criteria, { uid: uid(), number: null, text: '' }] }))
+                    setReq(req.uid, (x) => ({
+                      ...x,
+                      criteria: [...x.criteria, { uid: uid(), number: null, text: '' }],
+                    }))
                   }
                 >
                   {t('editor.addCriterion')}
@@ -345,7 +399,13 @@ function PreviewToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) 
   );
 }
 
-function IconButton(p: { label: MessageKey; text: string; disabled: boolean; onClick: () => void; id: string }) {
+function IconButton(p: {
+  label: MessageKey;
+  text: string;
+  disabled: boolean;
+  onClick: () => void;
+  id: string;
+}) {
   return (
     <button
       type="button"

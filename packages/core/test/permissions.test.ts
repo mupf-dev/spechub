@@ -21,7 +21,15 @@ const expected: Record<string, Permission[]> = {
   none: [],
   reader: ['project.read'],
   contributor: ['project.read', 'spec.create', 'spec.edit_draft', 'spec.submit'],
-  maintainer: ['project.read', 'spec.create', 'spec.edit_draft', 'spec.submit', 'spec.approve', 'spec.archive', 'spec.import'],
+  maintainer: [
+    'project.read',
+    'spec.create',
+    'spec.edit_draft',
+    'spec.submit',
+    'spec.approve',
+    'spec.archive',
+    'spec.import',
+  ],
   admin: PERMS,
   'agent:none': [],
   'agent:read': ['project.read'],
@@ -68,7 +76,10 @@ describe('permission matrix (ADR-8)', () => {
 
   it('error codes: agent approval -> HUMAN_APPROVAL_REQUIRED with a hint', () => {
     expect(() => assertCan(agent, 'spec.approve', { agentScope: 'propose' })).toThrow(
-      expect.objectContaining({ code: 'HUMAN_APPROVAL_REQUIRED', hint: expect.stringContaining('review') }),
+      expect.objectContaining({
+        code: 'HUMAN_APPROVAL_REQUIRED',
+        hint: expect.stringContaining('review'),
+      }),
     );
   });
 
@@ -76,11 +87,15 @@ describe('permission matrix (ADR-8)', () => {
     expect(() => assertCan(agent, 'spec.edit_draft', { agentScope: 'read' })).toThrow(
       expect.objectContaining({ code: 'SCOPE_INSUFFICIENT' }),
     );
-    expect(() => assertCan(agent, 'project.read', {})).toThrow(expect.objectContaining({ code: 'FORBIDDEN' }));
+    expect(() => assertCan(agent, 'project.read', {})).toThrow(
+      expect.objectContaining({ code: 'FORBIDDEN' }),
+    );
   });
 
   it('error codes: non-member -> NOT_FOUND (invisible), member without right -> FORBIDDEN', () => {
-    expect(() => assertCan(human, 'project.read', {})).toThrow(expect.objectContaining({ code: 'NOT_FOUND' }));
+    expect(() => assertCan(human, 'project.read', {})).toThrow(
+      expect.objectContaining({ code: 'NOT_FOUND' }),
+    );
     expect(() => assertCan(human, 'spec.edit_draft', { role: 'reader' })).toThrow(
       expect.objectContaining({ code: 'FORBIDDEN', hint: expect.stringContaining('contributor') }),
     );

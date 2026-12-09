@@ -21,10 +21,20 @@ export type Problem = {
   hint?: string;
 };
 
-export type Me = { id: string; displayName: string; email: string | null; isWorkspaceAdmin?: boolean };
+export type Me = {
+  id: string;
+  displayName: string;
+  email: string | null;
+  isWorkspaceAdmin?: boolean;
+};
 export type AuthConfig = { oidc: boolean; devLogin: boolean };
 
-export type UserView = { id: string; displayName: string; email: string | null; isWorkspaceAdmin: boolean };
+export type UserView = {
+  id: string;
+  displayName: string;
+  email: string | null;
+  isWorkspaceAdmin: boolean;
+};
 
 export type ProjectView = {
   key: string;
@@ -37,10 +47,21 @@ export type ProjectView = {
   myRole: ProjectRole | null;
 };
 
-export type MemberView = { userId: string; displayName: string; email: string | null; role: ProjectRole };
+export type MemberView = {
+  userId: string;
+  displayName: string;
+  email: string | null;
+  role: ProjectRole;
+};
 
 export type Criterion = { key: string; number: number; text: string };
-export type Requirement = { key: string; number: number; priority: Priority; text: string; criteria: Criterion[] };
+export type Requirement = {
+  key: string;
+  number: number;
+  priority: Priority;
+  text: string;
+  criteria: Criterion[];
+};
 
 export type SpecContent = {
   context: string;
@@ -117,7 +138,12 @@ export type RevisionSummary = {
 };
 
 export type SectionDiff = { section: string; change: ChangeKind; before: string; after: string };
-export type CriterionDiff = { key: string; change: ChangeKind; before: string | null; after: string | null };
+export type CriterionDiff = {
+  key: string;
+  change: ChangeKind;
+  before: string | null;
+  after: string | null;
+};
 export type RequirementDiff = {
   key: string;
   change: ChangeKind;
@@ -128,5 +154,11 @@ export type RequirementDiff = {
 export type SpecDiff = { sections: SectionDiff[]; requirements: RequirementDiff[] };
 
 /** Text sections in display order; requirements (with nested criteria) follow `nonGoals`. */
-export const TEXT_SECTIONS = ['context', 'goals', 'nonGoals', 'constraints', 'openQuestions'] as const;
+export const TEXT_SECTIONS = [
+  'context',
+  'goals',
+  'nonGoals',
+  'constraints',
+  'openQuestions',
+] as const;
 export type TextSection = (typeof TEXT_SECTIONS)[number];

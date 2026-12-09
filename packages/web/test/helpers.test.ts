@@ -27,7 +27,13 @@ const diff: SpecDiff = {
       after: { priority: 'must', text: 'new' },
       criteria: [],
     },
-    { key: 'REQ-1.3', change: 'unchanged', before: { priority: 'could', text: 'z' }, after: { priority: 'could', text: 'z' }, criteria: [] },
+    {
+      key: 'REQ-1.3',
+      change: 'unchanged',
+      before: { priority: 'could', text: 'z' },
+      after: { priority: 'could', text: 'z' },
+      criteria: [],
+    },
   ],
 };
 
@@ -68,12 +74,35 @@ describe('draft helpers', () => {
       nonGoals: '',
       constraints: '',
       openQuestions: '',
-      requirements: [{ key: 'REQ-1.1', number: 1, priority: 'must', text: 'r', criteria: [{ key: 'AC-1.1.1', number: 1, text: 'a' }] }],
+      requirements: [
+        {
+          key: 'REQ-1.1',
+          number: 1,
+          priority: 'must',
+          text: 'r',
+          criteria: [{ key: 'AC-1.1.1', number: 1, text: 'a' }],
+        },
+      ],
     });
-    d.requirements.push({ uid: 'x', number: null, priority: 'should', text: 'n', criteria: [{ uid: 'y', number: null, text: 'k' }] });
+    d.requirements.push({
+      uid: 'x',
+      number: null,
+      priority: 'should',
+      text: 'n',
+      criteria: [{ uid: 'y', number: null, text: 'k' }],
+    });
     const input = toInput(d);
-    expect(input.requirements[0]).toEqual({ number: 1, priority: 'must', text: 'r', criteria: [{ number: 1, text: 'a' }] });
-    expect(input.requirements[1]).toEqual({ priority: 'should', text: 'n', criteria: [{ text: 'k' }] });
+    expect(input.requirements[0]).toEqual({
+      number: 1,
+      priority: 'must',
+      text: 'r',
+      criteria: [{ number: 1, text: 'a' }],
+    });
+    expect(input.requirements[1]).toEqual({
+      priority: 'should',
+      text: 'n',
+      criteria: [{ text: 'k' }],
+    });
   });
 
   it('move reorders and ignores out-of-range targets', () => {
@@ -83,7 +112,9 @@ describe('draft helpers', () => {
 
   it('detects missing Given/When/Then (AC-1.4.2)', () => {
     expect(lacksGivenWhenThen('Given a spec, when saved, then it is stored.')).toBe(false);
-    expect(lacksGivenWhenThen('Gegeben eine Spec, wenn gespeichert, dann gespeichert.')).toBe(false);
+    expect(lacksGivenWhenThen('Gegeben eine Spec, wenn gespeichert, dann gespeichert.')).toBe(
+      false,
+    );
     expect(lacksGivenWhenThen('Must be fast.')).toBe(true);
     expect(lacksGivenWhenThen('')).toBe(false);
   });
@@ -93,7 +124,9 @@ describe('markdown', () => {
   it('escapes raw HTML and drops unsafe links', () => {
     expect(renderMarkdown('<script>x</script>')).not.toContain('<script>');
     expect(renderMarkdown('[a](javascript:alert(1))')).not.toContain('href="javascript');
-    expect(renderMarkdown('[a](https://example.org)')).toContain('rel="noopener noreferrer nofollow"');
+    expect(renderMarkdown('[a](https://example.org)')).toContain(
+      'rel="noopener noreferrer nofollow"',
+    );
     expect(isSafeLink('/projects/A')).toBe(true);
     expect(isSafeLink('data:text/html,x')).toBe(false);
   });

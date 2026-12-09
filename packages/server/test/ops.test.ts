@@ -29,7 +29,11 @@ describe('operations endpoints', () => {
 
   it('unknown API routes yield a problem document with request id', async () => {
     const { app } = await makeApp();
-    const res = await app.inject({ method: 'GET', url: '/api/v1/nope', headers: { 'x-request-id': 'req-123' } });
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/nope',
+      headers: { 'x-request-id': 'req-123' },
+    });
     const p = expectProblem(res, 404, 'NOT_FOUND');
     expect(p.requestId).toBe('req-123');
     expect(res.headers['x-request-id']).toBe('req-123');
@@ -84,10 +88,17 @@ describe('OpenAPI (AC-1.19.2)', () => {
     expect(routes.sort()).toEqual(contract.map(([m, p]) => `${m} ${p}`).sort());
     // Every contract route is registered.
     for (const [method, path] of contract) {
-      expect(app.hasRoute({ method: method.toUpperCase() as 'GET', url: path.replace(/\{(\w+)\}/g, ':$1') })).toBe(true);
+      expect(
+        app.hasRoute({
+          method: method.toUpperCase() as 'GET',
+          url: path.replace(/\{(\w+)\}/g, ':$1'),
+        }),
+      ).toBe(true);
     }
     // Request schemas are generated from the shared Zod schemas.
-    const create = doc.paths['/api/v1/projects']!.post as { requestBody?: { content: Record<string, { schema: { properties: object } }> } };
+    const create = doc.paths['/api/v1/projects']!.post as {
+      requestBody?: { content: Record<string, { schema: { properties: object } }> };
+    };
     expect(Object.keys(create.requestBody!.content['application/json']!.schema.properties)).toEqual(
       expect.arrayContaining(['key', 'name', 'description']),
     );

@@ -43,7 +43,10 @@ export function toInput(d: DraftState): SpecContentInput {
       ...(r.number !== null ? { number: r.number } : {}),
       priority: r.priority,
       text: r.text,
-      criteria: r.criteria.map((a) => ({ ...(a.number !== null ? { number: a.number } : {}), text: a.text })),
+      criteria: r.criteria.map((a) => ({
+        ...(a.number !== null ? { number: a.number } : {}),
+        text: a.text,
+      })),
     })),
   };
 }

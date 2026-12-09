@@ -34,7 +34,14 @@ export type SpecMeta = {
 
 export type SpecDocument = { meta: SpecMeta; content: SpecContent };
 
-export const SECTION_KEYS = ['context', 'goals', 'nonGoals', 'requirements', 'constraints', 'openQuestions'] as const;
+export const SECTION_KEYS = [
+  'context',
+  'goals',
+  'nonGoals',
+  'requirements',
+  'constraints',
+  'openQuestions',
+] as const;
 
 export const STATUS_LABEL: Record<RevisionStatus, string> = {
   draft: 'Draft',
@@ -44,7 +51,11 @@ export const STATUS_LABEL: Record<RevisionStatus, string> = {
   rejected: 'Rejected',
 };
 
-export const PRIORITY_LABEL: Record<Priority, string> = { must: 'Must', should: 'Should', could: 'Could' };
+export const PRIORITY_LABEL: Record<Priority, string> = {
+  must: 'Must',
+  should: 'Should',
+  could: 'Could',
+};
 
 export const specKey = (n: number) => `SPEC-${n}`;
 export const reqKey = (spec: number, req: number) => `REQ-${spec}.${req}`;

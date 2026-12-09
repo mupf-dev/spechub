@@ -39,7 +39,8 @@ export const de = {
   'error.hint': 'Hinweis',
   'error.notFound': 'Seite nicht gefunden',
 
-  'conflict.project': 'Das Projekt wurde zwischenzeitlich geändert. Bitte neu laden und erneut speichern.',
+  'conflict.project':
+    'Das Projekt wurde zwischenzeitlich geändert. Bitte neu laden und erneut speichern.',
   'conflict.revision': 'Die Revision wurde zwischenzeitlich geändert. Bitte neu laden.',
   'conflict.draft':
     'Der Entwurf wurde zwischenzeitlich von jemand anderem geändert. Neu laden verwirft deine ungespeicherten Änderungen.',
@@ -145,7 +146,8 @@ export const de = {
   'revisions.basedOn': 'Basis r{n}',
 
   'editor.title': 'Entwurf bearbeiten',
-  'editor.notDraft': 'Revision r{n} ist kein Entwurf und kann nicht bearbeitet werden. Lege einen neuen Entwurf an.',
+  'editor.notDraft':
+    'Revision r{n} ist kein Entwurf und kann nicht bearbeitet werden. Lege einen neuen Entwurf an.',
   'editor.back': 'Zurück zur Spec',
   'editor.done': 'Fertig',
   'editor.unsaved': 'Ungespeicherte Änderungen',
@@ -165,7 +167,8 @@ export const de = {
   'editor.requirementText': 'Text von {label}',
   'editor.criterionText': 'Text von {label}',
   'editor.gwtPlaceholder': 'Gegeben …, wenn …, dann …',
-  'editor.gwtHint': 'Hinweis: Empfohlen ist die Form Gegeben/Wenn/Dann (Given/When/Then). Speichern ist trotzdem möglich.',
+  'editor.gwtHint':
+    'Hinweis: Empfohlen ist die Form Gegeben/Wenn/Dann (Given/When/Then). Speichern ist trotzdem möglich.',
 
   'diff.title': 'Vergleich',
   'diff.heading': '{spec}: r{from} → r{to}',

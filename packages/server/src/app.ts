@@ -7,7 +7,12 @@ import fastifyStatic from '@fastify/static';
 import fastifySwagger from '@fastify/swagger';
 import { isReady, type Config, type Db } from '@spechub/core';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
-import { jsonSchemaTransform, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
+import {
+  jsonSchemaTransform,
+  serializerCompiler,
+  validatorCompiler,
+  type ZodTypeProvider,
+} from 'fastify-type-provider-zod';
 import { cookieSecret, registerAuthHook, registerAuthRoutes, type AuthResolver } from './auth.ts';
 import { problem, sendProblem, toProblem } from './problem.ts';
 import { registerApiRoutes } from './routes.ts';
@@ -25,7 +30,10 @@ export type AppOptions = {
 const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 
 /** Log options: JSON, no bodies, secrets redacted, query strings of the OIDC callback dropped. */
-function loggerOptions(config: Config, stream: AppOptions['logStream']): FastifyServerOptions['logger'] {
+function loggerOptions(
+  config: Config,
+  stream: AppOptions['logStream'],
+): FastifyServerOptions['logger'] {
   return {
     level: config.LOG_LEVEL,
     ...(stream && { stream }),
@@ -48,7 +56,11 @@ function loggerOptions(config: Config, stream: AppOptions['logStream']): Fastify
   };
 }
 
-export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): Promise<FastifyInstance> {
+export async function buildApp(
+  config: Config,
+  db: Db,
+  opts: AppOptions = {},
+): Promise<FastifyInstance> {
   const app = Fastify({
     logger: loggerOptions(config, opts.logStream),
     genReqId: (req) => {
@@ -74,8 +86,10 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
     if (text.trim() === '') return done(null, {});
     defaultJson(req, text, done);
   });
-  app.addContentTypeParser(['text/markdown', 'text/x-markdown'], { parseAs: 'string' }, (_req, body, done) =>
-    done(null, body),
+  app.addContentTypeParser(
+    ['text/markdown', 'text/x-markdown'],
+    { parseAs: 'string' },
+    (_req, body, done) => done(null, body),
   );
 
   await app.register(fastifyCookie, { secret: cookieSecret() });
@@ -105,7 +119,11 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
       p = toProblem(err, req);
     } catch (mappingError) {
       req.log.error({ err, mappingError }, 'error mapping failed');
-      p = problem(500, 'INTERNAL', 'An unexpected error occurred. Quote the request id when reporting it.');
+      p = problem(
+        500,
+        'INTERNAL',
+        'An unexpected error occurred. Quote the request id when reporting it.',
+      );
     }
     return sendProblem(req, reply, p);
   });
@@ -116,11 +134,23 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
   registerAuthHook(app, config, db, { resolvers: opts.authResolvers ?? [] });
 
   const r = app.withTypeProvider<ZodTypeProvider>();
-  r.get('/health', { schema: { tags: ['ops'], summary: 'Liveness (no dependencies)' } }, async () => ({ status: 'ok' }));
-  r.get('/ready', { schema: { tags: ['ops'], summary: 'Readiness: database reachable, migrations applied' } }, async (req, reply) => {
-    if (await isReady(db)) return { status: 'ready' };
-    return sendProblem(req, reply, problem(503, 'NOT_READY', 'Database unreachable or migrations pending.'));
-  });
+  r.get(
+    '/health',
+    { schema: { tags: ['ops'], summary: 'Liveness (no dependencies)' } },
+    async () => ({ status: 'ok' }),
+  );
+  r.get(
+    '/ready',
+    { schema: { tags: ['ops'], summary: 'Readiness: database reachable, migrations applied' } },
+    async (req, reply) => {
+      if (await isReady(db)) return { status: 'ready' };
+      return sendProblem(
+        req,
+        reply,
+        problem(503, 'NOT_READY', 'Database unreachable or migrations pending.'),
+      );
+    },
+  );
   r.get('/api/v1/openapi.json', { schema: { hide: true } }, async () => app.swagger());
 
   registerAuthRoutes(app, config, db, {
@@ -128,7 +158,10 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
       try {
         await grantSampleAccess(db, userId);
       } catch (err) {
-        app.log.warn({ code: (err as { code?: string }).code }, 'sample project access not granted');
+        app.log.warn(
+          { code: (err as { code?: string }).code },
+          'sample project access not granted',
+        );
       }
     },
   });
@@ -138,11 +171,17 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
   const webDist = resolve(config.WEB_DIST ?? DEFAULT_WEB_DIST);
   const hasWeb = existsSync(resolve(webDist, 'index.html'));
   if (hasWeb) {
-    await app.register(fastifyStatic, { root: webDist, wildcard: false, index: false, maxAge: '1h' });
+    await app.register(fastifyStatic, {
+      root: webDist,
+      wildcard: false,
+      index: false,
+      maxAge: '1h',
+    });
   } else {
     app.log.warn({ webDist }, 'web UI not built; only the API is served');
   }
-  const isApiPath = (url: string) => /^\/(api|auth)(\/|$)/.test(url) || url === '/health' || url === '/ready';
+  const isApiPath = (url: string) =>
+    /^\/(api|auth)(\/|$)/.test(url) || url === '/health' || url === '/ready';
   app.setNotFoundHandler(async (req, reply) => {
     const path = req.url.split('?')[0] ?? '/';
     if (hasWeb && (req.method === 'GET' || req.method === 'HEAD') && !isApiPath(path)) {

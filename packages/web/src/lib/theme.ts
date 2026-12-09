@@ -25,4 +25,5 @@ export function applyTheme(mode: ThemeMode): void {
   }
 }
 
-export const nextTheme = (mode: ThemeMode): ThemeMode => ORDER[(ORDER.indexOf(mode) + 1) % ORDER.length]!;
+export const nextTheme = (mode: ThemeMode): ThemeMode =>
+  ORDER[(ORDER.indexOf(mode) + 1) % ORDER.length]!;
