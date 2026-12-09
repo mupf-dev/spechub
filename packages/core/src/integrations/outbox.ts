@@ -43,6 +43,9 @@ const DEFAULTS = {
   batchSize: 20,
 };
 
+/** Events fanned out per dispatch transaction. */
+const DISPATCH_BATCH = 200;
+
 /** Lease while a delivery is in flight; a crashed worker's claims become due again after it. */
 const LEASE_MS = 60_000;
 
@@ -73,7 +76,7 @@ export async function dispatchEvents(db: Db, opts: OutboxOptions = {}): Promise<
       .select(['id', 'project_id', 'type'])
       .where('dispatched_at', 'is', null)
       .orderBy('seq')
-      .limit(200)
+      .limit(DISPATCH_BATCH)
       .forUpdate()
       .skipLocked()
       .execute();
@@ -326,7 +329,10 @@ export async function deliverToAdapters(db: Db, opts: OutboxOptions = {}): Promi
 
 /** One full round: dispatch, then deliver to webhooks and adapters. */
 export async function runOutboxOnce(db: Db, opts: OutboxOptions = {}): Promise<void> {
-  await dispatchEvents(db, opts);
+  // Drain the outbox in batches (bounded, so one round cannot run forever).
+  for (let i = 0; i < 50; i++) {
+    if ((await dispatchEvents(db, opts)) < DISPATCH_BATCH) break;
+  }
   await Promise.all([deliverWebhooks(db, opts), deliverToAdapters(db, opts)]);
 }
 

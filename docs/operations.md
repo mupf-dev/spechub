@@ -1,6 +1,7 @@
-# SpecHub operations guide (draft)
+# SpecHub operations guide
 
-Status: first draft for phase 1. Items marked _(planned)_ depend on code that is not written yet.
+Status: phase 6 (SPEC-1 complete: REST, UI, MCP, webhooks, hardening). Configuration is by
+environment variables only (REQ-1.25); nothing secret lives in the repository.
 
 ## Quick start (local)
 
@@ -19,9 +20,17 @@ This starts three containers from one image (ADR-2):
 Start order: `db` healthy -> `app` (applies pending migrations, then listens) healthy -> `mcp`.
 
 Without a `.env` file the defaults are a development setup: `NODE_ENV=development`,
-`DEV_LOGIN=true`, `SEED_SAMPLE_DATA=true` (imports `docs/specs` and `docs/decisions` on first
-start), Postgres user/password `spechub`/`spechub`. Open <http://localhost:3000> and use the dev
-login. **Never expose this setup to a network.**
+`DEV_LOGIN=true`, `SEED_SAMPLE_DATA=true`, Postgres user/password `spechub`/`spechub`. Open
+<http://localhost:3000> and use the dev login. **Never expose this setup to a network.**
+
+### Sample data
+
+With `SEED_SAMPLE_DATA=true` the app imports, on a database without any project, the project
+`SPECHUB` with all specs from `docs/specs` (SPEC-1, SPEC-2) and then all decisions from
+`docs/decisions` (ADR-1 … ADR-20, in number order, so their requirement links resolve). The
+importing user is the system user "SpecHub Sample". With `DEV_LOGIN=true` every dev-login user
+becomes maintainer of `SPECHUB` so the data is visible. The import runs once: as soon as any
+project exists it is skipped, so it never touches production data.
 
 To customise, copy `.env.example` to `.env`. Compose reads `.env` for variable substitution; the
 file is git-ignored and is never copied into the image (`.dockerignore`).
@@ -50,26 +59,34 @@ Configuration comes only from environment variables (REQ-1.25), validated at sta
 `packages/core/src/config.ts`. Invalid values stop the process with a message naming the
 variables (never their values).
 
-| Variable                | Default                             | Description                                                                                                                           |
-| ----------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`              | `development` (image: `production`) | `development`, `test` or `production`. `production` requires OIDC and refuses `DEV_LOGIN`.                                            |
-| `DATABASE_URL`          | – (required)                        | PostgreSQL connection URL, e.g. `postgres://user:pass@host:5432/spechub`. Compose derives it from `POSTGRES_*`.                       |
-| `PORT`                  | `3000`                              | Listen port of the app (REST + UI).                                                                                                   |
-| `MCP_PORT`              | `3001`                              | Listen port of the MCP server.                                                                                                        |
-| `PUBLIC_URL`            | `http://localhost:3000`             | Public base URL of the app as browsers see it (scheme, host, optional path). Used for the OIDC redirect URI and links.                |
-| `LOG_LEVEL`             | `info`                              | `fatal`, `error`, `warn`, `info`, `debug`, `trace`. Logs are JSON on stdout; spec contents and tokens are never logged.               |
-| `DEV_LOGIN`             | `false` (compose: `true`)           | Enables `POST /auth/dev-login` (log in as any e-mail without an IdP). Refused with `NODE_ENV=production`.                             |
-| `SESSION_TTL_HOURS`     | `12`                                | Absolute session lifetime.                                                                                                            |
-| `SESSION_IDLE_MINUTES`  | `120`                               | Session idle timeout.                                                                                                                 |
-| `OIDC_ISSUER`           | –                                   | OIDC issuer URL (discovery via `/.well-known/openid-configuration`). OIDC is enabled when `OIDC_ISSUER` and `OIDC_CLIENT_ID` are set. |
-| `OIDC_CLIENT_ID`        | –                                   | Client (application) ID.                                                                                                              |
-| `OIDC_CLIENT_SECRET`    | –                                   | Client secret (confidential client). Secret: pass via the environment or a secret store, never commit it.                             |
-| `SESSION_SECRET`        | dev: random per process             | Signs the OIDC state cookie. Required in production, at least 32 characters (`openssl rand -hex 32`). Secret.                         |
-| `OIDC_SCOPES`           | `openid profile email`              | Requested scopes.                                                                                                                     |
-| `BOOTSTRAP_ADMIN_EMAIL` | –                                   | The first user signing in with this e-mail becomes workspace admin (ADR-6). Without it nobody is workspace admin.                     |
-| `SEED_SAMPLE_DATA`      | `false` (compose: `true`)           | Import `docs/specs` and `docs/decisions` as sample data on first start _(planned, T-6.3)_.                                            |
-| `WEB_DIST`              | image: `/app/packages/web/dist`     | Directory of the built web UI served by the app.                                                                                      |
-| `HEALTHCHECK_URL`       | –                                   | Image only: URL probed by the container `HEALTHCHECK` instead of `http://127.0.0.1:$PORT/health`.                                     |
+| Variable                    | Default                             | Description                                                                                                                                                                                                                                                                                        |
+| --------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                  | `development` (image: `production`) | `development`, `test` or `production`. `production` requires OIDC and refuses `DEV_LOGIN`.                                                                                                                                                                                                         |
+| `DATABASE_URL`              | – (required)                        | PostgreSQL connection URL, e.g. `postgres://user:pass@host:5432/spechub`. Compose derives it from `POSTGRES_*`.                                                                                                                                                                                    |
+| `PORT`                      | `3000`                              | Listen port of the app (REST + UI).                                                                                                                                                                                                                                                                |
+| `MCP_PORT`                  | `3001`                              | Listen port of the MCP server.                                                                                                                                                                                                                                                                     |
+| `PUBLIC_URL`                | `http://localhost:3000`             | Public base URL of the app as browsers see it (scheme, host, optional path). Used for the OIDC redirect URI and links.                                                                                                                                                                             |
+| `LOG_LEVEL`                 | `info`                              | `fatal`, `error`, `warn`, `info`, `debug`, `trace`. Logs are JSON on stdout; spec contents and tokens are never logged.                                                                                                                                                                            |
+| `DEV_LOGIN`                 | `false` (compose: `true`)           | Enables `POST /auth/dev-login` (log in as any e-mail without an IdP). Refused with `NODE_ENV=production`.                                                                                                                                                                                          |
+| `SESSION_TTL_HOURS`         | `12`                                | Absolute session lifetime.                                                                                                                                                                                                                                                                         |
+| `SESSION_IDLE_MINUTES`      | `120`                               | Session idle timeout.                                                                                                                                                                                                                                                                              |
+| `OIDC_ISSUER`               | –                                   | OIDC issuer URL (discovery via `/.well-known/openid-configuration`). OIDC is enabled when `OIDC_ISSUER` and `OIDC_CLIENT_ID` are set.                                                                                                                                                              |
+| `OIDC_CLIENT_ID`            | –                                   | Client (application) ID.                                                                                                                                                                                                                                                                           |
+| `OIDC_CLIENT_SECRET`        | –                                   | Client secret (confidential client). Secret: pass via the environment or a secret store, never commit it.                                                                                                                                                                                          |
+| `SESSION_SECRET`            | dev: random per process             | Signs the OIDC state cookie. Required in production, at least 32 characters (`openssl rand -hex 32`). Secret.                                                                                                                                                                                      |
+| `OIDC_SCOPES`               | `openid profile email`              | Requested scopes.                                                                                                                                                                                                                                                                                  |
+| `BOOTSTRAP_ADMIN_EMAIL`     | –                                   | The first user signing in with this e-mail becomes workspace admin (ADR-6). Without it nobody is workspace admin.                                                                                                                                                                                  |
+| `SEED_SAMPLE_DATA`          | `false` (compose: `true`)           | Import `docs/specs` and `docs/decisions` as sample data on first start (see "Sample data").                                                                                                                                                                                                        |
+| `MCP_PUBLIC_URL`            | –                                   | Public URL of the MCP endpoint as agents reach it, e.g. `https://mcp.spechub.example.com/mcp`. Shown in the UI ("connect agents"); its origin is also allowed as browser `Origin` on `/mcp`.                                                                                                       |
+| `MCP_ALLOWED_HOSTS`         | – (any)                             | Comma-separated host names (without port) the MCP server accepts in the `Host` header (DNS rebinding protection), e.g. `mcp.spechub.example.com`. Other hosts get 403 `HOST_NOT_ALLOWED`. Set it in production.                                                                                    |
+| `WEBHOOK_SECRET_KEY`        | –                                   | Key that encrypts webhook signing secrets at rest (AES-256-GCM, key = SHA-256 of the value); at least 32 characters (`openssl rand -base64 48`). Required to create webhooks; the app refuses to start when active webhooks exist and the key is missing. Secret; keep it stable (see "Webhooks"). |
+| `WEBHOOK_ALLOW_PRIVATE`     | `false`                             | Allow webhook targets on private, loopback, link-local and reserved addresses. Development and tests only.                                                                                                                                                                                         |
+| `OUTBOX_INTERVAL_MS`        | `2000`                              | Interval of the outbox worker (webhooks, adapters) in the app process; `0` disables delivery in this instance.                                                                                                                                                                                     |
+| `RATE_LIMIT_AUTH_MAX`       | `30`                                | Requests per window and client IP on `/auth/*` (login, callback, dev login, logout; not `/auth/me`, `/auth/config`). `0` disables.                                                                                                                                                                 |
+| `RATE_LIMIT_WRITE_MAX`      | `300`                               | Writes (POST/PUT/PATCH/DELETE) per window and agent token on `/api/*`. Reads and session (browser) writes are not limited. `0` disables.                                                                                                                                                           |
+| `RATE_LIMIT_WINDOW_SECONDS` | `60`                                | Window of both rate limits.                                                                                                                                                                                                                                                                        |
+| `WEB_DIST`                  | image: `/app/packages/web/dist`     | Directory of the built web UI served by the app.                                                                                                                                                                                                                                                   |
+| `HEALTHCHECK_URL`           | –                                   | Image only: URL probed by the container `HEALTHCHECK` instead of `http://127.0.0.1:$PORT/health`.                                                                                                                                                                                                  |
 
 Compose-only variables (see `.env.example`): `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`,
 `APP_HOST_PORT`, `MCP_HOST_PORT`, `SPECHUB_IMAGE`, `REQUIRE_LOCKFILE`.
@@ -85,6 +102,11 @@ suite creates and migrates its own databases (ADR-13).
 - TLS terminated by a reverse proxy in front of `app` and `mcp`; session cookies are `Secure`.
 - Strong, unique `POSTGRES_PASSWORD`; Postgres not published to the network.
 - `BOOTSTRAP_ADMIN_EMAIL` set for the first admin, removable afterwards.
+- `SESSION_SECRET` and `WEBHOOK_SECRET_KEY` set (each at least 32 random characters), stored in
+  a secret store, and included in your disaster-recovery notes (without `WEBHOOK_SECRET_KEY` a
+  restored database cannot sign webhooks).
+- `WEBHOOK_ALLOW_PRIVATE` unset; `MCP_PUBLIC_URL` and `MCP_ALLOWED_HOSTS` set.
+- Rate limits reviewed for your proxy setup (client IPs must reach the app, see "Reverse proxy").
 - Backups configured (below).
 
 ## Login
@@ -131,8 +153,54 @@ with redirect URI `<PUBLIC_URL>/auth/callback` and set `OIDC_ISSUER` to the issu
 
 ### Agents
 
-Agents authenticate with bearer tokens (`sh_<prefix>_<secret>`) on REST and MCP; tokens are
-created by humans in the UI, have a mandatory expiry and can be revoked _(planned, phase 5)_.
+Agents authenticate with bearer tokens (`sh_<prefix>_<secret>`) on REST and MCP (ADR-6). Tokens
+are created by humans (workspace admins, or project admins for agents in their project) under
+**Agenten**, have a mandatory expiry (max. 365 days), are shown exactly once and can be revoked
+immediately. Only SHA-256 of the secret is stored. See "Connecting agents (MCP)".
+
+## Roles
+
+Permissions are enforced in the service layer for UI, REST and MCP alike (ADR-8):
+
+| Action                                      | Reader | Contributor | Maintainer | Admin | Agent `read` | Agent `propose`       |
+| ------------------------------------------- | ------ | ----------- | ---------- | ----- | ------------ | --------------------- |
+| read                                        | ✓      | ✓           | ✓          | ✓     | ✓            | ✓                     |
+| create/edit drafts, comment, ask questions  | –      | ✓           | ✓          | ✓     | –            | ✓ (own drafts)        |
+| request review, propose decisions           | –      | ✓           | ✓          | ✓     | –            | ✓                     |
+| approve revisions, accept/reject decisions  | –      | –           | ✓          | ✓     | –            | –                     |
+| plans and tasks                             | –      | ✓           | ✓          | ✓     | –            | claim/update/evidence |
+| audit log                                   | –      | –           | ✓          | ✓     | –            | –                     |
+| project settings, members, agents, webhooks | –      | –           | –          | ✓     | –            | –                     |
+
+Workspace admins (`BOOTSTRAP_ADMIN_EMAIL`) see all projects, manage agents and verify the audit
+chain; they still need a project role to approve. Solo mode (ADR-20) lets a single maintainer
+approve own revisions, with recorded overrides.
+
+## Connecting agents (MCP)
+
+The MCP server (`mcp` service, ADR-11) speaks Streamable HTTP at `/mcp` (stateless) and accepts
+only agent bearer tokens.
+
+1. A project admin creates an agent under **Agenten**, gives it scope `propose` (or `read`) in
+   the project and creates a token (copy it now – it is shown once).
+2. Register the server with the agent, e.g. Claude Code:
+
+   ```sh
+   claude mcp add --transport http spechub https://mcp.spechub.example.com/mcp \
+     --header "Authorization: Bearer sh_abcdefgh_…"
+   ```
+
+   Locally with compose: `http://localhost:3001/mcp`. Other MCP clients: URL plus the same
+   `Authorization` header. Never commit tokens; use the client's secret storage or an
+   environment variable.
+
+3. The agent starts with `list_projects` and `get_context_bundle`; approvals stay with humans
+   (there are no approve tools; attempts return `HUMAN_APPROVAL_REQUIRED`/`UNKNOWN_TOOL` with a
+   hint to request a review).
+
+Errors are tool results `{ "error": { "code", "message", "hint" } }`, also for unknown tools
+(`UNKNOWN_TOOL`) and invalid arguments (`VALIDATION_FAILED`). The same token works for REST
+(`Authorization: Bearer …`, description at `/api/v1/openapi.json`).
 
 ## Health and readiness
 
@@ -142,12 +210,223 @@ created by humans in the UI, have a mandatory expiry and can be revoked _(planne
 | `GET /ready`  | none | Readiness: the database is reachable and migrated (`isReady`). Use for load balancers. |
 
 Restart on failing `/health`; take out of rotation on failing `/ready`. Compose waits for the
-`app` health check before starting `mcp`.
+`app` health check before starting `mcp`. The MCP server offers the same two endpoints on
+`MCP_PORT` (without auth); `/mcp` without a token answers 401 with `WWW-Authenticate: Bearer`.
+
+## Reverse proxy
+
+Run SpecHub behind a TLS-terminating reverse proxy; publish neither the containers' ports nor
+Postgres directly.
+
+- Route the UI/REST host (`PUBLIC_URL`) to `app:3000` and the MCP host (`MCP_PUBLIC_URL`) to
+  `mcp:3001` (or a path on the same host, e.g. `/mcp` -> `mcp:3001/mcp`).
+- Forward `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`. The app trusts `X-Forwarded-*`
+  (`trustProxy`), so only the proxy may reach it; otherwise clients could spoof their IP and
+  evade the per-IP rate limit.
+- MCP responses may stream (SSE): disable response buffering and allow long read timeouts on
+  the `/mcp` route.
+- Keep request bodies below the app limit (2 MiB; webhook configuration 16 KiB).
+
+Example (Caddy):
+
+```caddyfile
+spechub.example.com {
+  reverse_proxy app:3000
+}
+mcp.spechub.example.com {
+  reverse_proxy mcp:3001 {
+    flush_interval -1
+  }
+}
+```
+
+Example (nginx, MCP location):
+
+```nginx
+location /mcp {
+  proxy_pass http://mcp:3001/mcp;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_buffering off;
+  proxy_read_timeout 300s;
+}
+```
+
+## Security hardening
+
+- **Headers** (`@fastify/helmet`) on every app response: a Content Security Policy that fits the
+  SPA (`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'` for editor
+  styles; `img-src 'self' data: blob: https:` for Markdown images; `connect-src 'self'`;
+  `object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`),
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy:
+same-origin`. With an `https:` `PUBLIC_URL` additionally HSTS (1 year) and
+  `upgrade-insecure-requests`.
+- **Rate limits** (`@fastify/rate-limit`, in memory per instance): `/auth/*` per client IP
+  (`RATE_LIMIT_AUTH_MAX`), writes with agent tokens per token (`RATE_LIMIT_WRITE_MAX`), both per
+  `RATE_LIMIT_WINDOW_SECONDS`. Exceeding answers 429 `application/problem+json` with code
+  `RATE_LIMITED`, a hint and `Retry-After`. With several app instances the effective limit
+  multiplies by the instance count.
+- **Body limits**: 2 MiB per request (Markdown import included), 16 KiB for webhook
+  configuration; larger bodies get 413 `PAYLOAD_TOO_LARGE`.
+- **CSRF**: cookie-authenticated writes require `X-Requested-With: spechub` (ADR-6).
+- **Logs** are JSON lines without bodies; `Authorization`, `Cookie`, `Set-Cookie`,
+  `X-SpecHub-Signature` and `Proxy-Authorization` headers are redacted, the OIDC callback query
+  is dropped. Tests assert that tokens, session cookies, webhook secrets and signatures never
+  appear in log lines (AC-1.25.2).
+- **MCP**: bearer tokens only, browser `Origin` allowlist (`PUBLIC_URL`, `MCP_PUBLIC_URL`),
+  optional `Host` allowlist (`MCP_ALLOWED_HOSTS`).
+- **Dependencies**: `npm audit --omit=dev` is part of the release checklist; high/critical
+  findings block a release.
+
+## Webhooks
+
+Webhooks send domain events of a project as signed HTTP POST requests (REQ-1.24, ADR-12).
+Project admins manage them in the project tab **Webhooks** or via
+`/api/v1/projects/:key/webhooks` (create, change, delete with `If-Match`, rotate secret, test
+ping, delivery log, redeliver). Configuration changes are audited (`webhook.created`,
+`webhook.updated`, `webhook.secret_rotated`, `webhook.deleted`), never with the secret.
+
+**Events** (subscribe per webhook):
+
+| Type                      | When                                                   | `data`                                                                         |
+| ------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `spec.revision.submitted` | a revision is submitted for review                     | `spec`, `revision`, `status`                                                   |
+| `spec.revision.approved`  | a revision becomes approved (last required approval)   | `spec`, `revision`, `status`, `approvedAt`, `approvedBy`, `supersededRevision` |
+| `decision.accepted`       | a decision is accepted (also when superseding another) | `decision`, `title`, `scope`, `supersedes`                                     |
+| `decision.rejected`       | a decision is rejected                                 | `decision`, `title`                                                            |
+| `task.status_changed`     | a task changes status (incl. claim)                    | `task`, `title`, `plan`, `spec`, `from`, `to`, `forced?`                       |
+| `webhook.ping`            | "Test senden" / `POST …/webhooks/:id/ping` only        | `webhook`, `events`                                                            |
+
+Events are written to the outbox table `domain_events` in the same transaction as the change,
+so a rolled-back change never produces an event. Payloads contain keys, ids and the actor –
+never spec content. Fetch details with the REST API.
+
+**Request**:
+
+```http
+POST /your/hook HTTP/1.1
+Content-Type: application/json
+User-Agent: SpecHub-Webhook/1
+X-SpecHub-Event: spec.revision.approved
+X-SpecHub-Delivery: 5f0c…        (stable across retries and redeliveries: deduplicate on it)
+X-SpecHub-Timestamp: 1765300000  (Unix seconds of this attempt)
+X-SpecHub-Signature: sha256=<hex HMAC-SHA256(secret, timestamp + "." + body)>
+
+{"id":"<event id>","type":"spec.revision.approved","createdAt":"2026-12-09T10:00:00.000Z",
+ "project":{"id":"…","key":"SHOP"},"actor":{"kind":"human","label":"Maria","id":"…"},
+ "data":{"spec":"SPEC-3","revision":2,"status":"approved","approvedAt":"…","approvedBy":["Maria"],"supersededRevision":1}}
+```
+
+**Delivery**: a worker in the app process (`OUTBOX_INTERVAL_MS`; several instances share the
+work with `FOR UPDATE SKIP LOCKED`) sends each event at least once. Any 2xx counts as success;
+other responses, timeouts (10 s) and connection errors are retried with exponential backoff
+(10 s, 20 s, 40 s, … capped at 6 h) for 24 hours, then the delivery is marked failed. Redirects
+are not followed. The delivery log (status, attempts, response code, last error) is visible to
+project admins; "Erneut senden" queues a delivery again with the same delivery id and a fresh
+24-hour window. Receivers must answer quickly (enqueue, then process) and deduplicate by
+`X-SpecHub-Delivery`; order is not guaranteed.
+
+**SSRF protection**: only `http`/`https` URLs without credentials; targets that are or resolve
+to private, loopback, link-local, CGNAT, multicast or reserved addresses (IPv4 and IPv6,
+including IPv4-mapped) are refused at creation and again at connect time on the resolved
+address (no DNS rebinding). `WEBHOOK_ALLOW_PRIVATE=true` lifts this for development.
+
+**Secrets**: `whsec_` + 32 random bytes, shown once on creation and on rotation (rotate in the
+UI: "Secret erneuern"; the old secret stops working immediately). They are stored AES-256-GCM
+encrypted with `WEBHOOK_SECRET_KEY`. If the key is lost or changed, deliveries fail with
+"secret cannot be decrypted": restore the old key, or set a new key and rotate the secret of
+every webhook.
+
+**Verifying signatures** – reject requests whose signature does not match or whose timestamp is
+older than about 5 minutes (replay protection). Always use the raw body bytes.
+
+Node.js (Express):
+
+```js
+import crypto from 'node:crypto';
+import express from 'express';
+
+const secret = process.env.SPECHUB_WEBHOOK_SECRET; // whsec_…
+const app = express();
+app.post('/hooks/spechub', express.raw({ type: 'application/json' }), (req, res) => {
+  const ts = req.get('X-SpecHub-Timestamp') ?? '';
+  const sig = req.get('X-SpecHub-Signature') ?? '';
+  const expected =
+    'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.${req.body}`).digest('hex');
+  const fresh = Math.abs(Date.now() / 1000 - Number(ts)) < 300;
+  if (
+    !fresh ||
+    sig.length !== expected.length ||
+    !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))
+  ) {
+    return res.sendStatus(401);
+  }
+  const event = JSON.parse(req.body.toString('utf8'));
+  // dedupe on req.get('X-SpecHub-Delivery'), enqueue, answer fast
+  res.sendStatus(204);
+});
+```
+
+Python (Flask):
+
+```python
+import hashlib, hmac, os, time
+from flask import Flask, abort, request
+
+SECRET = os.environ["SPECHUB_WEBHOOK_SECRET"].encode()  # whsec_…
+app = Flask(__name__)
+
+@app.post("/hooks/spechub")
+def spechub():
+    ts = request.headers.get("X-SpecHub-Timestamp", "")
+    sig = request.headers.get("X-SpecHub-Signature", "")
+    body = request.get_data()  # raw bytes
+    expected = "sha256=" + hmac.new(SECRET, ts.encode() + b"." + body, hashlib.sha256).hexdigest()
+    if not ts.isdigit() or abs(time.time() - int(ts)) > 300 or not hmac.compare_digest(sig, expected):
+        abort(401)
+    event = request.get_json()
+    # dedupe on request.headers["X-SpecHub-Delivery"], enqueue, answer fast
+    return "", 204
+```
+
+## Integration adapters
+
+Adapters for Azure DevOps, GitHub, Jira etc. implement `IntegrationAdapter`
+(`packages/core/src/integrations/adapter.ts`: `id`, `onEvent(event)`, optional
+`syncExternalRefs(...)`) and are registered at startup with `adapterRegistry.register(...)`
+before the worker starts. They receive every domain event from the same outbox with the same
+guarantees as webhooks (state in `adapter_deliveries`; at least once, retried for 24 h; throw to
+signal a failure). A newly registered adapter also receives events that were committed before
+it existed and are still in the outbox. No adapters ship yet; external references (`system`,
+`type`, `url`, `external_id`) on specs and tasks are already available.
+
+## Audit log export
+
+The append-only, hash-chained audit log (ADR-9) is visible to maintainers and admins in the UI
+(project -> Audit) and exportable:
+
+```sh
+# CSV (default) or JSON, filterable by actorKind, actorId, action (prefix), objectType, objectId, from, to
+curl -H "Authorization: Bearer $TOKEN" \
+  "https://spechub.example.com/api/v1/projects/SHOP/audit/export?format=csv&from=2026-01-01T00:00:00Z" \
+  -o shop-audit.csv
+# Verify the hash chain (workspace admin)
+curl -b "spechub_session=…" https://spechub.example.com/api/v1/audit/verify
+```
+
+The export needs the `audit.read` permission (maintainer or admin; workspace admins). Agent
+tokens do not have it. For long-term archiving export regularly and store the files
+immutably, or rely on database backups (whole dumps only, the chain spans all projects).
 
 ## Database
 
 - PostgreSQL 18. Migrations are applied by the app at startup (forward only); a manual run is
   possible with `docker compose run --rm app packages/core/src/db/migrate-cli.ts`.
+- Outbox and delivery tables (`domain_events`, `webhook_deliveries`, `adapter_deliveries`) grow
+  with activity. Old rows can be deleted when no longer needed for diagnosis, e.g. monthly:
+  `delete from domain_events where created_at < now() - interval '90 days' and dispatched_at is not null;`
+  (deliveries are removed with their event).
 - The `postgres:18` image stores data below `/var/lib/postgresql/18/docker`; compose mounts the
   volume at `/var/lib/postgresql`, so major upgrades get a new subdirectory and need
   `pg_upgrade` or dump/restore.
@@ -174,6 +453,17 @@ docker compose start app mcp
 - For point-in-time recovery use a managed Postgres or WAL archiving (e.g. pgBackRest); not part
   of this setup.
 - Volume snapshots (`spechub_db-data`) are only consistent while `db` is stopped.
+
+### Upgrades and migrations
+
+1. Read the release notes; back up the database (`pg_dump`, above).
+2. Pull or build the new image (`docker compose build` or `SPECHUB_IMAGE=…:<version>`).
+3. `docker compose up -d`: the new `app` applies pending migrations before it listens and only
+   then reports healthy; `mcp` waits for it. Migrations are forward-only and never edited after a
+   release (ADR-4); roll back by restoring the backup with the previous image.
+4. Check `/ready` (200 once migrations are applied) and the logs (`migrations up to date`).
+
+With several app instances, migrations take a lock; start one instance first, then scale out.
 
 ## CI
 

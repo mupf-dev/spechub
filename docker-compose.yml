@@ -18,6 +18,13 @@ x-spechub-env: &spechub-env
   # Optional values: passed through only when set (empty strings would fail validation).
   SESSION_SECRET:
   MCP_PUBLIC_URL:
+  WEBHOOK_SECRET_KEY:
+  WEBHOOK_ALLOW_PRIVATE:
+  OUTBOX_INTERVAL_MS:
+  RATE_LIMIT_AUTH_MAX:
+  RATE_LIMIT_WRITE_MAX:
+  RATE_LIMIT_WINDOW_SECONDS:
+  MCP_ALLOWED_HOSTS:
   OIDC_ISSUER:
   OIDC_CLIENT_ID:
   OIDC_CLIENT_SECRET:

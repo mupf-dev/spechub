@@ -75,10 +75,10 @@ build box/CI.
 
 | Task  | Title                                                                           | Requirements       | Status |
 | ----- | ------------------------------------------------------------------------------- | ------------------ | ------ |
-| T-6.1 | Outbox, signed webhooks with retry, delivery log; adapter interface             | REQ-1.24           | Todo   |
-| T-6.2 | Operations documentation (config, OIDC/Entra, backup, roles)                    | REQ-1.25           | Todo   |
-| T-6.3 | Sample data: import `docs/specs` and `docs/decisions` on first start            | REQ-1.22, REQ-1.25 | Todo   |
-| T-6.4 | Hardening: rate limits, security headers, log redaction tests, dependency audit | REQ-1.25           | Todo   |
+| T-6.1 | Outbox, signed webhooks with retry, delivery log; adapter interface             | REQ-1.24           | Done   |
+| T-6.2 | Operations documentation (config, OIDC/Entra, backup, roles)                    | REQ-1.25           | Done   |
+| T-6.3 | Sample data: import `docs/specs` and `docs/decisions` on first start            | REQ-1.22, REQ-1.25 | Done   |
+| T-6.4 | Hardening: rate limits, security headers, log redaction tests, dependency audit | REQ-1.25           | Done   |
 | T-6.5 | Automated acceptance test (9 steps) on fresh `docker compose up`                | REQ-1.27           | Todo   |
 | T-6.6 | Final report                                                                    | –                  | Todo   |
 
