@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import {
   createSession,
   deleteSession,
@@ -354,6 +353,3 @@ export function registerAuthRoutes(
     },
   );
 }
-
-/** Per-process secret for signing the short-lived OIDC state cookie. */
-export const cookieSecret = () => randomBytes(32).toString('base64url');

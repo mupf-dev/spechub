@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import {
   acceptDecision,
   addExternalRef,
@@ -49,6 +50,32 @@ import {
   updateSpecMeta,
   updateSpecMetaSchema,
   withdrawRevision,
+  reviewersSchema,
+  addComment,
+  anchorSchema,
+  answerInputSchema,
+  answerQuestion,
+  askQuestion,
+  auditFilterSchema,
+  commentEditSchema,
+  commentInputSchema,
+  createDecisionFromQuestion,
+  createDraftFromQuestion,
+  editComment,
+  exportAudit,
+  getObjectHistory,
+  getReview,
+  listAudit,
+  listComments,
+  listMyReviews,
+  listQuestions,
+  reopenQuestion,
+  requestReview,
+  resolveThread,
+  specKeySchema,
+  taskKeySchema,
+  verifyAuditChain,
+  type AuditFilter,
   type Db,
   type RevisionSelector,
   type ServiceContext,
@@ -353,8 +380,33 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
       return s;
     },
   );
+  r.post(
+    `${S}/revisions/:n/submit`,
+    {
+      schema: {
+        tags: ['revisions'],
+        summary:
+          'Submit a draft for review, optionally naming reviewers (If-Match = revision version)',
+        params: revisionParams,
+        headers: ifMatchHeader,
+        body: z.object({ reviewers: reviewersSchema.optional() }).optional(),
+      },
+    },
+    async (req, reply) => {
+      const reviewers = req.body?.reviewers;
+      const s = await submitRevision(
+        ctx(req),
+        req.params.key,
+        req.params.spec,
+        req.params.n,
+        ifMatch(req),
+        reviewers ? { reviewers } : {},
+      );
+      etag(reply, s.revision.version);
+      return s;
+    },
+  );
   const transitions = {
-    submit: [submitRevision, 'Submit a draft for review'],
     withdraw: [withdrawRevision, 'Withdraw a revision from review'],
     approve: [approveRevision, 'Approve a revision (human maintainer)'],
     reject: [rejectRevision, 'Reject a revision (maintainer)'],
@@ -421,6 +473,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
   );
 
   registerPhase2Routes(app, ctx);
+  registerPhase3Routes(app, ctx);
 }
 
 const decisionStatusSchema = z.enum(['proposed', 'accepted', 'rejected', 'superseded']);
@@ -746,5 +799,373 @@ function registerPhase2Routes(
       await removeExternalRef(ctx(req), req.params.key, req.params.id);
       return reply.code(204).send();
     },
+  );
+}
+
+const commentParams = z.object({ key: z.string().min(1).max(64), id: z.string().min(1).max(64) });
+const historyParams = z.object({
+  key: z.string().min(1).max(64),
+  objectType: z.string().min(1).max(50),
+  objectId: z
+    .string()
+    .min(1)
+    .max(300)
+    .describe('Audit object id, URL-encoded (e.g. KEY%2FSPEC-1%2F2)'),
+});
+const auditQuery = auditFilterSchema.extend({
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  cursor: z
+    .string()
+    .regex(/^[1-9]\d{0,18}$/)
+    .optional(),
+});
+const boolQuery = z.enum(['true', 'false']).transform((v) => v === 'true');
+const AUDIT_FILTER_KEYS = [
+  'actorKind',
+  'actorId',
+  'action',
+  'objectType',
+  'objectId',
+  'from',
+  'to',
+] as const;
+
+function auditFilterOf(
+  q: Partial<Record<(typeof AUDIT_FILTER_KEYS)[number], string>>,
+): AuditFilter {
+  const f: Record<string, string> = {};
+  for (const k of AUDIT_FILTER_KEYS) if (q[k] !== undefined) f[k] = q[k];
+  return f as AuditFilter;
+}
+
+/** Phase 3: reviews, comments, questions, audit (docs/contracts/phase3.md). */
+function registerPhase3Routes(
+  app: FastifyInstance,
+  ctx: (req: FastifyRequest) => ServiceContext,
+): void {
+  const z3 = app.withTypeProvider<ZodTypeProvider>();
+  const P = '/api/v1/projects/:key';
+  const R = `${P}/specs/:spec/revisions/:n`;
+
+  // Reviews
+  z3.post(
+    `${R}/review`,
+    {
+      schema: {
+        tags: ['reviews'],
+        summary: 'Request a review (replaces the reviewers of the open request)',
+        params: revisionParams,
+        body: z.object({ reviewers: reviewersSchema }),
+      },
+    },
+    async (req) =>
+      requestReview(ctx(req), req.params.key, req.params.spec, req.params.n, req.body.reviewers),
+  );
+  z3.get(
+    `${R}/review`,
+    {
+      schema: {
+        tags: ['reviews'],
+        summary: 'Review state of a revision (null if no review was requested)',
+        params: revisionParams,
+      },
+    },
+    async (req, reply) => {
+      const review = await getReview(ctx(req), req.params.key, req.params.spec, req.params.n);
+      if (review === null) return reply.type('application/json; charset=utf-8').send('null');
+      return review;
+    },
+  );
+  z3.get(
+    '/api/v1/me/reviews',
+    { schema: { tags: ['reviews'], summary: 'Open review requests naming me as reviewer' } },
+    async (req) => page(await listMyReviews(ctx(req))),
+  );
+
+  // Comments
+  z3.get(
+    `${R}/comments`,
+    {
+      schema: {
+        tags: ['comments'],
+        summary: 'Comment threads of a revision (resolved ones with includeResolved=true)',
+        params: revisionParams,
+        querystring: z.object({ includeResolved: boolQuery.optional() }),
+      },
+    },
+    async (req) =>
+      page(
+        await listComments(ctx(req), req.params.key, req.params.spec, req.params.n, {
+          includeResolved: req.query.includeResolved ?? false,
+        }),
+      ),
+  );
+  z3.post(
+    `${R}/comments`,
+    {
+      schema: {
+        tags: ['comments'],
+        summary: 'Add a comment (new thread at anchor, or reply with parentId)',
+        params: revisionParams,
+        body: commentInputSchema,
+      },
+    },
+    async (req, reply) => {
+      const b = req.body;
+      const c = await addComment(ctx(req), req.params.key, req.params.spec, req.params.n, {
+        body: b.body,
+        ...(b.anchor && { anchor: b.anchor }),
+        ...(b.parentId && { parentId: b.parentId }),
+      });
+      etag(reply, c.version);
+      return reply.code(201).send(c);
+    },
+  );
+  z3.patch(
+    `${P}/comments/:id`,
+    {
+      schema: {
+        tags: ['comments'],
+        summary: 'Edit an own comment while the thread is open (If-Match)',
+        params: commentParams,
+        headers: ifMatchHeader,
+        body: commentEditSchema,
+      },
+    },
+    async (req, reply) => {
+      const c = await editComment(
+        ctx(req),
+        req.params.key,
+        req.params.id,
+        req.body.body,
+        ifMatch(req),
+      );
+      etag(reply, c.version);
+      return c;
+    },
+  );
+  z3.post(
+    `${P}/comment-threads/:id/resolve`,
+    {
+      schema: {
+        tags: ['comments'],
+        summary: 'Resolve or reopen a comment thread',
+        params: commentParams,
+        body: z.object({ resolved: z.boolean() }),
+      },
+    },
+    async (req) => resolveThread(ctx(req), req.params.key, req.params.id, req.body.resolved),
+  );
+
+  // Questions
+  z3.get(
+    `${P}/questions`,
+    {
+      schema: {
+        tags: ['questions'],
+        summary: 'Questions of a project (filter by spec, task, status, blocking)',
+        params: projectParams,
+        querystring: z.object({
+          spec: z.string().min(1).max(64).optional(),
+          task: z.string().min(1).max(64).optional(),
+          status: z.enum(['open', 'answered']).optional(),
+          blocking: boolQuery.optional(),
+        }),
+      },
+    },
+    async (req) => {
+      const q = req.query;
+      return page(
+        await listQuestions(ctx(req), req.params.key, {
+          ...(q.spec !== undefined && { spec: q.spec }),
+          ...(q.task !== undefined && { task: q.task }),
+          ...(q.status !== undefined && { status: q.status }),
+          ...(q.blocking !== undefined && { blocking: q.blocking }),
+        }),
+      );
+    },
+  );
+  z3.post(
+    `${P}/questions`,
+    {
+      schema: {
+        tags: ['questions'],
+        summary: 'Ask a question on a spec (optionally anchored) or a task',
+        params: projectParams,
+        body: z.object({
+          spec: specKeySchema.optional(),
+          task: taskKeySchema.optional(),
+          anchor: anchorSchema.nullable().optional(),
+          text: z.string().max(20000),
+          blocking: z.boolean().optional(),
+        }),
+      },
+    },
+    async (req, reply) => {
+      const b = req.body;
+      if ((b.spec === undefined) === (b.task === undefined)) {
+        throw new DomainError('VALIDATION_FAILED', 'Give exactly one of spec or task.', {
+          hint: 'Ask on a spec (spec, optional anchor) or on a task (task).',
+        });
+      }
+      const target =
+        b.spec !== undefined ? { spec: b.spec, anchor: b.anchor ?? null } : { task: b.task! };
+      const q = await askQuestion(ctx(req), req.params.key, target, {
+        text: b.text,
+        ...(b.blocking !== undefined && { blocking: b.blocking }),
+      });
+      etag(reply, q.version);
+      return reply.code(201).send(q);
+    },
+  );
+  z3.post(
+    `${P}/questions/:id/answer`,
+    {
+      schema: {
+        tags: ['questions'],
+        summary: 'Answer an open question (human contributor+, If-Match)',
+        params: commentParams,
+        headers: ifMatchHeader,
+        body: answerInputSchema,
+      },
+    },
+    async (req, reply) => {
+      const q = await answerQuestion(
+        ctx(req),
+        req.params.key,
+        req.params.id,
+        req.body.answer,
+        ifMatch(req),
+      );
+      etag(reply, q.version);
+      return q;
+    },
+  );
+  z3.post(
+    `${P}/questions/:id/reopen`,
+    {
+      schema: {
+        tags: ['questions'],
+        summary: 'Reopen an answered question (maintainer+, If-Match)',
+        params: commentParams,
+        headers: ifMatchHeader,
+        body: emptyBody,
+      },
+    },
+    async (req, reply) => {
+      const q = await reopenQuestion(ctx(req), req.params.key, req.params.id, ifMatch(req));
+      etag(reply, q.version);
+      return q;
+    },
+  );
+  z3.post(
+    `${P}/questions/:id/decision`,
+    {
+      schema: {
+        tags: ['questions'],
+        summary: 'Create a proposed ADR from an answered question',
+        params: commentParams,
+        body: emptyBody,
+      },
+    },
+    async (req, reply) => {
+      const d = await createDecisionFromQuestion(ctx(req), req.params.key, req.params.id);
+      etag(reply, d.version);
+      return reply.code(201).send(d);
+    },
+  );
+  z3.post(
+    `${P}/questions/:id/draft`,
+    {
+      schema: {
+        tags: ['questions'],
+        summary: 'Create a draft revision from an answered question',
+        params: commentParams,
+        body: emptyBody,
+      },
+    },
+    async (req, reply) => {
+      const s = await createDraftFromQuestion(ctx(req), req.params.key, req.params.id);
+      etag(reply, s.revision.version);
+      return reply.code(201).send(s);
+    },
+  );
+
+  // Audit
+  z3.get(
+    `${P}/audit`,
+    {
+      schema: {
+        tags: ['audit'],
+        summary: 'Audit log of a project, newest first (maintainer+)',
+        params: projectParams,
+        querystring: auditQuery,
+      },
+    },
+    async (req) => {
+      const q = req.query;
+      return listAudit(ctx(req), req.params.key, auditFilterOf(q), {
+        ...(q.limit !== undefined && { limit: q.limit }),
+        ...(q.cursor !== undefined && { cursor: q.cursor }),
+      });
+    },
+  );
+  z3.get(
+    `${P}/audit/export`,
+    {
+      schema: {
+        tags: ['audit'],
+        summary: 'Export the (filtered) audit log of a project as CSV or JSON (streamed)',
+        params: projectParams,
+        querystring: auditFilterSchema.extend({ format: z.enum(['csv', 'json']).default('csv') }),
+        produces: ['text/csv', 'application/json'],
+      },
+    },
+    async (req, reply) => {
+      const format = req.query.format;
+      const it = exportAudit(ctx(req), req.params.key, auditFilterOf(req.query), format)[
+        Symbol.asyncIterator
+      ]();
+      // The first chunk is pulled before replying, so permission errors become problems.
+      const first = await it.next();
+      async function* rest() {
+        if (!first.done) yield first.value;
+        for (;;) {
+          const n = await it.next();
+          if (n.done) return;
+          yield n.value;
+        }
+      }
+      const day = new Date().toISOString().slice(0, 10);
+      const filename = `audit-${req.params.key}-${day}.${format}`.replace(/[^A-Za-z0-9._-]/g, '_');
+      return reply
+        .type(format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8')
+        .header('Content-Disposition', `attachment; filename="${filename}"`)
+        .send(Readable.from(rest()));
+    },
+  );
+  z3.get(
+    `${P}/history/:objectType/:objectId`,
+    {
+      schema: {
+        tags: ['audit'],
+        summary: 'History of one object (spec, spec_revision, decision, comment, question …)',
+        params: historyParams,
+      },
+    },
+    async (req) =>
+      page(
+        await getObjectHistory(
+          ctx(req),
+          req.params.key,
+          req.params.objectType,
+          req.params.objectId,
+        ),
+      ),
+  );
+  z3.get(
+    '/api/v1/audit/verify',
+    { schema: { tags: ['audit'], summary: 'Verify the audit hash chain (workspace admin)' } },
+    async (req) => verifyAuditChain(ctx(req)),
   );
 }

@@ -16,7 +16,12 @@ export type Problem = {
   instance?: string;
   requestId?: string;
   issues?: { path: string; message: string }[];
+  /** Structured reasons, e.g. APPROVAL_BLOCKED: `{ openComments, blockingQuestions }`. */
+  details?: unknown;
 };
+
+/** Domain codes whose `details` are part of the public problem document. */
+const PUBLIC_DETAILS = new Set(['APPROVAL_BLOCKED']);
 
 const TITLES: Record<number, string> = {
   400: 'Bad Request',
@@ -93,10 +98,12 @@ const issuesOf = (details: unknown): Problem['issues'] => {
 /** Converts any thrown error into a problem document. Unknown errors never leak internals. */
 export function toProblem(err: unknown, req: FastifyRequest): Problem {
   if (err instanceof DomainError) {
-    return problem(err.status, err.code, err.message, {
+    const p = problem(err.status, err.code, err.message, {
       hint: err.hint,
       issues: issuesOf(err.details),
     });
+    if (PUBLIC_DETAILS.has(err.code) && err.details !== undefined) p.details = err.details;
+    return p;
   }
   if (hasZodFastifySchemaValidationErrors(err)) {
     const where = (err as { validationContext?: string }).validationContext ?? 'request';

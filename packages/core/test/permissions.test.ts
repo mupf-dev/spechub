@@ -21,6 +21,13 @@ const PERMS: Permission[] = [
   'decision.import',
   'external_ref.add',
   'external_ref.remove',
+  'review.request',
+  'comment.create',
+  'comment.moderate',
+  'question.ask',
+  'question.answer',
+  'question.reopen',
+  'audit.read',
 ];
 
 const CONTRIBUTE: Permission[] = [
@@ -30,13 +37,16 @@ const CONTRIBUTE: Permission[] = [
   'decision.propose',
   'decision.edit',
   'external_ref.add',
+  'review.request',
+  'comment.create',
+  'question.ask',
 ];
 
 // ADR-8 matrix: which permission each role / scope has.
 const expected: Record<string, Permission[]> = {
   none: [],
   reader: ['project.read'],
-  contributor: ['project.read', ...CONTRIBUTE],
+  contributor: ['project.read', ...CONTRIBUTE, 'question.answer'],
   maintainer: [
     'project.read',
     ...CONTRIBUTE,
@@ -47,6 +57,10 @@ const expected: Record<string, Permission[]> = {
     'decision.relink',
     'decision.import',
     'external_ref.remove',
+    'question.answer',
+    'comment.moderate',
+    'question.reopen',
+    'audit.read',
   ],
   admin: PERMS,
   'agent:none': [],
@@ -108,6 +122,14 @@ describe('permission matrix (ADR-8)', () => {
         hint: 'A human maintainer must accept it; leave a comment or question instead.',
       }),
     );
+  });
+
+  it('agents never answer questions (FORBIDDEN with hint); workspace admins read audit logs', () => {
+    expect(() => assertCan(agent, 'question.answer', { agentScope: 'propose' })).toThrow(
+      expect.objectContaining({ code: 'FORBIDDEN', hint: expect.stringContaining('humans') }),
+    );
+    expect(can(human, 'audit.read', {}, true)).toBe(true);
+    expect(can(human, 'comment.create', {}, true)).toBe(false);
   });
 
   it('error codes: read scope -> SCOPE_INSUFFICIENT, no scope -> FORBIDDEN', () => {

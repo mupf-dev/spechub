@@ -84,6 +84,24 @@ describe('OpenAPI (AC-1.19.2)', () => {
     ['get', '/api/v1/projects/{key}/specs/{spec}/external-refs'],
     ['post', '/api/v1/projects/{key}/specs/{spec}/external-refs'],
     ['delete', '/api/v1/projects/{key}/external-refs/{id}'],
+    // docs/contracts/phase3.md
+    ['post', '/api/v1/projects/{key}/specs/{spec}/revisions/{n}/review'],
+    ['get', '/api/v1/projects/{key}/specs/{spec}/revisions/{n}/review'],
+    ['get', '/api/v1/me/reviews'],
+    ['get', '/api/v1/projects/{key}/specs/{spec}/revisions/{n}/comments'],
+    ['post', '/api/v1/projects/{key}/specs/{spec}/revisions/{n}/comments'],
+    ['patch', '/api/v1/projects/{key}/comments/{id}'],
+    ['post', '/api/v1/projects/{key}/comment-threads/{id}/resolve'],
+    ['get', '/api/v1/projects/{key}/questions'],
+    ['post', '/api/v1/projects/{key}/questions'],
+    ['post', '/api/v1/projects/{key}/questions/{id}/answer'],
+    ['post', '/api/v1/projects/{key}/questions/{id}/reopen'],
+    ['post', '/api/v1/projects/{key}/questions/{id}/decision'],
+    ['post', '/api/v1/projects/{key}/questions/{id}/draft'],
+    ['get', '/api/v1/projects/{key}/audit'],
+    ['get', '/api/v1/projects/{key}/audit/export'],
+    ['get', '/api/v1/projects/{key}/history/{objectType}/{objectId}'],
+    ['get', '/api/v1/audit/verify'],
   ];
 
   it('documents exactly the /api/v1 routes of the contract, all registered', async () => {

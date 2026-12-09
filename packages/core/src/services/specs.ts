@@ -1,7 +1,7 @@
 import { sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
 import { appendAudit } from '../audit.ts';
-import { checkVersion, projectFor, type ServiceContext } from '../context.ts';
+import { checkVersion, membershipOf, projectFor, type ServiceContext } from '../context.ts';
 import type { Db } from '../db/index.ts';
 import type {
   ActorKind,
@@ -16,9 +16,22 @@ import { diffSpec, type SpecDiff } from '../diff.ts';
 import { DomainError, validation } from '../errors.ts';
 import { normalizeBlock, parseSpec, renderSpec } from '../markdown/index.ts';
 import { acKey, parseSpecKey, reqKey, specKey, type SpecContent } from '../model.ts';
-import type { Permission } from '../permissions.ts';
-import { createSpecSchema, specContentSchema, updateSpecMetaSchema } from '../schemas.ts';
+import { assertCan, type Permission } from '../permissions.ts';
+import {
+  createSpecSchema,
+  reviewersSchema,
+  specContentSchema,
+  updateSpecMetaSchema,
+} from '../schemas.ts';
 import { iso, isUniqueViolation, parseInput } from './input.ts';
+import {
+  approvalBlockedError,
+  approvalBlockers,
+  buildReviewView,
+  closeOpenReview,
+  countApprovals,
+  setReviewers,
+} from './review-store.ts';
 
 export type SpecContentInput = z.input<typeof specContentSchema>;
 export type RevisionSelector = number | 'approved' | 'latest';
@@ -93,7 +106,7 @@ type Exec = Db | Trx;
 // ---------------------------------------------------------------------------------------------
 // Loading and views
 
-async function loadSpec(
+export async function loadSpec(
   db: Exec,
   project: ProjectRow,
   key: string,
@@ -112,7 +125,7 @@ async function loadSpec(
   return row;
 }
 
-async function loadRevision(
+export async function loadRevision(
   db: Exec,
   spec: SpecRow,
   n: number,
@@ -130,7 +143,7 @@ async function loadRevision(
   return row;
 }
 
-async function latestApprovedNo(db: Exec, specId: string): Promise<number | null> {
+export async function latestApprovedNo(db: Exec, specId: string): Promise<number | null> {
   const row = await db
     .selectFrom('spec_revisions')
     .select('number')
@@ -162,7 +175,7 @@ async function selectRevision(
 }
 
 /** Content of one revision with stable numbers, in stored order. */
-async function loadContent(db: Exec, rev: RevisionRow): Promise<SpecContent> {
+export async function loadContent(db: Exec, rev: RevisionRow): Promise<SpecContent> {
   const reqs = await db
     .selectFrom('requirements')
     .select(['id', 'number', 'priority', 'text'])
@@ -237,7 +250,7 @@ function contentView(specNo: number, c: SpecContent): SpecContentView {
   };
 }
 
-async function buildView(db: Exec, spec: SpecRow, rev: RevisionRow): Promise<SpecView> {
+export async function buildView(db: Exec, spec: SpecRow, rev: RevisionRow): Promise<SpecView> {
   const latestApproved = await latestApprovedNo(db, spec.id);
   const content = await loadContent(db, rev);
   return {
@@ -268,7 +281,7 @@ function metaSnapshot(s: SpecRow) {
 // ---------------------------------------------------------------------------------------------
 // Guards
 
-function assertNotArchived(spec: SpecRow): void {
+export function assertNotArchived(spec: SpecRow): void {
   if (spec.archived_at) {
     throw new DomainError(
       'INVALID_TRANSITION',
@@ -343,7 +356,7 @@ function allowedFrom(...contents: SpecContent[]): AllowedNumbers {
   return out;
 }
 
-type ParsedContent = z.output<typeof specContentSchema>;
+export type ParsedContent = z.output<typeof specContentSchema>;
 
 function normalizeContent(c: ParsedContent): ParsedContent {
   return {
@@ -463,7 +476,7 @@ async function writeContent(
   }
 }
 
-function authorOf(ctx: ServiceContext) {
+export function authorOf(ctx: ServiceContext) {
   const a = ctx.actor;
   return {
     author_kind: a.kind as ActorKind,
@@ -694,37 +707,12 @@ export async function createDraft(
   return ctx.db.transaction().execute(async (trx) => {
     const project = await projectFor({ ...ctx, db: trx }, projectKey, 'spec.edit_draft');
     const spec = await loadSpec(trx, project, specKeyStr, true);
-    assertNotArchived(spec);
-    const baseNo = await latestApprovedNo(trx, spec.id);
-    const baseContent =
-      baseNo === null ? undefined : await loadContent(trx, await loadRevision(trx, spec, baseNo));
-    const number = spec.revision_counter + 1;
-    await trx
-      .updateTable('specs')
-      .set({ revision_counter: number })
-      .where('id', '=', spec.id)
-      .execute();
-    const rev = await trx
-      .insertInto('spec_revisions')
-      .values({ spec_id: spec.id, number, status: 'draft', based_on: baseNo, ...authorOf(ctx) })
-      .returningAll()
-      .executeTakeFirstOrThrow();
-    const content: ParsedContent = given ??
-      (baseContent as ParsedContent | undefined) ?? {
-        context: '',
-        goals: '',
-        nonGoals: '',
-        constraints: '',
-        openQuestions: '',
-        requirements: [],
-      };
-    await writeContent(trx, spec, rev, content, baseContent ? allowedFrom(baseContent) : new Map());
-    const view = await buildView(trx, spec, await loadRevision(trx, spec, number));
+    const view = await insertDraft(ctx, trx, spec, given ? () => given : undefined);
     await appendAudit(trx, ctx.actor, {
       projectId: project.id,
       action: 'spec.draft_created',
       objectType: 'spec_revision',
-      objectId: `${project.key}/${view.key}/${number}`,
+      objectId: `${project.key}/${view.key}/${view.revision.number}`,
       after: view,
       requestId: ctx.requestId,
     });
@@ -732,10 +720,54 @@ export async function createDraft(
   });
 }
 
-type RevisionWrite = { trx: Trx; project: ProjectRow; spec: SpecRow; rev: RevisionRow };
+/**
+ * Inserts a new draft based on the latest approved revision (without audit entry; the
+ * caller writes it). `content` maps the base content (or empty content) to the draft
+ * content; the default copies it. The spec row must be locked by the caller.
+ */
+export async function insertDraft(
+  ctx: ServiceContext,
+  trx: Trx,
+  spec: SpecRow,
+  content?: (base: ParsedContent) => ParsedContent,
+): Promise<SpecView> {
+  assertNotArchived(spec);
+  const baseNo = await latestApprovedNo(trx, spec.id);
+  const baseContent =
+    baseNo === null ? undefined : await loadContent(trx, await loadRevision(trx, spec, baseNo));
+  const number = spec.revision_counter + 1;
+  await trx
+    .updateTable('specs')
+    .set({ revision_counter: number })
+    .where('id', '=', spec.id)
+    .execute();
+  const rev = await trx
+    .insertInto('spec_revisions')
+    .values({ spec_id: spec.id, number, status: 'draft', based_on: baseNo, ...authorOf(ctx) })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const base: ParsedContent = (baseContent as ParsedContent | undefined) ?? {
+    context: '',
+    goals: '',
+    nonGoals: '',
+    constraints: '',
+    openQuestions: '',
+    requirements: [],
+  };
+  await writeContent(
+    trx,
+    spec,
+    rev,
+    content ? content(base) : base,
+    baseContent ? allowedFrom(baseContent) : new Map(),
+  );
+  return buildView(trx, spec, await loadRevision(trx, spec, number));
+}
+
+export type RevisionWrite = { trx: Trx; project: ProjectRow; spec: SpecRow; rev: RevisionRow };
 
 /** Opens a transaction, checks the permission and locks spec and revision. */
-async function withRevision<T>(
+export async function withRevision<T>(
   ctx: ServiceContext,
   projectKey: string,
   specKeyStr: string,
@@ -811,7 +843,12 @@ export async function submitRevision(
   specKeyStr: string,
   revision: number,
   expectedVersion: number | undefined,
+  opts: { reviewers?: string[] } = {},
 ): Promise<SpecView> {
+  const reviewers =
+    opts.reviewers === undefined || opts.reviewers.length === 0
+      ? undefined
+      : parseInput(reviewersSchema, opts.reviewers);
   return withRevision(ctx, projectKey, specKeyStr, revision, 'spec.submit', async (w) => {
     assertStatus(w.rev, w.spec, 'draft', 'submit');
     checkVersion(
@@ -831,13 +868,17 @@ export async function submitRevision(
       .where('id', '=', w.rev.id)
       .returningAll()
       .executeTakeFirstOrThrow();
-    await auditRevision(
-      ctx,
-      w,
-      'spec.revision_submitted',
-      revisionView(w.rev, latest),
-      revisionView(updated, latest),
-    );
+    await w.trx.deleteFrom('revision_approvals').where('revision_id', '=', w.rev.id).execute();
+    let review = null;
+    if (reviewers) {
+      await assertCanRequestReview(ctx, w);
+      await setReviewers(ctx, w.trx, w.project, updated, reviewers);
+      review = await buildReviewView(w.trx, w.project, updated);
+    }
+    await auditRevision(ctx, w, 'spec.revision_submitted', revisionView(w.rev, latest), {
+      ...revisionView(updated, latest),
+      ...(review && { review }),
+    });
     return buildView(w.trx, w.spec, updated);
   });
 }
@@ -865,6 +906,9 @@ export async function withdrawRevision(
       .where('id', '=', w.rev.id)
       .returningAll()
       .executeTakeFirstOrThrow();
+    // Approvals are invalidated and the review request is closed (ADR-7).
+    await w.trx.deleteFrom('revision_approvals').where('revision_id', '=', w.rev.id).execute();
+    await closeOpenReview(w.trx, w.rev.id, 'withdrawn');
     await auditRevision(
       ctx,
       w,
@@ -874,6 +918,17 @@ export async function withdrawRevision(
     );
     return buildView(w.trx, w.spec, updated);
   });
+}
+
+/** Submitting with reviewers needs the review permission as well (ADR-8). */
+async function assertCanRequestReview(ctx: ServiceContext, w: RevisionWrite): Promise<void> {
+  const m = await membershipOf(w.trx, ctx.actor, w.project.id);
+  assertCan(
+    ctx.actor,
+    'review.request',
+    m,
+    ctx.actor.kind === 'human' && ctx.actor.isWorkspaceAdmin,
+  );
 }
 
 function humanApprovalRequired(): DomainError {
@@ -920,11 +975,31 @@ export async function approveRevision(
         },
       );
     }
-    if (w.rev.approved_by.includes(actor.displayName)) {
-      throw new DomainError('CONFLICT', `${actor.displayName} has already approved ${what}.`);
+    const mine = await w.trx
+      .selectFrom('revision_approvals')
+      .select('user_id')
+      .where('revision_id', '=', w.rev.id)
+      .where('user_id', '=', actor.userId)
+      .executeTakeFirst();
+    if (mine) {
+      throw new DomainError('CONFLICT', `${actor.displayName} has already approved ${what}.`, {
+        hint: 'Each person approves once; another maintainer has to add the next approval.',
+      });
     }
+    // Approval gate (REQ-1.14): no unresolved comment, no open blocking question.
+    const blockers = await approvalBlockers(w.trx, w.rev);
+    if (blockers.openComments.length || blockers.blockingQuestions.length) {
+      throw approvalBlockedError(what, blockers);
+    }
+    const now = new Date();
+    await w.trx
+      .insertInto('revision_approvals')
+      .values({ revision_id: w.rev.id, user_id: actor.userId, approved_at: now })
+      .execute();
+    // approved_by stays as derived display names (export format, ADR-1).
     const approvedBy = [...w.rev.approved_by, actor.displayName];
-    const complete = approvedBy.length >= w.project.required_approvals;
+    const approvals = await countApprovals(w.trx, w.rev.id);
+    const complete = approvals >= w.project.required_approvals;
     let superseded: number | null = null;
     if (complete && latest !== null) {
       // Supersede first: the partial unique index allows only one approved revision per spec.
@@ -936,7 +1011,6 @@ export async function approveRevision(
         .execute();
       superseded = latest;
     }
-    const now = new Date();
     const updated = await w.trx
       .updateTable('spec_revisions')
       .set({
@@ -947,11 +1021,21 @@ export async function approveRevision(
       .where('id', '=', w.rev.id)
       .returningAll()
       .executeTakeFirstOrThrow();
+    if (complete) await closeOpenReview(w.trx, w.rev.id, 'approved');
     const latestAfter = complete ? updated.number : latest;
-    await auditRevision(ctx, w, 'spec.revision_approved', revisionView(w.rev, latest), {
-      ...revisionView(updated, latestAfter),
-      supersededRevision: superseded,
-    });
+    // A partial approval is `review.approval_added`; the completing one `spec.revision_approved`.
+    await auditRevision(
+      ctx,
+      w,
+      complete ? 'spec.revision_approved' : 'review.approval_added',
+      revisionView(w.rev, latest),
+      {
+        ...revisionView(updated, latestAfter),
+        approvals,
+        requiredApprovals: w.project.required_approvals,
+        supersededRevision: superseded,
+      },
+    );
     return buildView(w.trx, w.spec, updated);
   });
 }
@@ -978,6 +1062,7 @@ export async function rejectRevision(
       .where('id', '=', w.rev.id)
       .returningAll()
       .executeTakeFirstOrThrow();
+    await closeOpenReview(w.trx, w.rev.id, 'rejected');
     await auditRevision(
       ctx,
       w,

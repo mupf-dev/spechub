@@ -1,0 +1,226 @@
+import type { Transaction } from 'kysely';
+import type { ServiceContext } from '../context.ts';
+import type { Db } from '../db/index.ts';
+import type {
+  AnchorKind,
+  Database,
+  ProjectRow,
+  ReviewRequestRow,
+  RevisionRow,
+} from '../db/types.ts';
+import { DomainError, validation } from '../errors.ts';
+import { iso } from './input.ts';
+
+/**
+ * Storage helpers for review requests, approvals and the approval gate (REQ-1.13, REQ-1.14).
+ * Used by the revision transitions in specs.ts and by reviews.ts; no permission checks here.
+ */
+type Exec = Db | Transaction<Database>;
+
+export type Anchor = { kind: AnchorKind; key: string };
+
+export type ReviewerView = { userId: string; displayName: string; approvedAt: string | null };
+
+export type ReviewView = {
+  revision: number;
+  reviewers: ReviewerView[];
+  requiredApprovals: number;
+  approvals: number;
+  open: boolean;
+  requestedBy: string;
+  requestedAt: string;
+};
+
+export type ApprovalBlockers = {
+  openComments: { id: string; anchor: Anchor }[];
+  blockingQuestions: { id: string }[];
+};
+
+/** The open review request of a revision, if any. */
+export async function openReview(
+  db: Exec,
+  revisionId: string,
+  lock = false,
+): Promise<ReviewRequestRow | undefined> {
+  return db
+    .selectFrom('review_requests')
+    .selectAll()
+    .where('revision_id', '=', revisionId)
+    .where('closed_at', 'is', null)
+    .$if(lock, (q) => q.forUpdate())
+    .executeTakeFirst();
+}
+
+/** Latest review request of a revision (open or closed). */
+async function latestReview(db: Exec, revisionId: string): Promise<ReviewRequestRow | undefined> {
+  return db
+    .selectFrom('review_requests')
+    .selectAll()
+    .where('revision_id', '=', revisionId)
+    .orderBy('requested_at', 'desc')
+    .orderBy('id', 'desc')
+    .limit(1)
+    .executeTakeFirst();
+}
+
+export async function closeOpenReview(
+  trx: Transaction<Database>,
+  revisionId: string,
+  reason: 'withdrawn' | 'approved' | 'rejected',
+): Promise<void> {
+  await trx
+    .updateTable('review_requests')
+    .set({ closed_at: new Date(), closed_reason: reason })
+    .where('revision_id', '=', revisionId)
+    .where('closed_at', 'is', null)
+    .execute();
+}
+
+/**
+ * Validates the reviewers (members with role contributor or higher; agents cannot be
+ * reviewers because they are no users) and creates the open review request of the revision
+ * or replaces the reviewers of the existing one.
+ */
+export async function setReviewers(
+  ctx: ServiceContext,
+  trx: Transaction<Database>,
+  project: ProjectRow,
+  rev: RevisionRow,
+  reviewers: string[],
+): Promise<void> {
+  const ids = [...new Set(reviewers)];
+  const members = await trx
+    .selectFrom('project_members')
+    .select(['user_id', 'role'])
+    .where('project_id', '=', project.id)
+    .where('user_id', 'in', ids)
+    .execute();
+  const ok = new Set(members.filter((m) => m.role !== 'reader').map((m) => m.user_id));
+  const bad = ids.find((id) => !ok.has(id));
+  if (bad) {
+    throw validation(
+      `Reviewer ${bad} is not a member of project ${project.key} with role contributor or higher.`,
+      { issues: [{ path: 'reviewers', message: `${bad}: not a contributor+ member` }] },
+    );
+  }
+  const a = ctx.actor;
+  const requester = {
+    requested_by_kind: a.kind,
+    requested_by_user_id: a.kind === 'human' ? a.userId : null,
+    requested_by_agent_id: a.kind === 'agent' ? a.agentId : null,
+    requested_by_label: a.displayName,
+    requested_at: new Date(),
+  };
+  const existing = await openReview(trx, rev.id, true);
+  let reviewId: string;
+  if (existing) {
+    reviewId = existing.id;
+    await trx.updateTable('review_requests').set(requester).where('id', '=', reviewId).execute();
+    await trx.deleteFrom('review_reviewers').where('review_id', '=', reviewId).execute();
+  } else {
+    const row = await trx
+      .insertInto('review_requests')
+      .values({ revision_id: rev.id, ...requester })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    reviewId = row.id;
+  }
+  await trx
+    .insertInto('review_reviewers')
+    .values(ids.map((user_id) => ({ review_id: reviewId, user_id })))
+    .execute();
+}
+
+/** Review state of a revision; null if no review was ever requested. */
+export async function buildReviewView(
+  db: Exec,
+  project: ProjectRow,
+  rev: RevisionRow,
+): Promise<ReviewView | null> {
+  const review = await latestReview(db, rev.id);
+  if (!review) return null;
+  const reviewers = await db
+    .selectFrom('review_reviewers as rr')
+    .innerJoin('users as u', 'u.id', 'rr.user_id')
+    .leftJoin('revision_approvals as a', (j) =>
+      j.onRef('a.user_id', '=', 'rr.user_id').on('a.revision_id', '=', rev.id),
+    )
+    .select(['rr.user_id', 'u.display_name', 'a.approved_at'])
+    .where('rr.review_id', '=', review.id)
+    .orderBy('u.display_name')
+    .orderBy('rr.user_id')
+    .execute();
+  return {
+    revision: rev.number,
+    reviewers: reviewers.map((r) => ({
+      userId: r.user_id,
+      displayName: r.display_name,
+      approvedAt: iso(r.approved_at),
+    })),
+    requiredApprovals: project.required_approvals,
+    approvals: await countApprovals(db, rev.id),
+    open: review.closed_at === null,
+    requestedBy: review.requested_by_label,
+    requestedAt: review.requested_at.toISOString(),
+  };
+}
+
+export async function countApprovals(db: Exec, revisionId: string): Promise<number> {
+  const row = await db
+    .selectFrom('revision_approvals')
+    .select((eb) => eb.fn.countAll<string>().as('n'))
+    .where('revision_id', '=', revisionId)
+    .executeTakeFirstOrThrow();
+  return Number(row.n);
+}
+
+/** Unresolved comment threads on the revision and open blocking questions on the spec. */
+export async function approvalBlockers(db: Exec, rev: RevisionRow): Promise<ApprovalBlockers> {
+  const threads = await db
+    .selectFrom('comment_threads')
+    .select(['id', 'anchor_kind', 'anchor_key'])
+    .where('revision_id', '=', rev.id)
+    .where('resolved_at', 'is', null)
+    .orderBy('created_at')
+    .orderBy('id')
+    .execute();
+  const questions = await db
+    .selectFrom('questions')
+    .select('id')
+    .where('spec_id', '=', rev.spec_id)
+    .where('status', '=', 'open')
+    .where('blocking', '=', true)
+    .orderBy('asked_at')
+    .orderBy('id')
+    .execute();
+  return {
+    openComments: threads.map((t) => ({
+      id: t.id,
+      anchor: { kind: t.anchor_kind, key: t.anchor_key },
+    })),
+    blockingQuestions: questions.map((q) => ({ id: q.id })),
+  };
+}
+
+/** APPROVAL_BLOCKED (REQ-1.14) naming every open comment thread and blocking question. */
+export function approvalBlockedError(what: string, b: ApprovalBlockers): DomainError {
+  const parts: string[] = [];
+  if (b.openComments.length) {
+    parts.push(
+      `unresolved comment${b.openComments.length > 1 ? 's' : ''} ${b.openComments
+        .map((c) => `${c.id} (at ${c.anchor.key})`)
+        .join(', ')}`,
+    );
+  }
+  if (b.blockingQuestions.length) {
+    parts.push(
+      `open blocking question${b.blockingQuestions.length > 1 ? 's' : ''} ${b.blockingQuestions
+        .map((q) => q.id)
+        .join(', ')}`,
+    );
+  }
+  return new DomainError('APPROVAL_BLOCKED', `${what} cannot be approved: ${parts.join('; ')}.`, {
+    hint: 'Resolve the open comment threads and answer the blocking questions, then approve again.',
+    details: b,
+  });
+}

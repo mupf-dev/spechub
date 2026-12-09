@@ -20,7 +20,14 @@ export type Permission =
   | 'decision.relink'
   | 'decision.import'
   | 'external_ref.add'
-  | 'external_ref.remove';
+  | 'external_ref.remove'
+  | 'review.request'
+  | 'comment.create'
+  | 'comment.moderate'
+  | 'question.ask'
+  | 'question.answer'
+  | 'question.reopen'
+  | 'audit.read';
 
 const roleRank: Record<ProjectRole, number> = {
   reader: 0,
@@ -45,6 +52,13 @@ const minimumRole: Record<Permission, ProjectRole> = {
   'decision.import': 'maintainer',
   'external_ref.add': 'contributor',
   'external_ref.remove': 'maintainer',
+  'review.request': 'contributor',
+  'comment.create': 'contributor',
+  'comment.moderate': 'maintainer',
+  'question.ask': 'contributor',
+  'question.answer': 'contributor',
+  'question.reopen': 'maintainer',
+  'audit.read': 'maintainer',
 };
 
 /** What an agent with scope `propose` may do. `read` agents may only read. Never approvals. */
@@ -56,6 +70,9 @@ const proposeAgentPermissions = new Set<Permission>([
   'decision.propose',
   'decision.edit',
   'external_ref.add',
+  'review.request',
+  'comment.create',
+  'question.ask',
 ]);
 
 /** Permissions no agent ever has, with the hint telling the agent what to do instead. */
@@ -63,6 +80,8 @@ const humanOnlyHint: Partial<Record<Permission, string>> = {
   'spec.approve':
     'Submit the revision for review (request a review) instead; a human maintainer approves it.',
   'decision.decide': 'A human maintainer must accept it; leave a comment or question instead.',
+  'question.answer':
+    'Questions are answered by humans. Leave a comment or ask a follow-up question instead.',
 };
 const humanOnly = new Set<Permission>(Object.keys(humanOnlyHint) as Permission[]);
 
@@ -83,7 +102,11 @@ export function can(
     if (m.agentScope === 'read') return perm === 'project.read';
     return proposeAgentPermissions.has(perm);
   }
-  if (isWorkspaceAdmin && (perm === 'project.read' || perm === 'project.admin')) return true;
+  if (
+    isWorkspaceAdmin &&
+    (perm === 'project.read' || perm === 'project.admin' || perm === 'audit.read')
+  )
+    return true;
   if (!m.role) return false;
   return roleRank[m.role] >= roleRank[minimumRole[perm]];
 }
@@ -95,6 +118,11 @@ export function assertCan(
   isWorkspaceAdmin = false,
 ): void {
   if (can(actor, perm, m, isWorkspaceAdmin)) return;
+  if (actor.kind === 'agent' && perm === 'question.answer') {
+    throw new DomainError('FORBIDDEN', 'Only humans can answer questions.', {
+      hint: humanOnlyHint[perm]!,
+    });
+  }
   if (actor.kind === 'agent' && humanOnly.has(perm)) {
     throw new DomainError('HUMAN_APPROVAL_REQUIRED', 'Approval requires a human.', {
       hint: humanOnlyHint[perm]!,

@@ -1,4 +1,4 @@
-/** Public API of @spechub/core (see docs/contracts/phase1.md and phase2.md). */
+/** Public API of @spechub/core (see docs/contracts/phase1.md, phase2.md and phase3.md). */
 export * from './config.ts';
 export * from './db/index.ts';
 export * from './errors.ts';
@@ -17,4 +17,8 @@ export * from './services/decisions.ts';
 export * from './services/trace.ts';
 export * from './services/search.ts';
 export * from './services/external-refs.ts';
+export * from './services/reviews.ts';
+export * from './services/comments.ts';
+export * from './services/questions.ts';
+export * from './services/audit-log.ts';
 export { parseInput } from './services/input.ts';

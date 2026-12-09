@@ -34,6 +34,10 @@ async function main(): Promise<void> {
     await db.destroy();
     process.exit(1);
   }
+  if (config.sessionSecretGenerated)
+    app.log.warn(
+      'SESSION_SECRET is not set: using a random secret for this process. Pending OIDC sign-ins fail after a restart and across instances; set SESSION_SECRET (at least 32 characters).',
+    );
   if (config.DEV_LOGIN)
     app.log.warn(
       'DEV_LOGIN is enabled: anyone can sign in with any e-mail address. Never use in production.',
