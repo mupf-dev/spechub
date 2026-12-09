@@ -464,6 +464,34 @@ rejected with a hint to give a reason or resolve the comments.
 Given solo mode, when an agent tries to approve or accept, then it is rejected with
 `HUMAN_APPROVAL_REQUIRED`.
 
+### REQ-1.29 [Must]
+
+Decisions a human takes in a conversation with an agent (approve a revision, accept or reject a
+decision, resolve a review) can be recorded in SpecHub by that agent and stay attributable to the
+human. Two modes per project: `confirm` (default for team mode) records them as pending chat
+decisions that take effect only after the human confirms them, individually or in a batch; and
+`delegation` (available in solo mode) lets a human grant an agent a time-limited, revocable,
+per-project mandate so the recorded decision takes effect immediately. Every recorded decision
+stores the human, the agent and token that recorded it, the quoted statement and the time, and is
+shown as "im Chat entschieden". Projects can disable both (`off`).
+
+#### AC-1.29.1
+
+Given mode `confirm`, when an agent records an approval decided by a human in chat, then the
+revision stays in review, a pending chat decision is listed for that human, and the approval takes
+effect when the human confirms it.
+
+#### AC-1.29.2
+
+Given mode `delegation` and an active mandate from the human for this agent and project, when the
+agent records an approval, then the revision is approved with the human as approver and the audit
+entry names the human, the agent, the token and the quote.
+
+#### AC-1.29.3
+
+Given an expired or revoked mandate, or mode `off`, when the agent records a decision, then it is
+rejected with a hint naming the right way.
+
 ## Constraints
 
 - TypeScript throughout, single repository.
