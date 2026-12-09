@@ -61,9 +61,9 @@ describe('sample data (REQ-1.25)', () => {
     const specs = await listSpecs(ctx, SAMPLE_PROJECT_KEY);
     expect(specs.map((s) => s.key)).toEqual(['SPEC-1', 'SPEC-2']);
     const decisions = await listDecisions(ctx, SAMPLE_PROJECT_KEY);
-    expect(decisions).toHaveLength(24);
+    expect(decisions).toHaveLength(25);
     expect(decisions.map((d) => d.key)).toEqual(
-      Array.from({ length: 24 }, (_, i) => `ADR-${i + 1}`),
+      Array.from({ length: 25 }, (_, i) => `ADR-${i + 1}`),
     );
     const trace = await getSpecTrace(ctx, SAMPLE_PROJECT_KEY, 'SPEC-2');
     expect(trace.decisions.map((d) => d.key)).toEqual([
@@ -76,6 +76,6 @@ describe('sample data (REQ-1.25)', () => {
     ]);
     // A second run is a no-op.
     await seedSampleData(db, log);
-    expect(await listDecisions(ctx, SAMPLE_PROJECT_KEY)).toHaveLength(24);
+    expect(await listDecisions(ctx, SAMPLE_PROJECT_KEY)).toHaveLength(25);
   });
 });

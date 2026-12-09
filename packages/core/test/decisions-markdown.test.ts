@@ -28,7 +28,7 @@ describe('decision import / export (AC-1.22.1)', () => {
 
   it('all files in docs/decisions: import (after the specs they link) and export is byte-identical', async () => {
     for (const f of specFiles) await importSpec(ctx(t.maintainer), t.key, f.source);
-    expect(decisionFiles).toHaveLength(24);
+    expect(decisionFiles).toHaveLength(25);
     for (const f of decisionFiles) {
       const { entries, error } = await auditOf(() =>
         importDecision(ctx(t.maintainer), t.key, f.source),
