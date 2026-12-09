@@ -21,7 +21,22 @@ export type McpHttpOptions = {
   log?: LogFn;
   /** Origins (scheme://host[:port]) allowed to call /mcp from a browser. */
   allowedOrigins?: string[];
+  /**
+   * Host names (without port) accepted in the Host header of /mcp requests; DNS rebinding
+   * protection (MCP_ALLOWED_HOSTS). Empty or absent: any host.
+   */
+  allowedHosts?: string[];
 };
+
+/** Hostname of a Host header (`example.com:3001` -> `example.com`, `[::1]:3001` -> `[::1]`). */
+export function hostnameOf(host: string | undefined): string | null {
+  if (!host) return null;
+  try {
+    return new URL(`http://${host}`).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
 
 const BEARER = /^Bearer\s+(\S+)\s*$/i;
 const REALM = 'Bearer realm="spechub"';
@@ -51,6 +66,7 @@ type AuthedRequest = IncomingMessage & {
 export function createMcpHttpServer(opts: McpHttpOptions): Server & { closeMcp(): Promise<void> } {
   const log = opts.log ?? jsonLog;
   const allowedOrigins = new Set(opts.allowedOrigins ?? []);
+  const allowedHosts = new Set((opts.allowedHosts ?? []).map((h) => h.toLowerCase()));
   const handler = createMcpHandler(
     ({ authInfo, requestInfo }) => {
       const actor = (authInfo?.extra as { actor?: AgentActor } | undefined)?.actor;
@@ -82,6 +98,19 @@ export function createMcpHttpServer(opts: McpHttpOptions): Server & { closeMcp()
   });
 
   async function handleMcp(req: AuthedRequest, res: ServerResponse, requestId: string) {
+    if (allowedHosts.size > 0) {
+      const host = hostnameOf(req.headers.host);
+      if (host === null || !allowedHosts.has(host)) {
+        return problem(res, 403, {
+          type: 'urn:spechub:problem:forbidden',
+          title: 'Forbidden',
+          code: 'HOST_NOT_ALLOWED',
+          detail: 'Host not allowed.',
+          hint: 'Connect via the configured MCP URL (MCP_PUBLIC_URL); the operator lists accepted host names in MCP_ALLOWED_HOSTS.',
+          requestId,
+        });
+      }
+    }
     // Spec (Streamable HTTP): servers MUST validate Origin; browsers send it, CLI clients do not.
     const origin = req.headers.origin;
     if (origin !== undefined && !allowedOrigins.has(origin)) {

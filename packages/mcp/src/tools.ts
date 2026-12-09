@@ -611,5 +611,58 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
     },
   );
 
+  // Errors the SDK produces before our handlers run (unknown tool, schema validation) get the
+  // same shape as our tool errors: { error: { code, message, hint } } (ADR-16).
+  server.server.use('tools/call', async (request, mcpCtx, next) => {
+    const name = String((request.params as { name?: unknown } | undefined)?.name ?? '');
+    if (!(TOOL_NAMES as readonly string[]).includes(name)) {
+      log({ tool: name.slice(0, 64), ok: false, code: 'UNKNOWN_TOOL', durationMs: 0 });
+      return sdkToolError(
+        'UNKNOWN_TOOL',
+        `Unknown tool "${name.slice(0, 64)}".`,
+        unknownToolHint(name),
+      );
+    }
+    const result = (await next(request, mcpCtx)) as ToolResult;
+    const first = result.isError ? result.content?.[0]?.text : undefined;
+    if (first !== undefined && !first.startsWith('{')) {
+      // Plain-text error from the SDK: input validation (or an unexpected SDK failure).
+      const invalid = /Input validation error|Invalid arguments/i.test(first);
+      log({
+        tool: name,
+        ok: false,
+        code: invalid ? 'VALIDATION_FAILED' : 'INTERNAL',
+        durationMs: 0,
+      });
+      return invalid
+        ? sdkToolError(
+            'VALIDATION_FAILED',
+            first.replace(/^Input validation error:\s*/i, '').slice(0, 2000),
+            `Check the arguments against the input schema of ${name} (tools/list) and call it again.`,
+          )
+        : sdkToolError(
+            'INTERNAL',
+            'Internal error.',
+            'Retry later. If it persists, ask a human to check the MCP server logs.',
+          );
+    }
+    return result;
+  });
+
   return server;
+}
+
+function sdkToolError(code: string, message: string, hint: string) {
+  return {
+    content: [{ type: 'text' as const, text: json({ error: { code, message, hint } }) }],
+    isError: true,
+  };
+}
+
+/** Approve/accept attempts get the human-approval hint; everything else the tool list. */
+function unknownToolHint(name: string): string {
+  if (/approve|accept|reject|decide/i.test(name)) {
+    return 'Approvals and accepting decisions are done by humans only. Use request_review for a spec revision or propose_decision, and ask a question if a human must decide.';
+  }
+  return `Available tools: ${TOOL_NAMES.join(', ')}.`;
 }

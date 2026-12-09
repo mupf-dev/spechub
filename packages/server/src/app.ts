@@ -3,10 +3,16 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fastifyCookie from '@fastify/cookie';
+import fastifyHelmet from '@fastify/helmet';
+import fastifyRateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import fastifySwagger from '@fastify/swagger';
-import { isReady, type Config, type Db } from '@spechub/core';
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import { configureIntegrations, DomainError, isReady, type Config, type Db } from '@spechub/core';
+import Fastify, {
+  type FastifyInstance,
+  type FastifyRequest,
+  type FastifyServerOptions,
+} from 'fastify';
 import {
   jsonSchemaTransform,
   serializerCompiler,
@@ -45,6 +51,8 @@ function loggerOptions(
         'req.headers["set-cookie"]',
         'res.headers["set-cookie"]',
         'res.headers.authorization',
+        'req.headers["x-spechub-signature"]',
+        'req.headers["proxy-authorization"]',
       ],
       censor: '[redacted]',
     },
@@ -56,6 +64,92 @@ function loggerOptions(
     },
   };
 }
+
+/**
+ * Security headers (helmet) and rate limits (REQ-1.25). The CSP fits the built SPA: scripts and
+ * styles from the app's own origin only (CodeMirror injects style elements, hence
+ * 'unsafe-inline' for styles), images also from https and data URLs (Markdown), no framing.
+ */
+async function registerSecurity(app: FastifyInstance, config: Config): Promise<void> {
+  const https = config.PUBLIC_URL.startsWith('https:');
+  await app.register(fastifyHelmet, {
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        fontSrc: ["'self'", 'data:'],
+        connectSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+        ...(https && { upgradeInsecureRequests: [] }),
+      },
+    },
+    hsts: https ? { maxAge: 31536000, includeSubDomains: true } : false,
+    referrerPolicy: { policy: 'same-origin' },
+  });
+
+  // Rate limits: sign-in endpoints per client IP, writes with agent tokens per token.
+  await app.register(fastifyRateLimit, { global: false });
+  const timeWindow = config.RATE_LIMIT_WINDOW_SECONDS * 1000;
+  const limited = (what: string) => (_req: FastifyRequest, ctx: { after?: unknown }) =>
+    new DomainError(
+      'RATE_LIMITED',
+      `Too many ${what}. Retry in ${String(ctx.after ?? 'a moment')}.`,
+      {
+        hint: 'Wait until the time given in the Retry-After header and slow down; agents should back off exponentially.',
+      },
+    );
+  const authLimit =
+    config.RATE_LIMIT_AUTH_MAX > 0
+      ? app.rateLimit({
+          max: config.RATE_LIMIT_AUTH_MAX,
+          timeWindow,
+          groupId: 'auth',
+          keyGenerator: (req) => `auth:${req.ip}`,
+          errorResponseBuilder: limited('sign-in requests'),
+        })
+      : null;
+  const writeLimit =
+    config.RATE_LIMIT_WRITE_MAX > 0
+      ? app.rateLimit({
+          max: config.RATE_LIMIT_WRITE_MAX,
+          timeWindow,
+          groupId: 'token-writes',
+          // The token prefix identifies the token without a database lookup.
+          keyGenerator: (req) => {
+            const m = /^Bearer\s+sh_([a-z2-7]{8})_/i.exec(String(req.headers.authorization ?? ''));
+            return m ? `token:${m[1]!.toLowerCase()}` : `ip:${req.ip}`;
+          },
+          errorResponseBuilder: limited('write requests with this token'),
+        })
+      : null;
+  app.addHook('onRequest', async (req, reply) => {
+    const path = req.url;
+    if (
+      authLimit &&
+      path.startsWith('/auth/') &&
+      !path.startsWith('/auth/me') &&
+      !path.startsWith('/auth/config')
+    ) {
+      return authLimit.call(app, req, reply);
+    }
+    if (
+      writeLimit &&
+      path.startsWith('/api/') &&
+      !SAFE.has(req.method) &&
+      /^Bearer\s/i.test(String(req.headers.authorization ?? ''))
+    ) {
+      return writeLimit.call(app, req, reply);
+    }
+  });
+}
+
+const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export async function buildApp(
   config: Config,
@@ -70,6 +164,10 @@ export async function buildApp(
     },
     trustProxy: true,
     bodyLimit: 2 * 1024 * 1024,
+  });
+  configureIntegrations({
+    secretKey: config.WEBHOOK_SECRET_KEY,
+    allowPrivate: config.WEBHOOK_ALLOW_PRIVATE,
   });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -92,6 +190,8 @@ export async function buildApp(
     { parseAs: 'string' },
     (_req, body, done) => done(null, body),
   );
+
+  await registerSecurity(app, config);
 
   // SESSION_SECRET signs the OIDC state cookie (random per process outside production).
   await app.register(fastifyCookie, { secret: config.SESSION_SECRET });

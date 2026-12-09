@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { sql, type Transaction } from 'kysely';
 import type { Actor, SystemActor } from './actor.ts';
 import type { Database } from './db/types.ts';
+import { emitEventForAudit } from './integrations/events.ts';
 
 export type AuditEntry = {
   projectId: string | null;
@@ -15,7 +16,8 @@ export type AuditEntry = {
 
 /**
  * Appends one audit entry inside the caller's transaction (ADR-9). Entries are hash-chained;
- * an advisory lock serialises the chain so concurrent writers cannot fork it.
+ * an advisory lock serialises the chain so concurrent writers cannot fork it. Actions that are
+ * domain events (ADR-12) also write their outbox row here.
  */
 export async function appendAudit(
   trx: Transaction<Database>,
@@ -51,6 +53,8 @@ export async function appendAudit(
     .insertInto('audit_log')
     .values({ ...row, hash })
     .execute();
+  // Domain events for webhooks and adapters go to the outbox in the same transaction (ADR-12).
+  await emitEventForAudit(trx, actor, e);
 }
 
 /** Key-order independent JSON, so the hash can be recomputed from jsonb columns. */
