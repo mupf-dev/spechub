@@ -24,23 +24,28 @@ export function splitFrontMatter(source: string): { data: Record<string, unknown
   return { data: data as Record<string, unknown>, body: text.slice(end + 5) };
 }
 
-function scalar(v: unknown): string {
+/**
+ * Scalars are written plain where YAML reads them back as the same string, otherwise as a
+ * JSON (double-quoted) string. Inside flow collections `,[]{}` are never plain; at block
+ * level they are allowed after the first character.
+ */
+function scalar(v: unknown, inFlow: boolean): string {
   if (v === null || v === undefined) return 'null';
   if (typeof v === 'number' || typeof v === 'boolean') return String(v);
   const s = String(v);
-  const plainOk =
-    /^[A-Za-z0-9_./][^:#[\]{},"'\n]*$/.test(s) && !/\s$/.test(s) && YAML.parse(s) === s;
+  const shape = inFlow ? /^[A-Za-z0-9_./][^:#[\]{},"'\n]*$/ : /^[A-Za-z0-9_./][^:#"'\n]*$/;
+  const plainOk = shape.test(s) && !/\s$/.test(s) && YAML.parse(s) === s;
   return plainOk ? s : JSON.stringify(s);
 }
 
 function value(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(scalar).join(', ')}]`;
+  if (Array.isArray(v)) return `[${v.map((x) => scalar(x, true)).join(', ')}]`;
   if (v && typeof v === 'object') {
     return `{${Object.entries(v as Record<string, unknown>)
-      .map(([k, x]) => `${k}: ${scalar(x)}`)
+      .map(([k, x]) => `${k}: ${scalar(x, true)}`)
       .join(', ')}}`;
   }
-  return scalar(v);
+  return scalar(v, false);
 }
 
 /** Deterministic front matter renderer: keys in the given order, flow style collections. */
