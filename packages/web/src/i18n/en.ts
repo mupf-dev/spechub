@@ -847,4 +847,27 @@ export const en: Catalogue = {
   'settings.chatDecisions.delegationSoloOnly': 'Mandates are only available in solo mode.',
   'settings.chatDecisions.downgraded':
     'Switching to team mode turns “Mandate” into “Confirmation”.',
+  'mandates.title': 'Mandates',
+  'mandates.link': 'Manage mandates',
+  'mandates.intro':
+    'A mandate lets an agent record decisions you take in a conversation with immediate effect in your name – only in solo projects set to “Mandate”, only for the chosen actions and for at most 30 days. Agent, token and your quote are in the audit log; you can revoke a mandate at any time.',
+  'mandates.grant': 'Grant a mandate',
+  'mandates.grantButton': 'Grant mandate',
+  'mandates.granted': 'Mandate granted.',
+  'mandates.revoke': 'Revoke',
+  'mandates.revoked': 'Mandate revoked.',
+  'mandates.mine': 'My mandates',
+  'mandates.none': 'You have not granted any mandates.',
+  'mandates.noProjects':
+    'No project allows mandates. A project admin can choose “Decisions from chats: Mandate” in the settings (solo mode).',
+  'mandates.noAgents': 'No active agent with “propose” rights works in this project.',
+  'mandates.project': 'Project',
+  'mandates.agent': 'Agent',
+  'mandates.actions': 'Actions',
+  'mandates.days': 'Valid for days (at most {max})',
+  'mandates.expires': 'Valid until / revoked',
+  'mandates.status': 'Status',
+  'mandates.status.active': 'active',
+  'mandates.status.expired': 'expired',
+  'mandates.status.revoked': 'revoked',
 };

@@ -77,3 +77,6 @@ UI: top bar "Im Chat entschieden" with count of pending items (`/chat-decisions`
 target, Bestätigen / Verwerfen / Alle bestätigen); project settings "Entscheidungen aus dem
 Chat" (Aus / Bestätigung / Vollmacht, Vollmacht only in Einzelmodus); badge "im Chat
 entschieden" with tooltip (agent, quote) on approvals, decisions and audit/history rows.
+Page "Vollmachten" (`/mandates`, linked from the inbox and the project settings): grant a mandate
+(project in delegation mode, active agent with scope `propose`, only actions the human may take,
+1–30 days), list own mandates (active first) and revoke them.

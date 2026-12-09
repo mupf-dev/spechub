@@ -1,9 +1,12 @@
 import type {
+  AgentView,
   ApprovalMode,
   ChatDecisionAction,
   ChatDecisionView,
   ChatDecisionsMode,
   ChatOrigin,
+  MandateView,
+  ProjectRole,
   ProjectView,
 } from '../api/types';
 
@@ -86,3 +89,56 @@ export const CHAT_ACTIONS: readonly ChatDecisionAction[] = [
   'resolve_thread',
   'answer_question',
 ];
+
+// ---------------------------------------------------------------------------------------------
+// Mandates (Vollmachten, delegation mode)
+
+export const MAX_MANDATE_DAYS = 30;
+
+const ROLE_RANK: Record<ProjectRole, number> = {
+  reader: 0,
+  contributor: 1,
+  maintainer: 2,
+  admin: 3,
+};
+/** Minimum role per action, mirroring the server's permission matrix (ADR-8). */
+const ACTION_ROLE: Record<ChatDecisionAction, ProjectRole> = {
+  approve_revision: 'maintainer',
+  accept_decision: 'maintainer',
+  reject_decision: 'maintainer',
+  resolve_thread: 'contributor',
+  answer_question: 'contributor',
+};
+
+/** Actions a member with this role may delegate (only what they may do themselves). */
+export function delegableActions(role: ProjectRole | null | undefined): ChatDecisionAction[] {
+  if (!role) return [];
+  return CHAT_ACTIONS.filter((a) => ROLE_RANK[role] >= ROLE_RANK[ACTION_ROLE[a]]);
+}
+
+/** Projects in which the caller can grant mandates: delegation mode and a delegable role. */
+export function delegationProjects(projects: ProjectView[] | undefined): ProjectView[] {
+  return (projects ?? []).filter(
+    (p) => chatModeOf(p) === 'delegation' && delegableActions(p.myRole).length > 0,
+  );
+}
+
+/** Active agents with scope `propose` in the project (only they can record decisions). */
+export function eligibleMandateAgents(
+  agents: AgentView[] | undefined,
+  project: string,
+): AgentView[] {
+  return (agents ?? []).filter(
+    (a) => !a.disabledAt && a.scopes.some((s) => s.project === project && s.scope === 'propose'),
+  );
+}
+
+/** Validates the expiry in whole days (1–30). */
+export const validMandateDays = (days: number) =>
+  Number.isInteger(days) && days >= 1 && days <= MAX_MANDATE_DAYS;
+
+/** Active mandates first, then by expiry (soonest first). */
+export function sortMandates(ms: MandateView[]): MandateView[] {
+  const rank = (m: MandateView) => (m.status === 'active' ? 0 : 1);
+  return [...ms].sort((a, b) => rank(a) - rank(b) || a.expiresAt.localeCompare(b.expiresAt));
+}

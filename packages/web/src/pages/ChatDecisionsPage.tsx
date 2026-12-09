@@ -87,7 +87,9 @@ export function ChatDecisionsPage() {
         <Link to="/projects">{t('nav.projects')}</Link> / {t('chat.title')}
       </nav>
       <h1>{t('chat.title')}</h1>
-      <p className="muted">{t('chat.intro')}</p>
+      <p className="muted">
+        {t('chat.intro')} <Link to="/mandates">{t('mandates.link')}</Link>
+      </p>
       {list.isPending && <Loading />}
       <ErrorBox error={list.error ?? all.error} onRetry={() => void list.refetch()} />
       {list.data && pending.length === 0 && <p className="muted">{t('chat.none')}</p>}

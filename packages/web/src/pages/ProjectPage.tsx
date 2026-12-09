@@ -552,6 +552,11 @@ function SettingsTab({ project }: { project: ProjectView }) {
             );
           })}
           <p className="muted small">{t(`settings.chatDecisions.${chatToSave}Help` as const)}</p>
+          {chatModeOf(project) === 'delegation' && (
+            <p className="small">
+              <Link to="/mandates">{t('mandates.link')}</Link>
+            </p>
+          )}
           {!delegationAllowed(mode) && (
             <p className="muted small" id="chat-delegation-solo">
               {chat === 'delegation'

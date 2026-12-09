@@ -855,4 +855,27 @@ export const de = {
   'settings.chatDecisions.delegationSoloOnly': 'Vollmacht ist nur im Einzelmodus verfügbar.',
   'settings.chatDecisions.downgraded':
     'Beim Wechsel in den Teammodus wird „Vollmacht“ zu „Bestätigung“.',
+  'mandates.title': 'Vollmachten',
+  'mandates.link': 'Vollmachten verwalten',
+  'mandates.intro':
+    'Mit einer Vollmacht darf ein Agent Entscheidungen, die du im Gespräch triffst, sofort in deinem Namen festhalten – nur in Projekten im Einzelmodus mit „Vollmacht“, nur für die gewählten Aktionen und höchstens 30 Tage. Agent, Token und dein Zitat stehen im Audit-Log; du kannst jede Vollmacht jederzeit widerrufen.',
+  'mandates.grant': 'Vollmacht erteilen',
+  'mandates.grantButton': 'Vollmacht erteilen',
+  'mandates.granted': 'Vollmacht erteilt.',
+  'mandates.revoke': 'Widerrufen',
+  'mandates.revoked': 'Vollmacht widerrufen.',
+  'mandates.mine': 'Meine Vollmachten',
+  'mandates.none': 'Du hast keine Vollmachten erteilt.',
+  'mandates.noProjects':
+    'Kein Projekt erlaubt Vollmachten. Ein Projekt-Admin kann in den Einstellungen (Einzelmodus) „Entscheidungen aus dem Chat: Vollmacht“ wählen.',
+  'mandates.noAgents': 'In diesem Projekt arbeitet kein aktiver Agent mit dem Recht „propose“.',
+  'mandates.project': 'Projekt',
+  'mandates.agent': 'Agent',
+  'mandates.actions': 'Aktionen',
+  'mandates.days': 'Gültig für Tage (höchstens {max})',
+  'mandates.expires': 'Gültig bis / widerrufen',
+  'mandates.status': 'Status',
+  'mandates.status.active': 'aktiv',
+  'mandates.status.expired': 'abgelaufen',
+  'mandates.status.revoked': 'widerrufen',
 } satisfies Record<string, string>;
