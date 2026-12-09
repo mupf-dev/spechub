@@ -1,0 +1,21 @@
+# Keep the build context small and free of secrets.
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+.git
+.forgejo
+.github
+.claude
+.env
+.env.*
+!.env.example
+**/*.pem
+**/*.key
+test-results
+playwright-report
+packages/*/test
+e2e
+docker-compose*.yml
+Dockerfile
+.dockerignore
