@@ -25,7 +25,7 @@ ISO date strings, `X-Requested-With: spechub`, one audit entry per write).
   latest revision and latest approved revision), decisions and (phase 4) tasks: generated
   `tsvector` columns with `simple` config + GIN, `websearch_to_tsquery` with prefix match on the
   last term, ranked by `ts_rank`, results `{ type: 'spec'|'decision'|'requirement', key, title,
-  snippet, revision? }` (requirements returned as own hits pointing to their spec).
+snippet, revision? }` (requirements returned as own hits pointing to their spec).
 - External references (ADR-12): `{ id, system, type, url, externalId, createdAt }` attached to a
   spec (tasks in phase 4); contributor+ or propose agent may add; maintainer+ or the creator may
   remove; URL must be http(s).
@@ -66,20 +66,20 @@ Audit actions: `decision.proposed`, `decision.updated`, `decision.accepted`, `de
 
 ## REST (additions)
 
-| Method | Path | Service |
-|---|---|---|
-| GET/POST | /api/v1/projects/:key/decisions (`?status=&spec=&requirement=&scope=`) | listDecisions / proposeDecision |
-| POST | /api/v1/projects/:key/decisions/import (text/markdown) | importDecision |
-| GET/PUT | /api/v1/projects/:key/decisions/:adr | getDecision / updateDecision (If-Match) |
-| POST | /api/v1/projects/:key/decisions/:adr/accept `{ supersedes? }` | acceptDecision (If-Match) |
-| POST | /api/v1/projects/:key/decisions/:adr/reject `{ reason? }` | rejectDecision (If-Match) |
-| PUT | /api/v1/projects/:key/decisions/:adr/links `{ specs, requirements }` | setDecisionLinks (If-Match) |
-| GET | /api/v1/projects/:key/decisions/:adr/export | exportDecision |
-| GET | /api/v1/projects/:key/requirements/:req/trace | getRequirementTrace |
-| GET | /api/v1/projects/:key/specs/:spec/trace | getSpecTrace |
-| GET | /api/v1/search?q=&project=&types= | search |
-| GET/POST | /api/v1/projects/:key/specs/:spec/external-refs | list / add |
-| DELETE | /api/v1/projects/:key/external-refs/:id | remove |
+| Method   | Path                                                                   | Service                                 |
+| -------- | ---------------------------------------------------------------------- | --------------------------------------- |
+| GET/POST | /api/v1/projects/:key/decisions (`?status=&spec=&requirement=&scope=`) | listDecisions / proposeDecision         |
+| POST     | /api/v1/projects/:key/decisions/import (text/markdown)                 | importDecision                          |
+| GET/PUT  | /api/v1/projects/:key/decisions/:adr                                   | getDecision / updateDecision (If-Match) |
+| POST     | /api/v1/projects/:key/decisions/:adr/accept `{ supersedes? }`          | acceptDecision (If-Match)               |
+| POST     | /api/v1/projects/:key/decisions/:adr/reject `{ reason? }`              | rejectDecision (If-Match)               |
+| PUT      | /api/v1/projects/:key/decisions/:adr/links `{ specs, requirements }`   | setDecisionLinks (If-Match)             |
+| GET      | /api/v1/projects/:key/decisions/:adr/export                            | exportDecision                          |
+| GET      | /api/v1/projects/:key/requirements/:req/trace                          | getRequirementTrace                     |
+| GET      | /api/v1/projects/:key/specs/:spec/trace                                | getSpecTrace                            |
+| GET      | /api/v1/search?q=&project=&types=                                      | search                                  |
+| GET/POST | /api/v1/projects/:key/specs/:spec/external-refs                        | list / add                              |
+| DELETE   | /api/v1/projects/:key/external-refs/:id                                | remove                                  |
 
 ## UI (additions)
 
