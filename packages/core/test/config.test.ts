@@ -25,3 +25,24 @@ describe('SESSION_SECRET', () => {
     expect(b.SESSION_SECRET).toBe(a.SESSION_SECRET);
   });
 });
+
+describe('phase 6 settings', () => {
+  it('WEBHOOK_SECRET_KEY needs 32 characters; limits and MCP hosts have defaults', () => {
+    expect(() => loadConfig({ ...base, WEBHOOK_SECRET_KEY: 'short' })).toThrow(
+      /WEBHOOK_SECRET_KEY/,
+    );
+    const c = loadConfig({ ...base, WEBHOOK_SECRET_KEY: '' });
+    expect(c).toMatchObject({
+      WEBHOOK_SECRET_KEY: undefined,
+      WEBHOOK_ALLOW_PRIVATE: false,
+      OUTBOX_INTERVAL_MS: 2000,
+      RATE_LIMIT_AUTH_MAX: 30,
+      RATE_LIMIT_WRITE_MAX: 300,
+      RATE_LIMIT_WINDOW_SECONDS: 60,
+      MCP_ALLOWED_HOSTS: [],
+    });
+    expect(
+      loadConfig({ ...base, MCP_ALLOWED_HOSTS: ' MCP.example.com , ,b.test' }).MCP_ALLOWED_HOSTS,
+    ).toEqual(['mcp.example.com', 'b.test']);
+  });
+});
