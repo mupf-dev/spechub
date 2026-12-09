@@ -56,10 +56,10 @@ build box/CI.
 
 | Task  | Title                                                                                 | Requirements | Status |
 | ----- | ------------------------------------------------------------------------------------- | ------------ | ------ |
-| T-4.1 | Plan service bound to approved revision                                               | REQ-1.9      | Todo   |
-| T-4.2 | Tasks: links to REQ/AC, dependencies (cycle check), status, assignee, evidence, notes | REQ-1.10     | Todo   |
-| T-4.3 | Stale marking on approval + rebase flow                                               | REQ-1.11     | Todo   |
-| T-4.4 | Coverage view                                                                         | REQ-1.12     | Todo   |
+| T-4.1 | Plan service bound to approved revision                                               | REQ-1.9      | Done   |
+| T-4.2 | Tasks: links to REQ/AC, dependencies (cycle check), status, assignee, evidence, notes | REQ-1.10     | Done   |
+| T-4.3 | Stale marking on approval + rebase flow                                               | REQ-1.11     | Done   |
+| T-4.4 | Coverage view                                                                         | REQ-1.12     | Done   |
 
 ## Phase 5 – Agents, REST complete, OpenAPI, MCP, context bundle
 
