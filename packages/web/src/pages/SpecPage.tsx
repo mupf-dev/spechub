@@ -1,0 +1,337 @@
+import { useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, ApiError } from '../api/client';
+import type { ProjectRole, RevisionSummary, SpecView } from '../api/types';
+import { ErrorBox, Loading, Markdown, priorityLabel, StatusBadge } from '../components/common';
+import { useShortcuts } from '../components/shortcuts';
+import { formatDate, t } from '../i18n';
+
+const canWrite = (r: ProjectRole | null | undefined) => r === 'admin' || r === 'maintainer' || r === 'contributor';
+const isMaintainer = (r: ProjectRole | null | undefined) => r === 'admin' || r === 'maintainer';
+
+type Transition = 'submit' | 'withdraw' | 'approve' | 'reject';
+
+export function SpecPage() {
+  const { key = '', spec = '' } = useParams();
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const revParam = params.get('revision');
+  const rev = revParam && /^\d+$/.test(revParam) ? Number(revParam) : undefined;
+
+  const project = useQuery({ queryKey: ['project', key], queryFn: () => api.project(key) });
+  const view = useQuery({
+    queryKey: ['spec', key, spec, rev ?? 'default'],
+    queryFn: () => (rev !== undefined ? api.revision(key, spec, rev) : api.spec(key, spec)),
+  });
+  const revisions = useQuery({ queryKey: ['revisions', key, spec], queryFn: () => api.revisions(key, spec) });
+  const role = project.data?.myRole;
+  const base = `/projects/${encodeURIComponent(key)}/specs/${encodeURIComponent(spec)}`;
+
+  const refreshAll = async (s?: SpecView) => {
+    if (s) qc.setQueryData(['spec', key, spec, s.revision.number], s);
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ['spec', key, spec] }),
+      qc.invalidateQueries({ queryKey: ['revisions', key, spec] }),
+      qc.invalidateQueries({ queryKey: ['specs', key] }),
+    ]);
+  };
+
+  const transition = useMutation({
+    mutationFn: (a: { action: Transition; s: SpecView }) =>
+      api.transition(key, spec, a.s.revision.number, a.action, a.s.revision.version),
+    onSuccess: async (s) => {
+      await refreshAll(s);
+      navigate(`${base}?revision=${s.revision.number}`, { replace: true });
+    },
+  });
+  const newDraft = useMutation({
+    mutationFn: () => api.createDraft(key, spec),
+    onSuccess: async (s) => {
+      await refreshAll(s);
+      navigate(`${base}/revisions/${s.revision.number}/edit`);
+    },
+  });
+  const archive = useMutation({
+    mutationFn: (s: SpecView) => api.archive(key, spec, s.version),
+    onSuccess: (s) => refreshAll(s),
+  });
+
+  const current = view.data;
+  const editable = current?.revision.status === 'draft' && canWrite(role) && !current.archived;
+  useShortcuts(
+    editable ? [{ keys: 'e', label: 'shortcuts.edit', run: () => navigate(`${base}/revisions/${current.revision.number}/edit`) }] : [],
+    [editable, current?.revision.number, base],
+  );
+
+  if (view.isPending) return <Loading />;
+  if (view.error) return <ErrorBox error={view.error} onRetry={() => void view.refetch()} />;
+  const s = view.data;
+  const r = s.revision;
+  const actionError = transition.error ?? newDraft.error ?? archive.error;
+  const busy = transition.isPending || newDraft.isPending || archive.isPending;
+  const run = (action: Transition) => {
+    if (action === 'reject' && !window.confirm(t('spec.confirmReject', { n: r.number }))) return;
+    transition.mutate({ action, s });
+  };
+
+  return (
+    <section className="spec-layout">
+      <div className="spec-main">
+        <nav className="crumbs" aria-label={t('nav.breadcrumb')}>
+          <Link to="/projects">{t('nav.projects')}</Link> /{' '}
+          <Link to={`/projects/${encodeURIComponent(key)}`}>{key}</Link> / <code>{s.key}</code>
+        </nav>
+        <header className="spec-head">
+          <h1>
+            <code>{s.key}</code> {s.title}
+          </h1>
+          <dl className="meta">
+            <dt>{t('spec.owner')}</dt>
+            <dd>{s.owner || '–'}</dd>
+            <dt>{t('spec.tags')}</dt>
+            <dd>
+              {s.tags.length
+                ? s.tags.map((tag) => (
+                    <span key={tag} className="tag">
+                      {tag}
+                    </span>
+                  ))
+                : '–'}
+            </dd>
+            <dt>{t('spec.revision')}</dt>
+            <dd>
+              r{r.number} <StatusBadge status={r.status} />
+              {s.archived && <span className="badge archived">{t('spec.archived')}</span>}
+            </dd>
+            <dt>{t('spec.author')}</dt>
+            <dd>
+              {r.author}
+              {r.authorKind === 'agent' && <span className="badge">{t('spec.agent')}</span>}
+            </dd>
+            {r.basedOn !== null && (
+              <>
+                <dt>{t('spec.basedOn')}</dt>
+                <dd>
+                  <Link to={`${base}?revision=${r.basedOn}`}>r{r.basedOn}</Link>
+                </dd>
+              </>
+            )}
+            {r.approvedAt && (
+              <>
+                <dt>{t('spec.approvedAt')}</dt>
+                <dd>
+                  {formatDate(r.approvedAt)}
+                  {r.approvedBy.length > 0 && ` – ${r.approvedBy.join(', ')}`}
+                </dd>
+              </>
+            )}
+          </dl>
+        </header>
+        {!r.approved && (
+          <div className="alert warn" role="note">
+            <strong>{t('spec.notApproved')}</strong>{' '}
+            {s.latestApprovedRevision !== null ? (
+              <Link to={`${base}?revision=${s.latestApprovedRevision}`}>
+                {t('spec.showApproved', { n: s.latestApprovedRevision })}
+              </Link>
+            ) : (
+              <span>{t('spec.noApproved')}</span>
+            )}
+          </div>
+        )}
+        {r.baseOutdated && <div className="alert warn">{t('spec.baseOutdated')}</div>}
+
+        <div className="toolbar" role="toolbar" aria-label={t('common.actions')}>
+          {r.status === 'draft' && canWrite(role) && !s.archived && (
+            <>
+              <Link className="button primary" to={`${base}/revisions/${r.number}/edit`}>
+                {t('spec.edit')} <kbd>e</kbd>
+              </Link>
+              <button type="button" disabled={busy} onClick={() => run('submit')}>
+                {t('spec.submit')}
+              </button>
+            </>
+          )}
+          {r.status === 'in_review' && canWrite(role) && (
+            <button type="button" disabled={busy} onClick={() => run('withdraw')}>
+              {t('spec.withdraw')}
+            </button>
+          )}
+          {r.status === 'in_review' && isMaintainer(role) && (
+            <>
+              <button type="button" className="primary" disabled={busy} onClick={() => run('approve')}>
+                {t('spec.approve')}
+              </button>
+              <button type="button" className="danger" disabled={busy} onClick={() => run('reject')}>
+                {t('spec.reject')}
+              </button>
+            </>
+          )}
+          {r.status !== 'draft' && canWrite(role) && !s.archived && (
+            <button type="button" disabled={busy} onClick={() => newDraft.mutate()}>
+              {t('spec.newDraft')}
+            </button>
+          )}
+          <a className="button" href={api.exportUrl(key, spec, r.number)} download>
+            {t('spec.export')}
+          </a>
+          {isMaintainer(role) && !s.archived && (
+            <button
+              type="button"
+              className="danger"
+              disabled={busy}
+              onClick={() => window.confirm(t('spec.confirmArchive', { key: s.key })) && archive.mutate(s)}
+            >
+              {t('spec.archive')}
+            </button>
+          )}
+        </div>
+        {actionError instanceof ApiError && actionError.status === 412 ? (
+          <div className="alert warn" role="alert">
+            <p>{t('conflict.revision')}</p>
+            <button
+              type="button"
+              onClick={() => {
+                transition.reset();
+                archive.reset();
+                void refreshAll();
+              }}
+            >
+              {t('conflict.reload')}
+            </button>
+          </div>
+        ) : (
+          <ErrorBox error={actionError} />
+        )}
+
+        <SpecContentView s={s} />
+      </div>
+      <aside className="spec-side">
+        <RevisionList
+          base={base}
+          current={r.number}
+          revisions={revisions.data?.items}
+          error={revisions.error}
+          onCompare={(from, to) => navigate(`${base}/diff?from=${from}&to=${to}`)}
+        />
+      </aside>
+    </section>
+  );
+}
+
+function Section({ id, title, body }: { id: string; title: string; body: string }) {
+  return (
+    <section className="spec-section" aria-labelledby={`sec-${id}`}>
+      <h2 id={`sec-${id}`}>{title}</h2>
+      <Markdown source={body} />
+    </section>
+  );
+}
+
+function SpecContentView({ s }: { s: SpecView }) {
+  const c = s.content;
+  return (
+    <article className="spec-content">
+      <Section id="context" title={t('section.context')} body={c.context} />
+      <Section id="goals" title={t('section.goals')} body={c.goals} />
+      <Section id="nonGoals" title={t('section.nonGoals')} body={c.nonGoals} />
+      <section className="spec-section" aria-labelledby="sec-requirements">
+        <h2 id="sec-requirements">{t('section.requirements')}</h2>
+        <p className="muted small">{t('section.criteriaNested')}</p>
+        {c.requirements.length === 0 && <p className="muted empty">{t('common.empty')}</p>}
+        {c.requirements.map((req) => (
+          <div key={req.key} className="requirement" id={req.key}>
+            <h3>
+              <code>{req.key}</code> <span className={`badge prio-${req.priority}`}>{priorityLabel(req.priority)}</span>
+            </h3>
+            <Markdown source={req.text} />
+            <div className="criteria" aria-label={t('section.criteria')}>
+              <h4>{t('section.criteria')}</h4>
+              {req.criteria.length === 0 && <p className="muted empty">{t('common.empty')}</p>}
+              {req.criteria.map((ac) => (
+                <div key={ac.key} className="criterion" id={ac.key}>
+                  <code>{ac.key}</code>
+                  <Markdown source={ac.text} />
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </section>
+      <Section id="constraints" title={t('section.constraints')} body={c.constraints} />
+      <Section id="openQuestions" title={t('section.openQuestions')} body={c.openQuestions} />
+    </article>
+  );
+}
+
+function RevisionList(props: {
+  base: string;
+  current: number;
+  revisions: RevisionSummary[] | undefined;
+  error: unknown;
+  onCompare: (from: number, to: number) => void;
+}) {
+  const { revisions, current } = props;
+  const [from, setFrom] = useState<number | ''>('');
+  const [to, setTo] = useState<number | ''>('');
+  if (props.error) return <ErrorBox error={props.error} />;
+  if (!revisions) return <Loading />;
+  const sorted = [...revisions].sort((a, b) => b.number - a.number);
+  const defFrom = from === '' ? (sorted.find((x) => x.number < current)?.number ?? '') : from;
+  const defTo = to === '' ? current : to;
+  return (
+    <div>
+      <h2>{t('revisions.title')}</h2>
+      <ol className="revisions">
+        {sorted.map((x) => (
+          <li key={x.number} aria-current={x.number === current ? 'true' : undefined}>
+            <Link to={`${props.base}?revision=${x.number}`}>r{x.number}</Link> <StatusBadge status={x.status} />
+            <div className="muted small">
+              {x.author} · {formatDate(x.createdAt)}
+              {x.basedOn !== null && ` · ${t('revisions.basedOn', { n: x.basedOn })}`}
+            </div>
+          </li>
+        ))}
+      </ol>
+      {sorted.length > 1 && (
+        <form
+          className="compare"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (defFrom !== '') props.onCompare(defFrom, defTo);
+          }}
+        >
+          <h3>{t('diff.compare')}</h3>
+          <label className="inline">
+            {t('diff.from')}
+            <select value={defFrom} onChange={(e) => setFrom(Number(e.target.value))} required>
+              <option value="" disabled>
+                –
+              </option>
+              {sorted.map((x) => (
+                <option key={x.number} value={x.number}>
+                  r{x.number}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="inline">
+            {t('diff.to')}
+            <select value={defTo} onChange={(e) => setTo(Number(e.target.value))}>
+              {sorted.map((x) => (
+                <option key={x.number} value={x.number}>
+                  r{x.number}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="submit" disabled={defFrom === '' || defFrom === defTo}>
+            {t('diff.show')}
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}

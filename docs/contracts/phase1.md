@@ -75,6 +75,7 @@ Action names: `project.created`, `project.updated`, `project.member_set`, `spec.
 |---|---|---|
 | GET | /health, /ready (no prefix, no auth) | – |
 | GET | /auth/me | current user or 401 |
+| GET | /auth/config (no auth) | `{ oidc: boolean, devLogin: boolean }` – which sign-in methods the login page offers |
 | GET | /auth/login | OIDC redirect (if configured) |
 | GET | /auth/callback | OIDC callback |
 | POST | /auth/dev-login `{ email, displayName }` | only when DEV_LOGIN |

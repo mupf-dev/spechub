@@ -1,0 +1,95 @@
+import { useRef, useState, type ReactNode } from 'react';
+import { Link, NavLink, useNavigate } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { api } from '../api/client';
+import type { Me } from '../api/types';
+import { getLocale, setLocale, t } from '../i18n';
+import { applyTheme, loadTheme, nextTheme, type ThemeMode } from '../lib/theme';
+import { useShortcuts } from './shortcuts';
+
+export function Layout({ me, children }: { me: Me; children: ReactNode }) {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [theme, setTheme] = useState<ThemeMode>(loadTheme);
+  const search = useRef<HTMLInputElement>(null);
+
+  const toggleTheme = () => {
+    const next = nextTheme(theme);
+    applyTheme(next);
+    setTheme(next);
+  };
+
+  useShortcuts(
+    [
+      { keys: 'g p', label: 'shortcuts.projects', run: () => navigate('/projects') },
+      { keys: '/', label: 'shortcuts.search', run: () => search.current?.focus() },
+      { keys: 't', label: 'shortcuts.theme', run: toggleTheme },
+    ],
+    [navigate, theme],
+  );
+
+  const logout = async () => {
+    try {
+      await api.logout();
+    } finally {
+      qc.clear();
+      await qc.invalidateQueries({ queryKey: ['me'] });
+      navigate('/');
+    }
+  };
+
+  const switchLocale = () => {
+    setLocale(getLocale() === 'de' ? 'en' : 'de');
+    window.location.reload();
+  };
+
+  return (
+    <>
+      <a href="#main" className="skip-link">
+        {t('nav.skip')}
+      </a>
+      <header className="topbar">
+        <Link to="/projects" className="brand">
+          SpecHub
+        </Link>
+        <nav aria-label={t('nav.main')}>
+          <NavLink to="/projects">{t('nav.projects')}</NavLink>
+        </nav>
+        <input
+          ref={search}
+          type="search"
+          className="search"
+          readOnly
+          placeholder={t('nav.searchPlaceholder')}
+          aria-label={t('nav.search')}
+          title={t('nav.searchSoon')}
+        />
+        <span className="spacer" />
+        <button type="button" className="ghost" onClick={toggleTheme} title={t('theme.toggle')}>
+          {t(`theme.${theme}` as const)}
+        </button>
+        <button type="button" className="ghost" onClick={switchLocale} title={t('locale.switch')}>
+          {getLocale() === 'de' ? 'EN' : 'DE'}
+        </button>
+        <span className="muted user" title={me.email ?? undefined}>
+          {me.displayName}
+        </span>
+        <button type="button" className="ghost" onClick={() => void logout()}>
+          {t('auth.logout')}
+        </button>
+        <button
+          type="button"
+          className="ghost"
+          aria-label={t('shortcuts.title')}
+          title={t('shortcuts.title')}
+          onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: '?' }))}
+        >
+          ?
+        </button>
+      </header>
+      <main id="main" tabIndex={-1}>
+        {children}
+      </main>
+    </>
+  );
+}
