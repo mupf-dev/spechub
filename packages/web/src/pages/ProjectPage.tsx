@@ -9,9 +9,10 @@ import { t } from '../i18n';
 import { DecisionsTab } from './DecisionsTab';
 import { PlansTab } from './PlansTab';
 import { ProjectAgentsTab } from './ProjectAgentsTab';
+import { ProjectWebhooksTab } from './ProjectWebhooksTab';
 
-type Tab = 'specs' | 'plans' | 'decisions' | 'members' | 'agents' | 'settings';
-const TABS: Tab[] = ['specs', 'plans', 'decisions', 'members', 'agents', 'settings'];
+type Tab = 'specs' | 'plans' | 'decisions' | 'members' | 'agents' | 'settings' | 'webhooks';
+const TABS: Tab[] = ['specs', 'plans', 'decisions', 'members', 'agents', 'settings', 'webhooks'];
 
 const canWrite = (r: ProjectRole | null) =>
   r === 'admin' || r === 'maintainer' || r === 'contributor';
@@ -33,6 +34,7 @@ export function ProjectPage() {
       { keys: 'g m', label: 'shortcuts.tabMembers', run: () => selectTab('members') },
       { keys: 'g a', label: 'shortcuts.tabAgents', run: () => selectTab('agents') },
       { keys: 'g e', label: 'shortcuts.tabSettings', run: () => selectTab('settings') },
+      { keys: 'g w', label: 'shortcuts.tabWebhooks', run: () => selectTab('webhooks') },
     ],
     [key],
   );
@@ -94,6 +96,7 @@ export function ProjectPage() {
         {tab === 'members' && <MembersTab project={p} />}
         {tab === 'agents' && <ProjectAgentsTab project={p} />}
         {tab === 'settings' && <SettingsTab project={p} />}
+        {tab === 'webhooks' && <ProjectWebhooksTab project={p} />}
       </div>
     </section>
   );

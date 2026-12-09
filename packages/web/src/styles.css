@@ -1321,3 +1321,17 @@ code.copyable {
 .badge.actor-system {
   color: var(--fg-muted);
 }
+
+/* Phase 6: webhook delivery log */
+.badge.delivery-succeeded {
+  background: var(--add-bg);
+  color: var(--add-fg);
+}
+.badge.delivery-failed {
+  background: var(--del-bg);
+  color: var(--del-fg);
+}
+.badge.delivery-pending {
+  background: var(--chg-bg);
+  color: var(--chg-fg);
+}
