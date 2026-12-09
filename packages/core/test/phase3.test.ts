@@ -420,11 +420,12 @@ describe('questions (REQ-1.15)', () => {
     const ro = await reopenQuestion(ctx(t.maintainer), t.key, q.id, 2);
     expect(ro).toMatchObject({ status: 'open', answer: null, version: 3 });
 
-    const task = await askQuestion(ctx(t.contributor), t.key, { task: 'TASK-7' }, { text: 'T?' });
-    expect(task).toMatchObject({ spec: null, task: 'TASK-7', anchor: null });
-    expect(
-      (await listQuestions(ctx(t.reader), t.key, { task: 'TASK-7' })).map((x) => x.id),
-    ).toEqual([task.id]);
+    // Since phase 4 task targets are validated (questions on existing tasks: phase4.test.ts).
+    await expectCode(
+      askQuestion(ctx(t.contributor), t.key, { task: 'TASK-7' }, { text: 'T?' }),
+      'NOT_FOUND',
+    );
+    expect(await listQuestions(ctx(t.reader), t.key, { task: 'TASK-7' })).toEqual([]);
     expect(
       (await listQuestions(ctx(t.reader), t.key, { spec: S, blocking: true })).map((x) => x.id),
     ).toEqual([q.id]);

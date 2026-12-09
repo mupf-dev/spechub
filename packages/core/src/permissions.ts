@@ -27,7 +27,12 @@ export type Permission =
   | 'question.ask'
   | 'question.answer'
   | 'question.reopen'
-  | 'audit.read';
+  | 'audit.read'
+  | 'plan.edit'
+  | 'task.edit'
+  | 'task.work'
+  | 'task.delete'
+  | 'task.force';
 
 const roleRank: Record<ProjectRole, number> = {
   reader: 0,
@@ -59,6 +64,13 @@ const minimumRole: Record<Permission, ProjectRole> = {
   'question.answer': 'contributor',
   'question.reopen': 'maintainer',
   'audit.read': 'maintainer',
+  // Phase 4: plans and tasks. `task.edit` = create tasks and change content/links/assignee;
+  // `task.work` = claim, status (not done for agents), notes, evidence, rebase own tasks.
+  'plan.edit': 'contributor',
+  'task.edit': 'contributor',
+  'task.work': 'contributor',
+  'task.delete': 'maintainer',
+  'task.force': 'maintainer',
 };
 
 /** What an agent with scope `propose` may do. `read` agents may only read. Never approvals. */
@@ -73,7 +85,20 @@ const proposeAgentPermissions = new Set<Permission>([
   'review.request',
   'comment.create',
   'question.ask',
+  'task.work',
 ]);
+
+/**
+ * Plan/task permissions a `propose` agent lacks by design (ADR-8): FORBIDDEN with a hint
+ * instead of SCOPE_INSUFFICIENT, because no token scope grants them.
+ */
+const agentForbiddenHint: Partial<Record<Permission, string>> = {
+  'plan.edit': 'Plans are created and edited by humans. Ask a contributor or leave a question.',
+  'task.edit':
+    'Agents cannot create or delete tasks or change their links. Claim a task and update its status, notes and evidence, or ask a question on the task.',
+  'task.delete': 'Only human maintainers delete tasks.',
+  'task.force': 'Only human maintainers can force this. Set the task to in_review instead.',
+};
 
 /** Permissions no agent ever has, with the hint telling the agent what to do instead. */
 const humanOnlyHint: Partial<Record<Permission, string>> = {
@@ -131,6 +156,10 @@ export function assertCan(
   if (actor.kind === 'agent') {
     if (!m.agentScope)
       throw new DomainError('FORBIDDEN', 'This agent has no access to the project.');
+    const hint = agentForbiddenHint[perm];
+    if (hint !== undefined) {
+      throw new DomainError('FORBIDDEN', `Agents are not allowed to ${perm}.`, { hint });
+    }
     throw new DomainError('SCOPE_INSUFFICIENT', `Scope "${m.agentScope}" does not allow ${perm}.`, {
       hint: 'A token with scope "propose" is required. Ask a project admin for one.',
     });

@@ -130,7 +130,7 @@ export const externalRefInputSchema = z.object({
   externalId: z.string().trim().min(1).max(200).nullable().optional(),
 });
 
-export const searchTypeSchema = z.enum(['spec', 'decision', 'requirement']);
+export const searchTypeSchema = z.enum(['spec', 'decision', 'requirement', 'task']);
 
 // ---------------------------------------------------------------------------------------------
 // Phase 3: reviews, comments, questions, audit
@@ -189,4 +189,81 @@ export const auditFilterSchema = z.object({
   objectId: z.string().trim().min(1).max(300).optional(),
   from: z.iso.datetime({ offset: true }).optional(),
   to: z.iso.datetime({ offset: true }).optional(),
+});
+
+// ---------------------------------------------------------------------------------------------
+// Phase 4: plans, tasks, evidence, coverage
+
+/** Absolute http(s) URL (evidence; AC-1.10.2). */
+const httpUrl = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine((v) => {
+    try {
+      const u = new URL(v);
+      return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname !== '';
+    } catch {
+      return false;
+    }
+  }, 'URL must be an absolute http(s) URL');
+
+export const planKeySchema = z.string().regex(/^PLAN-[1-9]\d*$/, 'Plan key: PLAN-<n>');
+export const taskStatusSchema = z.enum(['todo', 'in_progress', 'blocked', 'in_review', 'done']);
+export const evidenceTypeSchema = z.enum(['pr', 'commit', 'test_run', 'other']);
+
+export const createPlanSchema = z.strictObject({
+  spec: specKeySchema,
+  revision: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Approved revision to plan against (default: latest approved)'),
+  title: singleLine(300),
+  approach: text.default(''),
+});
+
+export const updatePlanSchema = z.strictObject({
+  title: singleLine(300).optional(),
+  approach: text.optional(),
+});
+
+const requirementLinks = z.array(requirementKeySchema).max(200);
+const criterionLinks = z.array(criterionKeySchema).max(500);
+const taskLinks = z.array(taskKeySchema).max(100);
+
+export const taskInputSchema = z.strictObject({
+  title: singleLine(300),
+  description: text.default(''),
+  requirements: requirementLinks.default([]),
+  criteria: criterionLinks.default([]),
+  dependsOn: taskLinks.default([]),
+});
+
+export const assigneeInputSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('human'), userId: z.uuid() }),
+  z.object({
+    kind: z.literal('agent'),
+    agentId: z.uuid(),
+    label: singleLine(200).optional().describe('Display name of the agent'),
+  }),
+]);
+
+export const updateTaskSchema = z.strictObject({
+  title: singleLine(300).optional(),
+  description: text.optional(),
+  requirements: requirementLinks.optional(),
+  criteria: criterionLinks.optional(),
+  dependsOn: taskLinks.optional(),
+  status: taskStatusSchema.optional(),
+  notes: text.optional(),
+  assignee: assigneeInputSchema.nullable().optional(),
+  force: z.boolean().optional().describe('Maintainer+: mark done without evidence (audited)'),
+});
+
+export const evidenceInputSchema = z.strictObject({
+  type: evidenceTypeSchema,
+  url: httpUrl,
+  label: singleLine(300).nullable().optional(),
 });

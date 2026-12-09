@@ -3,11 +3,12 @@ import { membershipOf, projectFor, type ServiceContext } from '../context.ts';
 import { validation } from '../errors.ts';
 import { can } from '../permissions.ts';
 
-export type SearchType = 'spec' | 'decision' | 'requirement';
+export type SearchType = 'spec' | 'decision' | 'requirement' | 'task';
 
 /**
  * One search result. `snippet` is HTML: all text escaped, matched terms wrapped in
- * `<mark>…</mark>`. Requirement hits name their spec in `spec`; `project` is the project key.
+ * `<mark>…</mark>`. Requirement and task hits name their spec in `spec`; `project` is the
+ * project key.
  */
 export type SearchHit = {
   type: SearchType;
@@ -19,7 +20,7 @@ export type SearchHit = {
   project: string;
 };
 
-const ALL_TYPES: readonly SearchType[] = ['spec', 'decision', 'requirement'];
+const ALL_TYPES: readonly SearchType[] = ['spec', 'decision', 'requirement', 'task'];
 // Private-use sentinels mark the matches; the snippet is HTML-escaped and they become <mark>.
 const START = '\uE000';
 const STOP = '\uE001';
@@ -73,7 +74,7 @@ async function buildQuery(ctx: ServiceContext, query: string): Promise<string | 
   return q;
 }
 
-/** Full-text search over specs, requirements and decisions (REQ-1.23, ADR-4). */
+/** Full-text search over specs, requirements, decisions and tasks (REQ-1.23, ADR-4). */
 export async function search(
   ctx: ServiceContext,
   projectKey: string | null,
@@ -207,6 +208,40 @@ export async function search(
         key: `ADR-${r.number}`,
         title: r.title,
         snippet: markSnippet(r.snippet),
+        project: r.project,
+        rank: Number(r.rank),
+      });
+    }
+  }
+
+  if (types.includes('task')) {
+    const rows = await sql<{
+      project: string;
+      number: number;
+      title: string;
+      spec: number;
+      rank: number;
+      snippet: string;
+    }>`
+      with q as (select ${tsq}::tsquery as q)
+      select p.key as project, t.number, t.title, s.number as spec,
+        ts_rank(t.search_tsv, q.q) as rank,
+        ts_headline('simple', concat_ws(' ', t.title, t.description, t.notes), q.q, ${HEADLINE}) as snippet
+      from tasks t
+      join plans pl on pl.id = t.plan_id
+      join specs s on s.id = pl.spec_id
+      join projects p on p.id = t.project_id
+      cross join q
+      where t.project_id = any(${ids}::uuid[]) and t.search_tsv @@ q.q
+      order by rank desc, t.number
+      limit ${limit}`.execute(db);
+    for (const r of rows.rows) {
+      hits.push({
+        type: 'task',
+        key: `TASK-${r.number}`,
+        title: r.title,
+        snippet: markSnippet(r.snippet),
+        spec: `SPEC-${r.spec}`,
         project: r.project,
         rank: Number(r.rank),
       });

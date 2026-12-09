@@ -9,6 +9,7 @@ import { parseSpecKey, specKey } from '../model.ts';
 import { answerInputSchema, questionInputSchema, questionTargetSchema } from '../schemas.ts';
 import { actorColumns, validateAnchor } from './anchors.ts';
 import { insertProposedDecision, type DecisionView } from './decisions.ts';
+import { taskIdOf } from './plans.ts';
 import { iso, parseInput } from './input.ts';
 import type { Anchor } from './review-store.ts';
 import { insertDraft, loadSpec, type SpecView } from './specs.ts';
@@ -181,6 +182,9 @@ export async function askQuestion(
         await validateAnchor(trx, spec, t.anchor);
         anchor = t.anchor;
       }
+    } else {
+      // Phase 4: task questions must name an existing task of the project.
+      await taskIdOf(trx, project, t.task);
     }
     const row = await trx
       .insertInto('questions')

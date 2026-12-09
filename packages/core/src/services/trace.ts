@@ -5,6 +5,7 @@ import { DomainError } from '../errors.ts';
 import { acKey, parseSpecKey, reqKey, specKey } from '../model.ts';
 import type { Db } from '../db/index.ts';
 import { toDecisionSummary, type DecisionSummary } from './decisions.ts';
+import { tasksLinking, type TraceTask } from './plans.ts';
 
 export type RequirementTrace = {
   key: string;
@@ -14,6 +15,8 @@ export type RequirementTrace = {
   revision: number;
   criteria: { key: string; text: string }[];
   decisions: DecisionSummary[];
+  /** Tasks linking the requirement, with status, stale flag and evidence (phase 4). */
+  tasks: TraceTask[];
 };
 
 export type SpecTrace = {
@@ -52,7 +55,7 @@ async function decisionsOfSpec(db: Db, project: ProjectRow, spec: SpecRow) {
 /**
  * A requirement with its acceptance criteria (from the latest approved revision that
  * contains it, otherwise the latest revision that does) and all decisions linked to it
- * (AC-1.8.2). Tasks and evidence follow in phase 4.
+ * (AC-1.8.2), plus the tasks linking it with their evidence (phase 4).
  */
 export async function getRequirementTrace(
   ctx: ServiceContext,
@@ -98,6 +101,7 @@ export async function getRequirementTrace(
     revision: req.revision,
     criteria: criteria.map((c) => ({ key: acKey(specNo, reqNo, c.number), text: c.text })),
     decisions: decisions.map(toDecisionSummary),
+    tasks: await tasksLinking(ctx.db, project, key),
   };
 }
 

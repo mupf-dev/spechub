@@ -75,6 +75,28 @@ import {
   specKeySchema,
   taskKeySchema,
   verifyAuditChain,
+  addTaskEvidence,
+  claimTask,
+  createPlan,
+  createPlanSchema,
+  createTask,
+  deleteTask,
+  evidenceInputSchema,
+  getCoverage,
+  getPlan,
+  getTask,
+  getTaskTrace,
+  listPlans,
+  listTasks,
+  rebasePlan,
+  rebaseTask,
+  removeTaskEvidence,
+  taskInputSchema,
+  taskStatusSchema,
+  updatePlan,
+  updatePlanSchema,
+  updateTask,
+  updateTaskSchema,
   type AuditFilter,
   type Db,
   type RevisionSelector,
@@ -474,6 +496,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
 
   registerPhase2Routes(app, ctx);
   registerPhase3Routes(app, ctx);
+  registerPhase4Routes(app, ctx);
 }
 
 const decisionStatusSchema = z.enum(['proposed', 'accepted', 'rejected', 'superseded']);
@@ -1167,5 +1190,318 @@ function registerPhase3Routes(
     '/api/v1/audit/verify',
     { schema: { tags: ['audit'], summary: 'Verify the audit hash chain (workspace admin)' } },
     async (req) => verifyAuditChain(ctx(req)),
+  );
+}
+
+const planParams = z.object({ key: z.string().min(1).max(64), plan: z.string().min(1).max(64) });
+const taskParams = z.object({ key: z.string().min(1).max(64), task: z.string().min(1).max(64) });
+const evidenceParams = taskParams.extend({ id: z.string().min(1).max(64) });
+
+/** Phase 4: plans, tasks, evidence, coverage (docs/contracts/phase4.md). */
+function registerPhase4Routes(
+  app: FastifyInstance,
+  ctx: (req: FastifyRequest) => ServiceContext,
+): void {
+  const z4 = app.withTypeProvider<ZodTypeProvider>();
+  const P = '/api/v1/projects/:key';
+  const PL = `${P}/plans/:plan`;
+  const T = `${P}/tasks/:task`;
+
+  // Plans
+  z4.get(
+    `${P}/plans`,
+    {
+      schema: {
+        tags: ['plans'],
+        summary: 'Plans of a project (filter by spec, stale)',
+        params: projectParams,
+        querystring: z.object({
+          spec: z.string().min(1).max(64).optional(),
+          stale: boolQuery.optional(),
+        }),
+      },
+    },
+    async (req) => {
+      const q = req.query;
+      return page(
+        await listPlans(ctx(req), req.params.key, {
+          ...(q.spec !== undefined && { spec: q.spec }),
+          ...(q.stale !== undefined && { stale: q.stale }),
+        }),
+      );
+    },
+  );
+  z4.post(
+    `${P}/plans`,
+    {
+      schema: {
+        tags: ['plans'],
+        summary: 'Create a plan for an approved spec revision (contributor+)',
+        params: projectParams,
+        body: createPlanSchema,
+      },
+    },
+    async (req, reply) => {
+      const p = await createPlan(ctx(req), req.params.key, req.body);
+      etag(reply, p.version);
+      return reply.code(201).send(p);
+    },
+  );
+  z4.get(
+    PL,
+    { schema: { tags: ['plans'], summary: 'A plan with its tasks', params: planParams } },
+    async (req, reply) => {
+      const p = await getPlan(ctx(req), req.params.key, req.params.plan);
+      etag(reply, p.version);
+      return p;
+    },
+  );
+  z4.patch(
+    PL,
+    {
+      schema: {
+        tags: ['plans'],
+        summary: 'Update title or approach of a plan (If-Match)',
+        params: planParams,
+        headers: ifMatchHeader,
+        body: updatePlanSchema,
+      },
+    },
+    async (req, reply) => {
+      const p = await updatePlan(ctx(req), req.params.key, req.params.plan, req.body, ifMatch(req));
+      etag(reply, p.version);
+      return p;
+    },
+  );
+  z4.post(
+    `${PL}/rebase`,
+    {
+      schema: {
+        tags: ['plans'],
+        summary: 'Move a plan to the latest approved revision (If-Match; force: maintainer+)',
+        params: planParams,
+        headers: ifMatchHeader,
+        body: z.object({ force: z.boolean().optional() }).optional(),
+      },
+    },
+    async (req, reply) => {
+      const p = await rebasePlan(ctx(req), req.params.key, req.params.plan, ifMatch(req), {
+        force: req.body?.force ?? false,
+      });
+      etag(reply, p.version);
+      return p;
+    },
+  );
+  z4.post(
+    `${PL}/tasks`,
+    {
+      schema: {
+        tags: ['tasks'],
+        summary: 'Create a task in a plan (contributor+)',
+        params: planParams,
+        body: taskInputSchema,
+      },
+    },
+    async (req, reply) => {
+      const t = await createTask(ctx(req), req.params.key, req.params.plan, req.body);
+      etag(reply, t.version);
+      return reply.code(201).send(t);
+    },
+  );
+
+  // Tasks
+  z4.get(
+    `${P}/tasks`,
+    {
+      schema: {
+        tags: ['tasks'],
+        summary: 'Tasks of a project (filter by plan, spec, status, assignee, stale, requirement)',
+        params: projectParams,
+        querystring: z.object({
+          plan: z.string().min(1).max(64).optional(),
+          spec: z.string().min(1).max(64).optional(),
+          status: csv(taskStatusSchema, 'status').optional(),
+          assignee: z.string().min(1).max(64).optional().describe('"me" or a user/agent id'),
+          stale: boolQuery.optional(),
+          requirement: z.string().min(1).max(64).optional(),
+        }),
+      },
+    },
+    async (req) => {
+      const q = req.query;
+      return page(
+        await listTasks(ctx(req), req.params.key, {
+          ...(q.plan !== undefined && { plan: q.plan }),
+          ...(q.spec !== undefined && { spec: q.spec }),
+          ...(q.status?.length && { status: q.status }),
+          ...(q.assignee !== undefined && { assignee: q.assignee }),
+          ...(q.stale !== undefined && { stale: q.stale }),
+          ...(q.requirement !== undefined && { requirement: q.requirement }),
+        }),
+      );
+    },
+  );
+  z4.get(
+    T,
+    { schema: { tags: ['tasks'], summary: 'A task', params: taskParams } },
+    async (req, reply) => {
+      const t = await getTask(ctx(req), req.params.key, req.params.task);
+      etag(reply, t.version);
+      return t;
+    },
+  );
+  z4.patch(
+    T,
+    {
+      schema: {
+        tags: ['tasks'],
+        summary: 'Update a task: content, links, assignee (contributor+), status, notes (If-Match)',
+        params: taskParams,
+        headers: ifMatchHeader,
+        body: updateTaskSchema,
+      },
+    },
+    async (req, reply) => {
+      const t = await updateTask(ctx(req), req.params.key, req.params.task, req.body, ifMatch(req));
+      etag(reply, t.version);
+      return t;
+    },
+  );
+  z4.delete(
+    T,
+    {
+      schema: {
+        tags: ['tasks'],
+        summary: 'Delete a todo task without evidence (maintainer+, If-Match)',
+        params: taskParams,
+        headers: ifMatchHeader,
+      },
+    },
+    async (req, reply) => {
+      await deleteTask(ctx(req), req.params.key, req.params.task, ifMatch(req));
+      return reply.code(204).send();
+    },
+  );
+  z4.post(
+    `${T}/claim`,
+    {
+      schema: {
+        tags: ['tasks'],
+        summary: 'Assign yourself and start the task (If-Match optional)',
+        params: taskParams,
+        headers: ifMatchHeader,
+        body: emptyBody,
+      },
+    },
+    async (req, reply) => {
+      const t = await claimTask(ctx(req), req.params.key, req.params.task, ifMatch(req));
+      etag(reply, t.version);
+      return t;
+    },
+  );
+  z4.post(
+    `${T}/evidence`,
+    {
+      schema: {
+        tags: ['tasks'],
+        summary: 'Add evidence (PR, commit, test run, other) to a task',
+        params: taskParams,
+        body: evidenceInputSchema,
+      },
+    },
+    async (req, reply) => {
+      const t = await addTaskEvidence(ctx(req), req.params.key, req.params.task, req.body);
+      etag(reply, t.version);
+      return reply.code(201).send(t);
+    },
+  );
+  z4.delete(
+    `${T}/evidence/:id`,
+    {
+      schema: {
+        tags: ['tasks'],
+        summary: 'Remove evidence from a task (contributor+)',
+        params: evidenceParams,
+      },
+    },
+    async (req, reply) => {
+      const t = await removeTaskEvidence(ctx(req), req.params.key, req.params.task, req.params.id);
+      etag(reply, t.version);
+      return t;
+    },
+  );
+  z4.post(
+    `${T}/rebase`,
+    {
+      schema: {
+        tags: ['tasks'],
+        summary: 'Align a task to the latest approved revision and clear stale (If-Match)',
+        params: taskParams,
+        headers: ifMatchHeader,
+        body: emptyBody,
+      },
+    },
+    async (req, reply) => {
+      const t = await rebaseTask(ctx(req), req.params.key, req.params.task, ifMatch(req));
+      etag(reply, t.version);
+      return t;
+    },
+  );
+  z4.get(
+    `${T}/trace`,
+    {
+      schema: {
+        tags: ['trace'],
+        summary: 'A task with its requirement/criterion texts and linked decisions',
+        params: taskParams,
+      },
+    },
+    async (req) => getTaskTrace(ctx(req), req.params.key, req.params.task),
+  );
+  z4.get(
+    `${P}/specs/:spec/coverage`,
+    {
+      schema: {
+        tags: ['plans'],
+        summary: 'Coverage of requirements and criteria by tasks (default: latest approved)',
+        params: specParams,
+        querystring: z.object({ revision: z.coerce.number().int().positive().optional() }),
+      },
+    },
+    async (req) => getCoverage(ctx(req), req.params.key, req.params.spec, req.query.revision),
+  );
+
+  // External references on tasks
+  z4.get(
+    `${T}/external-refs`,
+    {
+      schema: {
+        tags: ['external-refs'],
+        summary: 'External references of a task',
+        params: taskParams,
+      },
+    },
+    async (req) =>
+      page(await listExternalRefs(ctx(req), req.params.key, { task: req.params.task })),
+  );
+  z4.post(
+    `${T}/external-refs`,
+    {
+      schema: {
+        tags: ['external-refs'],
+        summary: 'Add an external reference to a task',
+        params: taskParams,
+        body: externalRefInputSchema,
+      },
+    },
+    async (req, reply) => {
+      const ref = await addExternalRef(
+        ctx(req),
+        req.params.key,
+        { task: req.params.task },
+        req.body,
+      );
+      return reply.code(201).send(ref);
+    },
   );
 }

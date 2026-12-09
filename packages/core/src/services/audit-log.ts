@@ -36,8 +36,11 @@ const MAX_LIMIT = 200;
 const BATCH = 500;
 /** Objects that are addressed by uuid; their audit ids are paths ending in `/<uuid>`. */
 const UUID_OBJECTS = new Set(['comment', 'comment_thread', 'question', 'external_ref']);
-/** Objects whose history includes everything below them (revisions, comments, questions…). */
-const TREE_OBJECTS = new Set(['spec', 'spec_revision']);
+/**
+ * Objects whose history includes everything below them (revisions, comments, questions,
+ * references; for tasks their questions and references).
+ */
+const TREE_OBJECTS = new Set(['spec', 'spec_revision', 'plan', 'task']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const likeEscape = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);

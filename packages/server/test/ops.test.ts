@@ -102,6 +102,25 @@ describe('OpenAPI (AC-1.19.2)', () => {
     ['get', '/api/v1/projects/{key}/audit/export'],
     ['get', '/api/v1/projects/{key}/history/{objectType}/{objectId}'],
     ['get', '/api/v1/audit/verify'],
+    // docs/contracts/phase4.md
+    ['get', '/api/v1/projects/{key}/plans'],
+    ['post', '/api/v1/projects/{key}/plans'],
+    ['get', '/api/v1/projects/{key}/plans/{plan}'],
+    ['patch', '/api/v1/projects/{key}/plans/{plan}'],
+    ['post', '/api/v1/projects/{key}/plans/{plan}/rebase'],
+    ['post', '/api/v1/projects/{key}/plans/{plan}/tasks'],
+    ['get', '/api/v1/projects/{key}/tasks'],
+    ['get', '/api/v1/projects/{key}/tasks/{task}'],
+    ['patch', '/api/v1/projects/{key}/tasks/{task}'],
+    ['delete', '/api/v1/projects/{key}/tasks/{task}'],
+    ['post', '/api/v1/projects/{key}/tasks/{task}/claim'],
+    ['post', '/api/v1/projects/{key}/tasks/{task}/evidence'],
+    ['delete', '/api/v1/projects/{key}/tasks/{task}/evidence/{id}'],
+    ['post', '/api/v1/projects/{key}/tasks/{task}/rebase'],
+    ['get', '/api/v1/projects/{key}/tasks/{task}/trace'],
+    ['get', '/api/v1/projects/{key}/specs/{spec}/coverage'],
+    ['get', '/api/v1/projects/{key}/tasks/{task}/external-refs'],
+    ['post', '/api/v1/projects/{key}/tasks/{task}/external-refs'],
   ];
 
   it('documents exactly the /api/v1 routes of the contract, all registered', async () => {
