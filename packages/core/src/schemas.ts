@@ -327,3 +327,38 @@ export const contextTargetSchema = z.union([
   z.strictObject({ task: taskKeySchema }),
   z.strictObject({ spec: specKeySchema, revision: z.number().int().positive().optional() }),
 ]);
+
+/**
+ * Targeted edits for a spec change proposal (MCP `propose_spec_change`, REST create draft).
+ * Applied in order to the content of the latest approved revision.
+ */
+const editText = z.string().trim().min(1).max(20000);
+const prioritySchema = z.enum(['must', 'should', 'could']);
+export const specEditSchema = z.discriminatedUnion('op', [
+  z.strictObject({
+    op: z.literal('set_section'),
+    section: sectionKeySchema,
+    text: text.describe('New Markdown text of the section (replaces it; empty clears it)'),
+  }),
+  z.strictObject({
+    op: z.literal('add_requirement'),
+    priority: prioritySchema,
+    text: editText,
+    criteria: z.array(editText).max(100).default([]).describe('Acceptance criterion texts'),
+  }),
+  z.strictObject({
+    op: z.literal('update_requirement'),
+    key: requirementKeySchema,
+    priority: prioritySchema.optional(),
+    text: editText.optional(),
+  }),
+  z.strictObject({ op: z.literal('remove_requirement'), key: requirementKeySchema }),
+  z.strictObject({
+    op: z.literal('add_criterion'),
+    requirement: requirementKeySchema,
+    text: editText,
+  }),
+  z.strictObject({ op: z.literal('update_criterion'), key: criterionKeySchema, text: editText }),
+  z.strictObject({ op: z.literal('remove_criterion'), key: criterionKeySchema }),
+]);
+export const specEditsSchema = z.array(specEditSchema).min(1).max(200);

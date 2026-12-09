@@ -1,13 +1,10 @@
-import { createServer, type ServerResponse } from 'node:http';
-import { ConfigError, createDb, isReady, loadConfig } from '@spechub/core';
+import { ConfigError, createDb, loadConfig } from '@spechub/core';
+import { createMcpHttpServer, jsonLog as log } from './server.ts';
 
 /**
- * Placeholder MCP server (phase 1): health/readiness for docker compose. The MCP tools
- * arrive in phase 5 (ADR-11); until then /mcp answers 501.
+ * MCP server entry point (REQ-1.20, ADR-11): Streamable HTTP at /mcp on MCP_PORT, plus
+ * /health and /ready for docker compose. Structured JSON logs without tokens or content.
  */
-const log = (level: string, msg: string, extra: Record<string, unknown> = {}) =>
-  console.log(JSON.stringify({ level, time: Date.now(), msg, ...extra }));
-
 const config = (() => {
   try {
     return loadConfig();
@@ -20,74 +17,25 @@ const config = (() => {
   }
 })();
 
-const db = createDb(config.DATABASE_URL, 2);
+const db = createDb(config.DATABASE_URL, 4);
+const origins = [config.PUBLIC_URL, config.MCP_PUBLIC_URL]
+  .filter((u): u is string => !!u)
+  .map((u) => new URL(u).origin);
 
-const json = (res: ServerResponse, status: number, body: unknown, type = 'application/json') => {
-  res.writeHead(status, { 'Content-Type': `${type}; charset=utf-8` });
-  res.end(JSON.stringify(body));
-};
-
-const server = createServer((req, res) => {
-  const path = (req.url ?? '/').split('?')[0];
-  if (path === '/health' && req.method === 'GET') return json(res, 200, { status: 'ok' });
-  if (path === '/ready' && req.method === 'GET') {
-    void isReady(db).then((ok) =>
-      ok
-        ? json(res, 200, { status: 'ready' })
-        : json(
-            res,
-            503,
-            {
-              type: 'urn:spechub:problem:not-ready',
-              title: 'Service Unavailable',
-              status: 503,
-              code: 'NOT_READY',
-              detail: 'Database unreachable or migrations pending.',
-            },
-            'application/problem+json',
-          ),
-    );
-    return;
-  }
-  if (path === '/mcp' || path?.startsWith('/mcp/')) {
-    return json(
-      res,
-      501,
-      {
-        type: 'urn:spechub:problem:not-implemented',
-        title: 'Not Implemented',
-        status: 501,
-        code: 'NOT_IMPLEMENTED',
-        detail: 'MCP tools arrive in phase 5.',
-        hint: 'Use the REST API under /api/v1 in the meantime.',
-      },
-      'application/problem+json',
-    );
-  }
-  return json(
-    res,
-    404,
-    {
-      type: 'urn:spechub:problem:not-found',
-      title: 'Not Found',
-      status: 404,
-      code: 'NOT_FOUND',
-      detail: `No route for ${req.method} ${path}`,
-    },
-    'application/problem+json',
-  );
-});
+const server = createMcpHttpServer({ db, log, allowedOrigins: origins });
 
 server.listen(config.MCP_PORT, '0.0.0.0', () =>
-  log('info', 'mcp placeholder listening', { port: config.MCP_PORT }),
+  log('info', 'mcp server listening', { port: config.MCP_PORT, path: '/mcp' }),
 );
 
 const shutdown = (signal: string) => {
   log('info', 'shutting down', { signal });
   setTimeout(() => process.exit(1), 10_000).unref();
-  server.close(() => {
-    void db.destroy().finally(() => process.exit(0));
-  });
+  void server.closeMcp().finally(() =>
+    server.close(() => {
+      void db.destroy().finally(() => process.exit(0));
+    }),
+  );
 };
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));

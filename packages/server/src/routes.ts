@@ -43,6 +43,7 @@ import {
   roleSchema,
   setMember,
   specContentSchema,
+  specEditsSchema,
   submitRevision,
   updateDraft,
   updateProject,
@@ -461,17 +462,23 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
         tags: ['revisions'],
         summary: 'Create a draft based on the latest approved revision',
         params: specParams,
-        body: z.object({ content: specContentSchema.optional() }).optional(),
+        body: z
+          .object({
+            content: specContentSchema.optional(),
+            edits: specEditsSchema
+              .optional()
+              .describe('Targeted edits applied to the base content (instead of content)'),
+          })
+          .optional(),
       },
     },
     async (req, reply) => {
       const content = req.body?.content;
-      const s = await createDraft(
-        ctx(req),
-        req.params.key,
-        req.params.spec,
-        content ? { content } : {},
-      );
+      const edits = req.body?.edits;
+      const s = await createDraft(ctx(req), req.params.key, req.params.spec, {
+        ...(content && { content }),
+        ...(edits && { edits }),
+      });
       etag(reply, s.revision.version);
       return reply.code(201).send(s);
     },
@@ -554,6 +561,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
     `${S}/revisions/:n/approve`,
     {
       schema: {
+        response: { 200: specView },
         tags: ['revisions'],
         summary:
           'Approve a revision (human maintainer; If-Match = revision version). In solo mode open points can be overridden with `override.reason` (REQ-1.28).',

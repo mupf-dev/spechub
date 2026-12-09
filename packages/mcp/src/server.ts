@@ -1,0 +1,173 @@
+import { randomUUID } from 'node:crypto';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { toNodeHandler } from '@modelcontextprotocol/node';
+import { createMcpHandler } from '@modelcontextprotocol/server';
+import { isReady, resolveAgentToken, type AgentActor, type Db } from '@spechub/core';
+import { buildMcpServer } from './tools.ts';
+
+/**
+ * MCP HTTP endpoint (REQ-1.20, ADR-11): stateless Streamable HTTP at `/mcp` on the v2 SDK
+ * (`createMcpHandler` + `toNodeHandler`), one server instance per request. Every request is
+ * authenticated with an agent bearer token; human sessions are not accepted.
+ */
+
+export type LogFn = (level: string, msg: string, extra?: Record<string, unknown>) => void;
+
+export const jsonLog: LogFn = (level, msg, extra = {}) =>
+  console.log(JSON.stringify({ level, time: Date.now(), msg, ...extra }));
+
+export type McpHttpOptions = {
+  db: Db;
+  log?: LogFn;
+  /** Origins (scheme://host[:port]) allowed to call /mcp from a browser. */
+  allowedOrigins?: string[];
+};
+
+const BEARER = /^Bearer\s+(\S+)\s*$/i;
+const REALM = 'Bearer realm="spechub"';
+const INVALID_TOKEN_HINT =
+  'Token unknown, expired or revoked – ask a project admin for a new token';
+
+function problem(
+  res: ServerResponse,
+  status: number,
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {},
+) {
+  res.writeHead(status, { 'Content-Type': 'application/problem+json; charset=utf-8', ...headers });
+  res.end(JSON.stringify({ status, ...body }));
+}
+
+function json(res: ServerResponse, status: number, body: unknown) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(body));
+}
+
+type AuthedRequest = IncomingMessage & {
+  auth?: { token: string; clientId: string; scopes: string[]; extra: { actor: AgentActor } };
+};
+
+/** Creates the HTTP server (not yet listening) with /health, /ready and /mcp. */
+export function createMcpHttpServer(opts: McpHttpOptions): Server & { closeMcp(): Promise<void> } {
+  const log = opts.log ?? jsonLog;
+  const allowedOrigins = new Set(opts.allowedOrigins ?? []);
+  const handler = createMcpHandler(
+    ({ authInfo, requestInfo }) => {
+      const actor = (authInfo?.extra as { actor?: AgentActor } | undefined)?.actor;
+      if (!actor) throw new Error('unauthenticated request reached the MCP handler');
+      const requestId = requestInfo?.headers.get('x-request-id') ?? undefined;
+      return buildMcpServer(
+        opts.db,
+        actor,
+        (e) =>
+          log(e.ok ? 'info' : 'warn', 'tool call', {
+            ...e,
+            agentId: actor.agentId,
+            tokenId: actor.tokenId,
+            requestId,
+          }),
+        requestId,
+      );
+    },
+    {
+      onerror: (err) => log('error', 'mcp handler error', { error: err.message }),
+      logger: {
+        debug: () => {},
+        warn: (...args: unknown[]) => log('warn', 'mcp sdk', { detail: String(args[0]) }),
+      },
+    },
+  );
+  const node = toNodeHandler(handler, {
+    onerror: (err) => log('error', 'mcp adapter error', { error: err.message }),
+  });
+
+  async function handleMcp(req: AuthedRequest, res: ServerResponse, requestId: string) {
+    // Spec (Streamable HTTP): servers MUST validate Origin; browsers send it, CLI clients do not.
+    const origin = req.headers.origin;
+    if (origin !== undefined && !allowedOrigins.has(origin)) {
+      return problem(res, 403, {
+        type: 'urn:spechub:problem:forbidden',
+        title: 'Forbidden',
+        code: 'FORBIDDEN',
+        detail: 'Origin not allowed.',
+        requestId,
+      });
+    }
+    const m = BEARER.exec(req.headers.authorization ?? '');
+    const actor = m ? await resolveAgentToken(opts.db, m[1]!) : null;
+    if (!actor) {
+      return problem(
+        res,
+        401,
+        {
+          type: 'urn:spechub:problem:unauthenticated',
+          title: 'Unauthorized',
+          code: 'UNAUTHENTICATED',
+          detail: m ? 'Invalid bearer token.' : 'Agent bearer token required.',
+          hint: m
+            ? INVALID_TOKEN_HINT
+            : 'Send Authorization: Bearer sh_… with an agent token (created by a project admin).',
+          requestId,
+        },
+        { 'WWW-Authenticate': m ? `${REALM}, error="invalid_token"` : REALM },
+      );
+    }
+    req.headers['x-request-id'] = requestId;
+    req.auth = { token: 'redacted', clientId: actor.agentId, scopes: [], extra: { actor } };
+    res.on('finish', () =>
+      log('info', 'mcp request', {
+        requestId,
+        method: req.method,
+        status: res.statusCode,
+        agentId: actor.agentId,
+        tokenId: actor.tokenId,
+      }),
+    );
+    await node(req, res);
+  }
+
+  const server = createServer((req, res) => {
+    const path = (req.url ?? '/').split('?')[0];
+    const requestId = randomUUID();
+    if (path === '/health' && req.method === 'GET') return json(res, 200, { status: 'ok' });
+    if (path === '/ready' && req.method === 'GET') {
+      void isReady(opts.db).then((ok) =>
+        ok
+          ? json(res, 200, { status: 'ready' })
+          : problem(res, 503, {
+              type: 'urn:spechub:problem:not-ready',
+              title: 'Service Unavailable',
+              code: 'NOT_READY',
+              detail: 'Database unreachable or migrations pending.',
+            }),
+      );
+      return;
+    }
+    if (path === '/mcp') {
+      handleMcp(req as AuthedRequest, res, requestId).catch((err: unknown) => {
+        log('error', 'mcp request failed', {
+          requestId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        if (!res.headersSent) {
+          problem(res, 500, {
+            type: 'urn:spechub:problem:internal',
+            title: 'Internal Server Error',
+            code: 'INTERNAL',
+            detail: 'Internal error.',
+            requestId,
+          });
+        } else res.end();
+      });
+      return;
+    }
+    return problem(res, 404, {
+      type: 'urn:spechub:problem:not-found',
+      title: 'Not Found',
+      code: 'NOT_FOUND',
+      detail: `No route for ${req.method} ${path}`,
+      hint: 'The MCP endpoint is /mcp (Streamable HTTP, POST).',
+    });
+  });
+  return Object.assign(server, { closeMcp: () => handler.close() });
+}

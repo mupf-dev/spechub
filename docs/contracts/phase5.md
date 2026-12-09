@@ -79,16 +79,24 @@ response schemas.
   can follow the hint. There are deliberately no approve/accept tools; attempts via REST give
   `HUMAN_APPROVAL_REQUIRED` with the hint.
 - Integration tests use the SDK client over real HTTP against a real DB.
+- Implementation notes (phase 5): `propose_spec_change` takes `content` (full content) or
+  `edits` (ordered list of `set_section`, `add_requirement`, `update_requirement`,
+  `remove_requirement`, `add_criterion`, `update_criterion`, `remove_criterion`; schema
+  `specEditsSchema` in core, also accepted by REST `POST …/specs/:spec/revisions` as `edits`);
+  without `spec` it creates a new spec from `title` + `content`. `update_task` and
+  `request_review` accept an optional `expectedVersion` (omitted: current version). Tool
+  results are JSON text (`get_context_bundle`: Markdown); errors are `isError` results with
+  `{ error: { code, message, hint, details? } }`.
 
-## Acceptance flow test (REQ-1.27, steps 1–8 so far)
+## Acceptance flow test (REQ-1.27, steps 1–9)
 
 `packages/server/test/acceptance.test.ts` (or `test/e2e/`) runs brief steps 1–8 against the
 real app + MCP server (in-process listeners) with real Postgres: humans via REST, agent via
 MCP client with a `propose` token, approve/accept attempts by the agent via MCP and REST
 rejected with the right hint, human accepts the decision → appears in the bundle, new revision
 changes a requirement → task stale, diff shows it, `get_spec` returns the new revision, audit
-shows every step with correct actor kind. Step 9 (export/import) is already covered and is
-added in phase 6 into the same file.
+shows every step with correct actor kind, and step 9 (export spec + decision, import into an
+empty project, identical re-export) runs in the same file.
 
 ## UI notes
 

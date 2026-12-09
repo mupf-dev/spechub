@@ -24,4 +24,5 @@ export * from './services/audit-log.ts';
 export * from './services/plans.ts';
 export * from './services/agents.ts';
 export * from './services/context-bundle.ts';
+export * from './services/spec-edits.ts';
 export { parseInput } from './services/input.ts';

@@ -22,9 +22,11 @@ import {
   createSpecSchema,
   reviewersSchema,
   specContentSchema,
+  specEditsSchema,
   updateSpecMetaSchema,
 } from '../schemas.ts';
 import { iso, isUniqueViolation, parseInput } from './input.ts';
+import { applySpecEdits } from './spec-edits.ts';
 import { markStaleOnApproval } from './plans.ts';
 import {
   approvalBlockedError,
@@ -710,21 +712,38 @@ export async function archiveSpec(
 // ---------------------------------------------------------------------------------------------
 // Revisions
 
-/** Creates a draft based on the latest approved revision; copies its content unless given. */
+/**
+ * Creates a draft based on the latest approved revision; copies its content unless given.
+ * `edits` (alternative to `content`) are applied in order to the base content.
+ */
 export async function createDraft(
   ctx: ServiceContext,
   projectKey: string,
   specKeyStr: string,
-  opts: { content?: SpecContentInput } = {},
+  opts: { content?: SpecContentInput; edits?: z.input<typeof specEditsSchema> } = {},
 ): Promise<SpecView> {
+  if (opts.content !== undefined && opts.edits !== undefined) {
+    throw new DomainError('VALIDATION_FAILED', 'Give either content or edits, not both.', {
+      hint: 'Send the full content to replace everything, or edits for targeted changes.',
+    });
+  }
   const given =
     opts.content === undefined
       ? undefined
       : normalizeContent(parseInput(specContentSchema, opts.content));
+  const edits = opts.edits === undefined ? undefined : parseInput(specEditsSchema, opts.edits);
   return ctx.db.transaction().execute(async (trx) => {
     const project = await projectFor({ ...ctx, db: trx }, projectKey, 'spec.edit_draft');
     const spec = await loadSpec(trx, project, specKeyStr, true);
-    const view = await insertDraft(ctx, trx, spec, given ? () => given : undefined);
+    const content = given
+      ? () => given
+      : edits
+        ? (base: ParsedContent) =>
+            normalizeContent(
+              parseInput(specContentSchema, applySpecEdits(base, spec.number, edits)),
+            )
+        : undefined;
+    const view = await insertDraft(ctx, trx, spec, content);
     await appendAudit(trx, ctx.actor, {
       projectId: project.id,
       action: 'spec.draft_created',
