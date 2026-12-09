@@ -20,7 +20,7 @@ export function OriginText({ origin }: { origin: DecisionOrigin }) {
     <span>
       {origin.actor}
       {origin.kind !== 'human' && (
-        <span className="badge">{t(`origin.${origin.kind}` as const)}</span>
+        <span className={`badge actor-${origin.kind}`}>{t(`origin.${origin.kind}` as const)}</span>
       )}
       {origin.task && <span className="muted"> · {t('decision.task', { task: origin.task })}</span>}
     </span>

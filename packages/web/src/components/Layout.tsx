@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { Me } from '../api/types';
 import { getLocale, setLocale, t } from '../i18n';
+import { mayManageAgents, useAdminProjects } from '../pages/AgentsPage';
 import { myReviewsQuery } from '../pages/MyReviewsPage';
 import { applyTheme, loadTheme, nextTheme, type ThemeMode } from '../lib/theme';
 import { SearchBox } from './SearchBox';
@@ -16,6 +17,8 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
   const search = useRef<HTMLInputElement>(null);
   const reviews = useQuery(myReviewsQuery);
   const reviewCount = reviews.data?.filter((r) => !r.approvedByMe).length ?? 0;
+  const adminProjects = useAdminProjects();
+  const showAgents = mayManageAgents(me, adminProjects.adminKeys);
 
   const toggleTheme = () => {
     const next = nextTheme(theme);
@@ -67,6 +70,7 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
             {t('nav.myReviews')}
             {reviewCount > 0 && <span className="badge count">{reviewCount}</span>}
           </NavLink>
+          {showAgents && <NavLink to="/agents">{t('nav.agents')}</NavLink>}
         </nav>
         <SearchBox ref={search} />
         <span className="spacer" />

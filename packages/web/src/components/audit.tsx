@@ -11,6 +11,23 @@ export function actorKindLabel(kind: string): string {
     : kind;
 }
 
+/** Kind badge for non-human actors ("Agent", "System"); humans get none. */
+export function ActorBadge({ kind }: { kind: string }) {
+  if (kind === 'human') return null;
+  return <span className={`badge actor-${kind}`}>{actorKindLabel(kind)}</span>;
+}
+
+/** Name with kind badge, e.g. comment authors, question askers, revision authors. */
+export function ActorName({ name, kind }: { name: string; kind: string }) {
+  return (
+    <span className="actor">
+      {name}
+      {kind !== 'human' && ' '}
+      <ActorBadge kind={kind} />
+    </span>
+  );
+}
+
 /** Actor as "Mensch: Name" or "Agent: Label · Token <id>". */
 export function ActorText({ actor }: { actor: AuditActor }) {
   return (

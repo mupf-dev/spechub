@@ -29,7 +29,12 @@ export type Me = {
   email: string | null;
   isWorkspaceAdmin?: boolean;
 };
-export type AuthConfig = { oidc: boolean; devLogin: boolean };
+export type AuthConfig = {
+  oidc: boolean;
+  devLogin: boolean;
+  /** Phase 5 (optional, see UI notes): absolute URL of the MCP endpoint. */
+  mcpUrl?: string | null;
+};
 
 export type UserView = {
   id: string;
@@ -549,4 +554,58 @@ export type TaskTraceView = {
   }[];
   criteria?: { key: string; text: string; requirement?: string }[];
   decisions?: DecisionSummary[];
+};
+
+/* Phase 5 (docs/contracts/phase5.md): agents, scopes, tokens, context bundle. */
+
+export type AgentScope = 'read' | 'propose';
+export const AGENT_SCOPES: AgentScope[] = ['read', 'propose'];
+
+/** Scope of an agent in one project. */
+export type AgentProjectScope = { project: string; scope: AgentScope };
+
+/**
+ * Agent as listed by `GET /api/v1/agents`. The contract names the table columns only; the
+ * project scopes are read from `scopes` or `projects` (see UI notes, normalised by
+ * `normalizeAgent`).
+ */
+export type AgentView = {
+  id: string;
+  name: string;
+  description: string;
+  createdBy?: string | null;
+  createdAt?: string;
+  disabledAt: string | null;
+  scopes: AgentProjectScope[];
+};
+
+export type AgentInput = {
+  name: string;
+  description: string;
+  /** Only for project admins: the project in which the new agent gets its first scope. */
+  project?: string;
+  scope?: AgentScope;
+};
+
+export type AgentTokenView = {
+  id: string;
+  prefix: string;
+  name: string;
+  createdBy?: string | null;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+};
+
+/** Context bundle (REQ-1.21) as JSON (`?format=json`). */
+export type ContextBundle = {
+  markdown: string;
+  meta?: {
+    spec: string;
+    revision: number;
+    approvedAt: string | null;
+    stale: boolean;
+    generatedAt: string;
+  };
 };

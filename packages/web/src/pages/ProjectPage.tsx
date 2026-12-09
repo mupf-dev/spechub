@@ -8,9 +8,10 @@ import { useShortcuts } from '../components/shortcuts';
 import { t } from '../i18n';
 import { DecisionsTab } from './DecisionsTab';
 import { PlansTab } from './PlansTab';
+import { ProjectAgentsTab } from './ProjectAgentsTab';
 
-type Tab = 'specs' | 'plans' | 'decisions' | 'members' | 'settings';
-const TABS: Tab[] = ['specs', 'plans', 'decisions', 'members', 'settings'];
+type Tab = 'specs' | 'plans' | 'decisions' | 'members' | 'agents' | 'settings';
+const TABS: Tab[] = ['specs', 'plans', 'decisions', 'members', 'agents', 'settings'];
 
 const canWrite = (r: ProjectRole | null) =>
   r === 'admin' || r === 'maintainer' || r === 'contributor';
@@ -30,6 +31,7 @@ export function ProjectPage() {
       { keys: 'g l', label: 'shortcuts.tabPlans', run: () => selectTab('plans') },
       { keys: 'g d', label: 'shortcuts.tabDecisions', run: () => selectTab('decisions') },
       { keys: 'g m', label: 'shortcuts.tabMembers', run: () => selectTab('members') },
+      { keys: 'g a', label: 'shortcuts.tabAgents', run: () => selectTab('agents') },
       { keys: 'g e', label: 'shortcuts.tabSettings', run: () => selectTab('settings') },
     ],
     [key],
@@ -90,6 +92,7 @@ export function ProjectPage() {
         {tab === 'plans' && <PlansTab project={p} />}
         {tab === 'decisions' && <DecisionsTab project={p} />}
         {tab === 'members' && <MembersTab project={p} />}
+        {tab === 'agents' && <ProjectAgentsTab project={p} />}
         {tab === 'settings' && <SettingsTab project={p} />}
       </div>
     </section>

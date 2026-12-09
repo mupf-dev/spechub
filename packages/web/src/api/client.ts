@@ -1,5 +1,9 @@
+import { normalizeAgent } from '../lib/agents';
 import { auditQuery } from '../lib/audit';
 import type {
+  AgentInput,
+  AgentScope,
+  AgentTokenView,
   Anchor,
   AuditEntryView,
   AuditFilter,
@@ -64,13 +68,15 @@ type RequestOptions = {
   text?: { body: string; contentType: string };
   /** Object version; sent as `If-Match: "<version>"`. */
   ifMatch?: number;
+  /** Accept header; defaults to JSON. */
+  accept?: string;
 };
 
 export const etag = (version: number) => `"${version}"`;
 
 export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const method = opts.method ?? 'GET';
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const headers: Record<string, string> = { Accept: opts.accept ?? 'application/json' };
   let body: string | undefined;
   if (method !== 'GET') headers['X-Requested-With'] = 'spechub';
   if (opts.text) {
@@ -115,6 +121,7 @@ const S = (key: string, spec: string) => `${P(key)}/specs/${enc(spec)}`;
 const D = (key: string, adr: string) => `${P(key)}/decisions/${enc(adr)}`;
 const PL = (key: string, plan: string) => `${P(key)}/plans/${enc(plan)}`;
 const TK = (key: string, task: string) => `${P(key)}/tasks/${enc(task)}`;
+const AG = (id: string) => `/api/v1/agents/${enc(id)}`;
 
 /** Target of questions and external references: a spec or (phase 4) a task. */
 export type RefTarget = { spec: string } | { task: string };
@@ -413,6 +420,36 @@ export const api = {
   coverage: (key: string, spec: string, revision?: number) =>
     request<CoverageView>(
       `${S(key, spec)}/coverage${revision !== undefined ? `?revision=${revision}` : ''}`,
+    ),
+
+  // Phase 5: agents, scopes, tokens, context bundle.
+  agents: async () =>
+    items(await request<Page<unknown> | unknown[]>('/api/v1/agents')).map(normalizeAgent),
+  agent: async (id: string) => normalizeAgent(await request<unknown>(AG(id))),
+  createAgent: async (input: AgentInput) =>
+    normalizeAgent(await request<unknown>('/api/v1/agents', { method: 'POST', body: input })),
+  updateAgent: async (id: string, input: { name?: string; description?: string }) =>
+    normalizeAgent(await request<unknown>(AG(id), { method: 'PATCH', body: input })),
+  /** Disables the agent (soft delete; its tokens stop working immediately). */
+  disableAgent: (id: string) => request<unknown>(AG(id), { method: 'DELETE' }),
+  setAgentScope: (key: string, id: string, scope: AgentScope) =>
+    request<unknown>(`${P(key)}/agents/${enc(id)}/scope`, { method: 'PUT', body: { scope } }),
+  removeAgentScope: (key: string, id: string) =>
+    request<unknown>(`${P(key)}/agents/${enc(id)}/scope`, { method: 'DELETE' }),
+  agentTokens: async (id: string) =>
+    items(await request<Page<AgentTokenView> | AgentTokenView[]>(`${AG(id)}/tokens`)),
+  /** Answers the token view plus the plaintext token, exactly once (see `plaintextToken`). */
+  createAgentToken: (id: string, input: { name: string; expiresAt: string }) =>
+    request<unknown>(`${AG(id)}/tokens`, { method: 'POST', body: input }),
+  revokeAgentToken: (id: string, tokenId: string) =>
+    request<unknown>(`${AG(id)}/tokens/${enc(tokenId)}/revoke`, { method: 'POST' }),
+  /** Context bundle as Markdown (REQ-1.21); a JSON answer `{ markdown }` is accepted too. */
+  context: (key: string, target: { task: string } | { spec: string; revision?: number }) =>
+    request<unknown>(
+      'task' in target
+        ? `${TK(key, target.task)}/context`
+        : `${S(key, target.spec)}/context${queryString({ revision: target.revision })}`,
+      { accept: 'text/markdown, application/json;q=0.5' },
     ),
 };
 
