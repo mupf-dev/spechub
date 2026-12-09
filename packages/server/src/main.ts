@@ -2,6 +2,7 @@ import {
   adapterRegistry,
   ConfigError,
   createDb,
+  createSetupTokenIfNeeded,
   ensureDefaultWorkspace,
   loadConfig,
   migrateToLatest,
@@ -32,6 +33,17 @@ async function main(): Promise<void> {
     app.log.info({ applied }, 'migrations up to date');
     await ensureDefaultWorkspace(db);
     if (config.SEED_SAMPLE_DATA) await seedSampleData(db, app.log);
+    if (config.localEnabled) {
+      // First admin (ADR-25): one-time setup link, printed once per start while no admin exists.
+      const setup = await createSetupTokenIfNeeded(db);
+      if (setup) {
+        const setupUrl = new URL(`/setup?token=${setup.token}`, config.PUBLIC_URL).href;
+        app.log.warn(
+          { setupUrl, expiresAt: setup.expiresAt },
+          'No workspace admin with a local password exists. Open the one-time setup link to create one (valid 24 h, single use). Alternatively: node packages/server/src/cli.ts create-admin --email <e-mail> --name <name>',
+        );
+      }
+    }
     if (!config.WEBHOOK_SECRET_KEY) {
       const hooks = await db
         .selectFrom('webhooks')

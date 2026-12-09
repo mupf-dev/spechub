@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import type { AdminUserView } from '../src/api/types';
+import { isLastAdmin, passwordIssue, readAccountLink, sortUsers } from '../src/lib/accounts';
+
+const user = (o: Partial<AdminUserView>): AdminUserView => ({
+  id: o.id ?? 'u',
+  displayName: o.displayName ?? 'U',
+  email: null,
+  method: 'local',
+  isWorkspaceAdmin: false,
+  disabled: false,
+  pending: false,
+  lockedUntil: null,
+  lastLoginAt: null,
+  createdAt: '2026-12-01T00:00:00Z',
+  ...o,
+});
+
+describe('local accounts (ADR-25)', () => {
+  it('recognises the one-time link pages', () => {
+    expect(readAccountLink({ pathname: '/setup', search: '?token=abc' })).toEqual({
+      page: 'setup',
+      token: 'abc',
+    });
+    expect(readAccountLink({ pathname: '/password/', search: '?token=x%2By' })).toEqual({
+      page: 'password',
+      token: 'x+y',
+    });
+    expect(readAccountLink({ pathname: '/password', search: '' })).toEqual({
+      page: 'password',
+      token: '',
+    });
+    expect(readAccountLink({ pathname: '/projects', search: '?token=abc' })).toBeNull();
+  });
+
+  it('checks length and confirmation before submit', () => {
+    expect(passwordIssue('short', 'short')).toBe('short');
+    expect(passwordIssue('long-enough-pw', 'long-enough-pX')).toBe('mismatch');
+    expect(passwordIssue('long-enough-pw', 'long-enough-pw')).toBeNull();
+  });
+
+  it('sorts admins first and disabled users last; knows the last admin', () => {
+    const a = user({ id: 'a', displayName: 'Zoe', isWorkspaceAdmin: true });
+    const b = user({ id: 'b', displayName: 'Anna' });
+    const c = user({ id: 'c', displayName: 'Bert', disabled: true, isWorkspaceAdmin: true });
+    expect(sortUsers([b, c, a]).map((u) => u.id)).toEqual(['a', 'b', 'c']);
+    expect(isLastAdmin([a, b, c], a)).toBe(true);
+    expect(isLastAdmin([a, b, c], b)).toBe(false);
+    const d = user({ id: 'd', isWorkspaceAdmin: true });
+    expect(isLastAdmin([a, b, c, d], a)).toBe(false);
+  });
+});

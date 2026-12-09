@@ -7,6 +7,9 @@ import { Layout } from './components/Layout';
 import { ShortcutProvider } from './components/shortcuts';
 import { ToastProvider } from './components/toast';
 import { t } from './i18n';
+import { readAccountLink } from './lib/accounts';
+import { AccountLinkPage } from './pages/AccountLinkPage';
+import { AccountPage } from './pages/AccountPage';
 import { AgentPage } from './pages/AgentPage';
 import { AgentsPage } from './pages/AgentsPage';
 import { DecisionPage } from './pages/DecisionPage';
@@ -22,11 +25,18 @@ import { ProjectPage } from './pages/ProjectPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { SpecPage } from './pages/SpecPage';
 import { TaskPage } from './pages/TaskPage';
+import { UsersPage } from './pages/UsersPage';
 
 // CodeMirror is only needed in the editor; keep it out of the main chunk.
 const DraftEditorPage = lazy(() => import('./pages/DraftEditorPage'));
 
 export function App() {
+  // One-time link pages (setup, invitation, password reset) work without a session (ADR-25).
+  const link = readAccountLink(window.location);
+  return link ? <AccountLinkPage link={link} /> : <SignedInApp />;
+}
+
+function SignedInApp() {
   const me = useQuery({
     queryKey: ['me'],
     queryFn: api.me,
@@ -70,6 +80,8 @@ export function App() {
                 <Route path="/mandates" element={<MandatesPage />} />
                 <Route path="/agents" element={<AgentsPage />} />
                 <Route path="/agents/:id" element={<AgentPage />} />
+                <Route path="/users" element={<UsersPage me={me.data} />} />
+                <Route path="/account" element={<AccountPage me={me.data} />} />
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </Suspense>

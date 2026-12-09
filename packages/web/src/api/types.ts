@@ -23,17 +23,46 @@ export type Problem = {
   details?: unknown;
 };
 
+export type UserMethod = 'local' | 'oidc' | 'dev';
 export type Me = {
   id: string;
   displayName: string;
   email: string | null;
   isWorkspaceAdmin?: boolean;
+  /** ADR-25: how the user signs in; local accounts with a password can change it. */
+  method?: UserMethod;
+  hasPassword?: boolean;
 };
 export type AuthConfig = {
   oidc: boolean;
   devLogin: boolean;
+  /** ADR-25: e-mail + password sign-in enabled. */
+  local?: boolean;
+  /** Local sign-in without an admin yet: the setup link is in the server log. */
+  setupRequired?: boolean;
   /** Phase 5 (optional, see UI notes): absolute URL of the MCP endpoint. */
   mcpUrl?: string | null;
+};
+
+/** User management (ADR-25, workspace admins). */
+export type AdminUserView = {
+  id: string;
+  displayName: string;
+  email: string | null;
+  method: UserMethod;
+  isWorkspaceAdmin: boolean;
+  disabled: boolean;
+  pending: boolean;
+  lockedUntil: string | null;
+  lastLoginAt: string | null;
+  createdAt: string;
+};
+/** A one-time link (invitation, password reset); shown once. */
+export type AccountLinkView = { url: string; expiresAt: string };
+export type AccountLinkInfo = {
+  kind: 'setup' | 'invite' | 'reset';
+  email: string | null;
+  displayName: string | null;
 };
 
 export type UserView = {

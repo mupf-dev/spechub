@@ -46,3 +46,34 @@ describe('phase 6 settings', () => {
     ).toEqual(['mcp.example.com', 'b.test']);
   });
 });
+
+describe('AUTH_METHODS (ADR-25)', () => {
+  const secret = { SESSION_SECRET: 'x'.repeat(32) };
+  it('defaults to local without OIDC and to oidc with OIDC', () => {
+    expect(loadConfig(base)).toMatchObject({
+      AUTH_METHODS: ['local'],
+      localEnabled: true,
+      oidcEnabled: false,
+    });
+    expect(loadConfig({ ...prod, ...secret })).toMatchObject({
+      AUTH_METHODS: ['oidc'],
+      localEnabled: false,
+      oidcEnabled: true,
+    });
+  });
+
+  it('parses a comma list, rejects unknown methods and oidc without configuration', () => {
+    expect(loadConfig({ ...prod, ...secret, AUTH_METHODS: ' local , OIDC ' }).AUTH_METHODS).toEqual(
+      ['oidc', 'local'],
+    );
+    expect(() => loadConfig({ ...base, AUTH_METHODS: 'local,ldap' })).toThrow(/ldap/);
+    expect(() => loadConfig({ ...base, AUTH_METHODS: 'oidc' })).toThrow(/OIDC_ISSUER/);
+  });
+
+  it('production runs with local accounts only, but never with the dev login', () => {
+    const local = { ...base, NODE_ENV: 'production', ...secret };
+    expect(loadConfig(local)).toMatchObject({ AUTH_METHODS: ['local'], oidcEnabled: false });
+    expect(loadConfig({ ...local, AUTH_METHODS: 'local' }).localEnabled).toBe(true);
+    expect(() => loadConfig({ ...local, DEV_LOGIN: 'true' })).toThrow(/DEV_LOGIN/);
+  });
+});

@@ -6,7 +6,13 @@ describe('auth', () => {
     const { app } = await makeApp();
     const res = await app.inject({ method: 'GET', url: '/auth/config' });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ oidc: false, devLogin: true });
+    expect(res.json()).toEqual({
+      methods: ['local'],
+      oidc: false,
+      local: true,
+      devLogin: true,
+      setupRequired: expect.any(Boolean),
+    });
     expectProblem(await app.inject({ method: 'GET', url: '/auth/login' }), 404, 'NOT_FOUND');
     await app.close();
   });
@@ -44,6 +50,8 @@ describe('auth', () => {
       displayName: 'Dora',
       email,
       isWorkspaceAdmin: false,
+      method: 'dev',
+      hasPassword: false,
     });
 
     // Same e-mail again = same user (issuer dev-login, subject = e-mail).
@@ -102,8 +110,9 @@ describe('auth', () => {
       404,
       'NOT_FOUND',
     );
-    expect((await app.inject({ method: 'GET', url: '/auth/config' })).json()).toEqual({
+    expect((await app.inject({ method: 'GET', url: '/auth/config' })).json()).toMatchObject({
       oidc: false,
+      local: true,
       devLogin: false,
     });
     await app.close();
