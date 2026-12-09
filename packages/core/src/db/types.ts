@@ -142,6 +142,66 @@ export interface AuditLogTable {
   hash: string;
 }
 
+export type DecisionStatusValue = 'proposed' | 'accepted' | 'rejected' | 'superseded';
+
+export type DecisionOptionJson = {
+  name: string;
+  description: string;
+  pros: string[];
+  cons: string[];
+};
+
+export interface DecisionsTable {
+  id: Generated<string>;
+  project_id: string;
+  number: number;
+  title: string;
+  status: DecisionStatusValue;
+  scope: 'project' | 'spec';
+  context: Generated<string>;
+  options: ColumnType<DecisionOptionJson[], string | undefined, string>;
+  decision: Generated<string>;
+  consequences: Generated<string>;
+  specs: ColumnType<string[], string[] | undefined, string[]>;
+  requirements: ColumnType<string[], string[] | undefined, string[]>;
+  decider_label: string | null;
+  decider_user_id: string | null;
+  decided_at: NullableTimestamp;
+  decision_date: string;
+  origin_kind: ActorKind;
+  origin_actor: string;
+  origin_task: string | null;
+  origin_user_id: string | null;
+  origin_agent_id: string | null;
+  supersedes: number | null;
+  superseded_by: number | null;
+  rejection_reason: string | null;
+  version: Generated<number>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface ExternalRefsTable {
+  id: Generated<string>;
+  project_id: string;
+  spec_id: string | null;
+  system: string;
+  type: string;
+  url: string;
+  external_id: string | null;
+  created_by_kind: ActorKind;
+  created_by_user_id: string | null;
+  created_by_agent_id: string | null;
+  created_by_label: string;
+  created_at: Timestamp;
+}
+
+export interface SpecSearchTable {
+  revision_id: string;
+  spec_id: string;
+  tsv: string;
+}
+
 export interface Database {
   workspaces: WorkspacesTable;
   users: UsersTable;
@@ -155,9 +215,14 @@ export interface Database {
   requirements: RequirementsTable;
   acceptance_criteria: AcceptanceCriteriaTable;
   audit_log: AuditLogTable;
+  decisions: DecisionsTable;
+  external_refs: ExternalRefsTable;
+  spec_search: SpecSearchTable;
 }
 
 export type ProjectRow = Selectable<ProjectsTable>;
 export type SpecRow = Selectable<SpecsTable>;
 export type RevisionRow = Selectable<SpecRevisionsTable>;
 export type UserRow = Selectable<UsersTable>;
+export type DecisionRow = Selectable<DecisionsTable>;
+export type ExternalRefRow = Selectable<ExternalRefsTable>;

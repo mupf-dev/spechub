@@ -13,7 +13,14 @@ export type Permission =
   | 'spec.submit'
   | 'spec.approve'
   | 'spec.archive'
-  | 'spec.import';
+  | 'spec.import'
+  | 'decision.propose'
+  | 'decision.edit'
+  | 'decision.decide'
+  | 'decision.relink'
+  | 'decision.import'
+  | 'external_ref.add'
+  | 'external_ref.remove';
 
 const roleRank: Record<ProjectRole, number> = {
   reader: 0,
@@ -31,6 +38,13 @@ const minimumRole: Record<Permission, ProjectRole> = {
   'spec.approve': 'maintainer',
   'spec.archive': 'maintainer',
   'spec.import': 'maintainer',
+  'decision.propose': 'contributor',
+  'decision.edit': 'contributor',
+  'decision.decide': 'maintainer',
+  'decision.relink': 'maintainer',
+  'decision.import': 'maintainer',
+  'external_ref.add': 'contributor',
+  'external_ref.remove': 'maintainer',
 };
 
 /** What an agent with scope `propose` may do. `read` agents may only read. Never approvals. */
@@ -39,9 +53,18 @@ const proposeAgentPermissions = new Set<Permission>([
   'spec.create',
   'spec.edit_draft',
   'spec.submit',
+  'decision.propose',
+  'decision.edit',
+  'external_ref.add',
 ]);
 
-const humanOnly = new Set<Permission>(['spec.approve']);
+/** Permissions no agent ever has, with the hint telling the agent what to do instead. */
+const humanOnlyHint: Partial<Record<Permission, string>> = {
+  'spec.approve':
+    'Submit the revision for review (request a review) instead; a human maintainer approves it.',
+  'decision.decide': 'A human maintainer must accept it; leave a comment or question instead.',
+};
+const humanOnly = new Set<Permission>(Object.keys(humanOnlyHint) as Permission[]);
 
 export type Membership = {
   role?: ProjectRole | undefined;
@@ -74,7 +97,7 @@ export function assertCan(
   if (can(actor, perm, m, isWorkspaceAdmin)) return;
   if (actor.kind === 'agent' && humanOnly.has(perm)) {
     throw new DomainError('HUMAN_APPROVAL_REQUIRED', 'Approval requires a human.', {
-      hint: 'Submit the revision for review (request a review) instead; a human maintainer approves it.',
+      hint: humanOnlyHint[perm]!,
     });
   }
   if (actor.kind === 'agent') {

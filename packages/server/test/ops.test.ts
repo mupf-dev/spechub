@@ -68,6 +68,22 @@ describe('OpenAPI (AC-1.19.2)', () => {
     ['post', '/api/v1/projects/{key}/specs/{spec}/revisions/{n}/reject'],
     ['get', '/api/v1/projects/{key}/specs/{spec}/diff'],
     ['get', '/api/v1/projects/{key}/specs/{spec}/export'],
+    // docs/contracts/phase2.md
+    ['get', '/api/v1/projects/{key}/decisions'],
+    ['post', '/api/v1/projects/{key}/decisions'],
+    ['post', '/api/v1/projects/{key}/decisions/import'],
+    ['get', '/api/v1/projects/{key}/decisions/{adr}'],
+    ['put', '/api/v1/projects/{key}/decisions/{adr}'],
+    ['post', '/api/v1/projects/{key}/decisions/{adr}/accept'],
+    ['post', '/api/v1/projects/{key}/decisions/{adr}/reject'],
+    ['put', '/api/v1/projects/{key}/decisions/{adr}/links'],
+    ['get', '/api/v1/projects/{key}/decisions/{adr}/export'],
+    ['get', '/api/v1/projects/{key}/requirements/{req}/trace'],
+    ['get', '/api/v1/projects/{key}/specs/{spec}/trace'],
+    ['get', '/api/v1/search'],
+    ['get', '/api/v1/projects/{key}/specs/{spec}/external-refs'],
+    ['post', '/api/v1/projects/{key}/specs/{spec}/external-refs'],
+    ['delete', '/api/v1/projects/{key}/external-refs/{id}'],
   ];
 
   it('documents exactly the /api/v1 routes of the contract, all registered', async () => {
@@ -101,6 +117,12 @@ describe('OpenAPI (AC-1.19.2)', () => {
     };
     expect(Object.keys(create.requestBody!.content['application/json']!.schema.properties)).toEqual(
       expect.arrayContaining(['key', 'name', 'description']),
+    );
+    const propose = doc.paths['/api/v1/projects/{key}/decisions']!.post as typeof create;
+    expect(
+      Object.keys(propose.requestBody!.content['application/json']!.schema.properties),
+    ).toEqual(
+      expect.arrayContaining(['title', 'scope', 'options', 'decision', 'specs', 'requirements']),
     );
     await app.close();
   });

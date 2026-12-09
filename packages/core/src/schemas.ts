@@ -63,3 +63,71 @@ export const updateSpecMetaSchema = z.object({
   owner: z.string().max(200).optional(),
   tags: z.array(z.string().trim().min(1).max(50)).max(30).optional(),
 });
+
+// ---------------------------------------------------------------------------------------------
+// Phase 2: decisions, links, search, external references
+
+export const specKeySchema = z.string().regex(/^SPEC-[1-9]\d*$/, 'Spec key: SPEC-<n>');
+export const requirementKeySchema = z
+  .string()
+  .regex(/^REQ-[1-9]\d*\.[1-9]\d*$/, 'Requirement key: REQ-<spec>.<n>');
+export const decisionKeySchema = z.string().regex(/^ADR-[1-9]\d*$/, 'Decision key: ADR-<n>');
+
+const singleLine = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((v) => !v.includes('\n'), 'Must be a single line');
+/** Bullet list items may span lines but must not contain blank lines (Markdown round trip). */
+const listItem = z
+  .string()
+  .trim()
+  .min(1)
+  .max(5000)
+  .refine((v) => !/\n[ \t]*\n/.test(v), 'List items must not contain blank lines');
+
+export const decisionOptionSchema = z.object({
+  name: singleLine(300),
+  description: text.default(''),
+  pros: z.array(listItem).max(50).default([]),
+  cons: z.array(listItem).max(50).default([]),
+});
+
+export const decisionLinksSchema = z.object({
+  specs: z.array(specKeySchema).max(100).default([]),
+  requirements: z.array(requirementKeySchema).max(500).default([]),
+});
+
+export const decisionInputSchema = z.strictObject({
+  title: singleLine(300),
+  scope: z.enum(['project', 'spec']).default('project'),
+  context: text.default(''),
+  options: z.array(decisionOptionSchema).max(50).default([]),
+  decision: text.default(''),
+  consequences: text.default(''),
+  specs: z.array(specKeySchema).max(100).default([]),
+  requirements: z.array(requirementKeySchema).max(500).default([]),
+  originTask: z.string().trim().min(1).max(200).nullable().optional(),
+});
+
+export const externalRefInputSchema = z.object({
+  system: singleLine(100),
+  type: singleLine(100),
+  url: z
+    .string()
+    .trim()
+    .max(2000)
+    .refine((v) => {
+      try {
+        const u = new URL(v);
+        return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname !== '';
+      } catch {
+        return false;
+      }
+    }, 'URL must be an absolute http(s) URL'),
+  externalId: z.string().trim().min(1).max(200).nullable().optional(),
+});
+
+export const searchTypeSchema = z.enum(['spec', 'decision', 'requirement']);
