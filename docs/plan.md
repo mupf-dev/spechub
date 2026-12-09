@@ -19,18 +19,18 @@ build box/CI.
 
 | Task   | Title                                                                                                                                      | Requirements                 | Depends on   | Status |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- | ------------ | ------ |
-| T-1.1  | pnpm workspace, TS config, lint, Vitest, Dockerfile, compose with Postgres                                                                 | REQ-1.25                     | –            | Todo   |
-| T-1.2  | Config from env (zod), JSON logging with redaction, health/readiness                                                                       | REQ-1.25                     | T-1.1        | Todo   |
-| T-1.3  | Migrations: workspaces, users, sessions, projects, members, specs, revisions, requirements, criteria, counters, audit_log                  | REQ-1.1–1.5, REQ-1.18        | T-1.1        | Todo   |
-| T-1.4  | Actor model, permission matrix, error model (problem+json, codes, hints)                                                                   | REQ-1.14, REQ-1.16, REQ-1.19 | T-1.3        | Todo   |
-| T-1.5  | Auth: OIDC (openid-client, PKCE), sessions, guarded dev login                                                                              | REQ-1.16                     | T-1.4        | Todo   |
-| T-1.6  | Project service + REST (create/list/get, members, roles)                                                                                   | REQ-1.1, REQ-1.16            | T-1.4        | Todo   |
-| T-1.7  | Spec service: create, drafts, edit sections/requirements/criteria, revisions, statuses, archive, stable IDs                                | REQ-1.2–1.5                  | T-1.6        | Todo   |
-| T-1.8  | Revision diff (sections, requirements, criteria)                                                                                           | REQ-1.6                      | T-1.7        | Todo   |
-| T-1.9  | Markdown format: parser + canonical renderer for specs and ADRs, round-trip tests over `docs/`                                             | REQ-1.22                     | T-1.1        | Todo   |
-| T-1.10 | Spec export/import service + REST                                                                                                          | REQ-1.22                     | T-1.7, T-1.9 | Todo   |
-| T-1.11 | Web UI shell: login, projects, spec list/detail, draft editor with preview, revision list, diff view, i18n catalogue, dark mode, shortcuts | REQ-1.26, REQ-1.2, REQ-1.6   | T-1.6, T-1.7 | Todo   |
-| T-1.12 | Audit entries for all phase-1 writes (withAudit helper)                                                                                    | REQ-1.18                     | T-1.3        | Todo   |
+| T-1.1  | pnpm workspace, TS config, lint, Vitest, Dockerfile, compose with Postgres                                                                 | REQ-1.25                     | –            | Done   |
+| T-1.2  | Config from env (zod), JSON logging with redaction, health/readiness                                                                       | REQ-1.25                     | T-1.1        | Done   |
+| T-1.3  | Migrations: workspaces, users, sessions, projects, members, specs, revisions, requirements, criteria, counters, audit_log                  | REQ-1.1–1.5, REQ-1.18        | T-1.1        | Done   |
+| T-1.4  | Actor model, permission matrix, error model (problem+json, codes, hints)                                                                   | REQ-1.14, REQ-1.16, REQ-1.19 | T-1.3        | Done   |
+| T-1.5  | Auth: OIDC (openid-client, PKCE), sessions, guarded dev login                                                                              | REQ-1.16                     | T-1.4        | Done   |
+| T-1.6  | Project service + REST (create/list/get, members, roles)                                                                                   | REQ-1.1, REQ-1.16            | T-1.4        | Done   |
+| T-1.7  | Spec service: create, drafts, edit sections/requirements/criteria, revisions, statuses, archive, stable IDs                                | REQ-1.2–1.5                  | T-1.6        | Done   |
+| T-1.8  | Revision diff (sections, requirements, criteria)                                                                                           | REQ-1.6                      | T-1.7        | Done   |
+| T-1.9  | Markdown format: parser + canonical renderer for specs and ADRs, round-trip tests over `docs/`                                             | REQ-1.22                     | T-1.1        | Done   |
+| T-1.10 | Spec export/import service + REST                                                                                                          | REQ-1.22                     | T-1.7, T-1.9 | Done   |
+| T-1.11 | Web UI shell: login, projects, spec list/detail, draft editor with preview, revision list, diff view, i18n catalogue, dark mode, shortcuts | REQ-1.26, REQ-1.2, REQ-1.6   | T-1.6, T-1.7 | Done   |
+| T-1.12 | Audit entries for all phase-1 writes (withAudit helper)                                                                                    | REQ-1.18                     | T-1.3        | Done   |
 
 ## Phase 2 – Decisions, links, traceability, search
 

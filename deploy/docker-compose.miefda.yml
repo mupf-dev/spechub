@@ -36,7 +36,6 @@ services:
     networks: [internal]
 
   app:
-    build: { context: ./app }
     image: spechub:miefda
     container_name: spechub-app
     restart: unless-stopped
@@ -61,6 +60,10 @@ services:
     networks: [internal, nginx_default]
 
 networks:
-  internal: {}
+  # Explicit subnet: the host's default address pools are exhausted.
+  internal:
+    ipam:
+      config:
+        - subnet: ${SPECHUB_SUBNET:-10.215.40.0/24}
   nginx_default:
     external: true
