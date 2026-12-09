@@ -2,6 +2,7 @@ import {
   createSession,
   deleteSession,
   DomainError,
+  resolveAgentToken,
   resolveSession,
   upsertOidcUser,
   type Actor,
@@ -21,7 +22,7 @@ export const DEV_LOGIN_ISSUER = 'dev-login';
 export const CSRF_HEADER = 'x-requested-with';
 export const CSRF_VALUE = 'spechub';
 
-/** How the caller was authenticated. Bearer (agent tokens) arrives in phase 5. */
+/** How the caller was authenticated: session cookie (humans) or bearer token (agents). */
 export type AuthInfo = { actor: Actor; via: 'session' | 'bearer'; sessionToken?: string };
 
 declare module 'fastify' {
@@ -55,6 +56,28 @@ export function requireActor(req: FastifyRequest): Actor {
   return req.auth.actor;
 }
 
+const BEARER = /^Bearer\s+(.+)$/i;
+
+/**
+ * Agent bearer tokens (REQ-1.17, ADR-6). A present bearer header takes precedence over any
+ * cookie; an invalid one is rejected (401) instead of falling back to the session.
+ */
+export function bearerResolver(db: Db): AuthResolver {
+  return async (req) => {
+    const header = req.headers.authorization;
+    if (typeof header !== 'string') return null;
+    const m = BEARER.exec(header.trim());
+    if (!m) return null;
+    const actor = await resolveAgentToken(db, m[1]!.trim());
+    if (!actor) {
+      throw new DomainError('UNAUTHENTICATED', 'Invalid bearer token.', {
+        hint: 'Token unknown, expired or revoked – ask a project admin for a new token',
+      });
+    }
+    return { actor, via: 'bearer' };
+  };
+}
+
 const isSecure = (config: Config) => config.PUBLIC_URL.startsWith('https:');
 
 export function sessionResolver(config: Config, db: Db): AuthResolver {
@@ -77,7 +100,7 @@ export function registerAuthHook(
   db: Db,
   opts: AuthOptions,
 ): void {
-  const resolvers = [...(opts.resolvers ?? []), sessionResolver(config, db)];
+  const resolvers = [...(opts.resolvers ?? []), bearerResolver(db), sessionResolver(config, db)];
   app.decorateRequest('auth', null);
   app.addHook('onRequest', async (req, reply) => {
     const path = req.url;
@@ -184,10 +207,23 @@ export function registerAuthRoutes(
 
   r.get(
     '/auth/config',
-    { schema: { tags, summary: 'Sign-in methods offered by the login page' } },
+    {
+      schema: {
+        tags,
+        summary: 'Sign-in methods offered by the login page (and the MCP URL, if configured)',
+        response: {
+          200: z.object({
+            oidc: z.boolean(),
+            devLogin: z.boolean(),
+            mcpUrl: z.string().optional().describe('Public MCP endpoint for agents'),
+          }),
+        },
+      },
+    },
     async () => ({
       oidc: config.oidcEnabled,
       devLogin: config.DEV_LOGIN,
+      ...(config.MCP_PUBLIC_URL && { mcpUrl: config.MCP_PUBLIC_URL }),
     }),
   );
 

@@ -97,6 +97,21 @@ import {
   updatePlanSchema,
   updateTask,
   updateTaskSchema,
+  createAgent,
+  createAgentSchema,
+  createAgentToken,
+  createTokenSchema,
+  disableAgent,
+  getAgent,
+  getContextBundle,
+  getMe,
+  listAgents,
+  listAgentTokens,
+  revokeAgentToken,
+  setAgentScope,
+  setAgentScopeSchema,
+  updateAgent,
+  updateAgentSchema,
   type AuditFilter,
   type Db,
   type RevisionSelector,
@@ -106,6 +121,44 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { requireActor } from './auth.ts';
+import {
+  agentScopeChange,
+  agentTokenView,
+  agentView,
+  auditEntryView,
+  auditPage,
+  auditVerify,
+  commentThreadView,
+  commentView,
+  contextBundle,
+  coverageView,
+  createdAgentToken,
+  decisionSummary,
+  decisionView,
+  externalRefView,
+  markdownResponse,
+  memberView,
+  meView,
+  myReviewItem,
+  noContent,
+  pageOf,
+  planSummary,
+  planView,
+  projectView,
+  questionView,
+  requirementTrace,
+  reviewView,
+  revisionSummary,
+  searchHit,
+  specDiff,
+  specSummary,
+  specTrace,
+  specView,
+  taskSummary,
+  taskTraceView,
+  taskView,
+  userView,
+} from './responses.ts';
 
 /** Lists are wrapped for future cursor pagination (ADR-16); phase 1 returns everything. */
 const page = <T>(items: T[]) => ({ items, nextCursor: null });
@@ -158,19 +211,38 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
 
   r.get(
     '/api/v1/users',
-    { schema: { tags: ['users'], summary: 'Users of the workspace' } },
+    {
+      schema: {
+        response: { 200: pageOf(userView) },
+        tags: ['users'],
+        summary: 'Users of the workspace',
+      },
+    },
     async (req) => page(await listUsers(ctx(req))),
   );
 
   // Projects
   r.get(
     '/api/v1/projects',
-    { schema: { tags: ['projects'], summary: 'Visible projects' } },
+    {
+      schema: {
+        response: { 200: pageOf(projectView) },
+        tags: ['projects'],
+        summary: 'Visible projects',
+      },
+    },
     async (req) => page(await listProjects(ctx(req))),
   );
   r.post(
     '/api/v1/projects',
-    { schema: { tags: ['projects'], summary: 'Create a project', body: createProjectSchema } },
+    {
+      schema: {
+        response: { 201: projectView },
+        tags: ['projects'],
+        summary: 'Create a project',
+        body: createProjectSchema,
+      },
+    },
     async (req, reply) => {
       const p = await createProject(ctx(req), req.body);
       etag(reply, p.version);
@@ -179,7 +251,14 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
   );
   r.get(
     P,
-    { schema: { tags: ['projects'], summary: 'Get a project', params: projectParams } },
+    {
+      schema: {
+        response: { 200: projectView },
+        tags: ['projects'],
+        summary: 'Get a project',
+        params: projectParams,
+      },
+    },
     async (req, reply) => {
       const p = await getProject(ctx(req), req.params.key);
       etag(reply, p.version);
@@ -190,6 +269,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
     P,
     {
       schema: {
+        response: { 200: projectView },
         tags: ['projects'],
         summary: 'Update project settings (If-Match)',
         params: projectParams,
@@ -205,13 +285,21 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
   );
   r.get(
     `${P}/members`,
-    { schema: { tags: ['projects'], summary: 'Project members', params: projectParams } },
+    {
+      schema: {
+        response: { 200: pageOf(memberView) },
+        tags: ['projects'],
+        summary: 'Project members',
+        params: projectParams,
+      },
+    },
     async (req) => page(await listMembers(ctx(req), req.params.key)),
   );
   r.put(
     `${P}/members/:userId`,
     {
       schema: {
+        response: { 204: noContent },
         tags: ['projects'],
         summary: 'Add a member or change the role',
         params: memberParams,
@@ -220,15 +308,22 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
     },
     async (req, reply) => {
       await setMember(ctx(req), req.params.key, req.params.userId, req.body.role);
-      return reply.code(204).send();
+      return reply.code(204).send(null);
     },
   );
   r.delete(
     `${P}/members/:userId`,
-    { schema: { tags: ['projects'], summary: 'Remove a member', params: memberParams } },
+    {
+      schema: {
+        response: { 204: noContent },
+        tags: ['projects'],
+        summary: 'Remove a member',
+        params: memberParams,
+      },
+    },
     async (req, reply) => {
       await setMember(ctx(req), req.params.key, req.params.userId, null);
-      return reply.code(204).send();
+      return reply.code(204).send(null);
     },
   );
 
@@ -237,6 +332,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
     `${P}/specs`,
     {
       schema: {
+        response: { 200: pageOf(specSummary) },
         tags: ['specs'],
         summary: 'Specs of a project',
         params: projectParams,
@@ -254,6 +350,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
     `${P}/specs`,
     {
       schema: {
+        response: { 201: specView },
         tags: ['specs'],
         summary: 'Create a spec (revision 1 = draft)',
         params: projectParams,
@@ -270,6 +367,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
     `${P}/specs/import`,
     {
       schema: {
+        response: { 201: specView },
         tags: ['specs'],
         summary: 'Import a spec from Markdown (text/markdown)',
         params: projectParams,
@@ -286,6 +384,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
     S,
     {
       schema: {
+        response: { 200: specView },
         tags: ['specs'],
         summary: 'Get a spec (default: latest approved revision)',
         params: specParams,
@@ -304,6 +403,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
     S,
     {
       schema: {
+        response: { 200: specView },
         tags: ['specs'],
         summary: 'Update spec metadata (If-Match = spec version)',
         params: specParams,
@@ -327,6 +427,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
     `${S}/archive`,
     {
       schema: {
+        response: { 200: specView },
         tags: ['specs'],
         summary: 'Archive a spec (If-Match = spec version)',
         params: specParams,
@@ -342,13 +443,21 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
   );
   r.get(
     `${S}/revisions`,
-    { schema: { tags: ['revisions'], summary: 'Revisions of a spec', params: specParams } },
+    {
+      schema: {
+        response: { 200: pageOf(revisionSummary) },
+        tags: ['revisions'],
+        summary: 'Revisions of a spec',
+        params: specParams,
+      },
+    },
     async (req) => page(await listRevisions(ctx(req), req.params.key, req.params.spec)),
   );
   r.post(
     `${S}/revisions`,
     {
       schema: {
+        response: { 201: specView },
         tags: ['revisions'],
         summary: 'Create a draft based on the latest approved revision',
         params: specParams,
@@ -369,7 +478,14 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
   );
   r.get(
     `${S}/revisions/:n`,
-    { schema: { tags: ['revisions'], summary: 'Get a revision', params: revisionParams } },
+    {
+      schema: {
+        response: { 200: specView },
+        tags: ['revisions'],
+        summary: 'Get a revision',
+        params: revisionParams,
+      },
+    },
     async (req, reply) => {
       const s = await getSpec(ctx(req), req.params.key, req.params.spec, {
         revision: req.params.n,
@@ -382,6 +498,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
     `${S}/revisions/:n`,
     {
       schema: {
+        response: { 200: specView },
         tags: ['revisions'],
         summary: 'Replace the content of a draft (If-Match = revision version)',
         params: revisionParams,
@@ -406,6 +523,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
     `${S}/revisions/:n/submit`,
     {
       schema: {
+        response: { 200: specView },
         tags: ['revisions'],
         summary:
           'Submit a draft for review, optionally naming reviewers (If-Match = revision version)',
@@ -475,6 +593,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
       `${S}/revisions/:n/${action}`,
       {
         schema: {
+          response: { 200: specView },
           tags: ['revisions'],
           summary: `${summary} (If-Match = revision version)`,
           params: revisionParams,
@@ -493,6 +612,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
     `${S}/diff`,
     {
       schema: {
+        response: { 200: specDiff },
         tags: ['revisions'],
         summary: 'Structured diff between two revisions',
         params: specParams,
@@ -509,6 +629,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
     `${S}/export`,
     {
       schema: {
+        response: { 200: markdownResponse('Spec Markdown file (ADR-1)') },
         tags: ['specs'],
         summary: 'Export a revision as Markdown',
         params: specParams,
@@ -534,6 +655,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
   registerPhase2Routes(app, ctx);
   registerPhase3Routes(app, ctx);
   registerPhase4Routes(app, ctx);
+  registerPhase5Routes(app, ctx);
 }
 
 const decisionStatusSchema = z.enum(['proposed', 'accepted', 'rejected', 'superseded']);
@@ -591,6 +713,7 @@ function registerPhase2Routes(
     `${P}/decisions`,
     {
       schema: {
+        response: { 200: pageOf(decisionSummary) },
         tags: ['decisions'],
         summary: 'Decisions of a project (filter by status, spec, requirement, scope)',
         params: projectParams,
@@ -618,6 +741,7 @@ function registerPhase2Routes(
     `${P}/decisions`,
     {
       schema: {
+        response: { 201: decisionView },
         tags: ['decisions'],
         summary: 'Propose a decision',
         params: projectParams,
@@ -634,6 +758,7 @@ function registerPhase2Routes(
     `${P}/decisions/import`,
     {
       schema: {
+        response: { 201: decisionView },
         tags: ['decisions'],
         summary: 'Import a decision from Markdown (text/markdown)',
         params: projectParams,
@@ -648,7 +773,14 @@ function registerPhase2Routes(
   );
   z2.get(
     D,
-    { schema: { tags: ['decisions'], summary: 'Get a decision', params: decisionParams } },
+    {
+      schema: {
+        response: { 200: decisionView },
+        tags: ['decisions'],
+        summary: 'Get a decision',
+        params: decisionParams,
+      },
+    },
     async (req, reply) => {
       const d = await getDecision(ctx(req), req.params.key, req.params.adr);
       etag(reply, d.version);
@@ -659,6 +791,7 @@ function registerPhase2Routes(
     D,
     {
       schema: {
+        response: { 200: decisionView },
         tags: ['decisions'],
         summary: 'Replace a proposed decision (If-Match)',
         params: decisionParams,
@@ -682,6 +815,7 @@ function registerPhase2Routes(
     `${D}/accept`,
     {
       schema: {
+        response: { 200: decisionView },
         tags: ['decisions'],
         summary:
           'Accept a proposed decision, optionally superseding an accepted one (human maintainer, If-Match)',
@@ -707,6 +841,7 @@ function registerPhase2Routes(
     `${D}/reject`,
     {
       schema: {
+        response: { 200: decisionView },
         tags: ['decisions'],
         summary: 'Reject a proposed decision (human maintainer, If-Match)',
         params: decisionParams,
@@ -730,6 +865,7 @@ function registerPhase2Routes(
     `${D}/links`,
     {
       schema: {
+        response: { 200: decisionView },
         tags: ['decisions'],
         summary: 'Replace the spec and requirement links of a decision (If-Match)',
         params: decisionParams,
@@ -753,6 +889,7 @@ function registerPhase2Routes(
     `${D}/export`,
     {
       schema: {
+        response: { 200: markdownResponse('ADR Markdown file (ADR-1)') },
         tags: ['decisions'],
         summary: 'Export a decision as Markdown',
         params: decisionParams,
@@ -768,6 +905,7 @@ function registerPhase2Routes(
     `${P}/requirements/:req/trace`,
     {
       schema: {
+        response: { 200: requirementTrace },
         tags: ['trace'],
         summary: 'A requirement with its criteria and linked decisions',
         params: requirementParams,
@@ -779,6 +917,7 @@ function registerPhase2Routes(
     `${S}/trace`,
     {
       schema: {
+        response: { 200: specTrace },
         tags: ['trace'],
         summary: 'Decisions of a spec and per requirement',
         params: specParams,
@@ -792,6 +931,7 @@ function registerPhase2Routes(
     '/api/v1/search',
     {
       schema: {
+        response: { 200: pageOf(searchHit) },
         tags: ['search'],
         summary: 'Full-text search over specs, requirements and decisions',
         querystring: z.object({
@@ -818,6 +958,7 @@ function registerPhase2Routes(
     `${S}/external-refs`,
     {
       schema: {
+        response: { 200: pageOf(externalRefView) },
         tags: ['external-refs'],
         summary: 'External references of a spec',
         params: specParams,
@@ -830,6 +971,7 @@ function registerPhase2Routes(
     `${S}/external-refs`,
     {
       schema: {
+        response: { 201: externalRefView },
         tags: ['external-refs'],
         summary: 'Add an external reference to a spec',
         params: specParams,
@@ -850,6 +992,7 @@ function registerPhase2Routes(
     `${P}/external-refs/:id`,
     {
       schema: {
+        response: { 204: noContent },
         tags: ['external-refs'],
         summary: 'Remove an external reference (maintainer or creator)',
         params: refParams,
@@ -857,7 +1000,7 @@ function registerPhase2Routes(
     },
     async (req, reply) => {
       await removeExternalRef(ctx(req), req.params.key, req.params.id);
-      return reply.code(204).send();
+      return reply.code(204).send(null);
     },
   );
 }
@@ -912,6 +1055,7 @@ function registerPhase3Routes(
     `${R}/review`,
     {
       schema: {
+        response: { 200: reviewView },
         tags: ['reviews'],
         summary: 'Request a review (replaces the reviewers of the open request)',
         params: revisionParams,
@@ -925,6 +1069,7 @@ function registerPhase3Routes(
     `${R}/review`,
     {
       schema: {
+        response: { 200: reviewView.nullable() },
         tags: ['reviews'],
         summary: 'Review state of a revision (null if no review was requested)',
         params: revisionParams,
@@ -932,13 +1077,19 @@ function registerPhase3Routes(
     },
     async (req, reply) => {
       const review = await getReview(ctx(req), req.params.key, req.params.spec, req.params.n);
-      if (review === null) return reply.type('application/json; charset=utf-8').send('null');
+      if (review === null) return reply.send(null);
       return review;
     },
   );
   z3.get(
     '/api/v1/me/reviews',
-    { schema: { tags: ['reviews'], summary: 'Open review requests naming me as reviewer' } },
+    {
+      schema: {
+        response: { 200: pageOf(myReviewItem) },
+        tags: ['reviews'],
+        summary: 'Open review requests naming me as reviewer',
+      },
+    },
     async (req) => page(await listMyReviews(ctx(req))),
   );
 
@@ -947,6 +1098,7 @@ function registerPhase3Routes(
     `${R}/comments`,
     {
       schema: {
+        response: { 200: pageOf(commentThreadView) },
         tags: ['comments'],
         summary: 'Comment threads of a revision (resolved ones with includeResolved=true)',
         params: revisionParams,
@@ -964,6 +1116,7 @@ function registerPhase3Routes(
     `${R}/comments`,
     {
       schema: {
+        response: { 201: commentView },
         tags: ['comments'],
         summary: 'Add a comment (new thread at anchor, or reply with parentId)',
         params: revisionParams,
@@ -985,6 +1138,7 @@ function registerPhase3Routes(
     `${P}/comments/:id`,
     {
       schema: {
+        response: { 200: commentView },
         tags: ['comments'],
         summary: 'Edit an own comment while the thread is open (If-Match)',
         params: commentParams,
@@ -1008,6 +1162,7 @@ function registerPhase3Routes(
     `${P}/comment-threads/:id/resolve`,
     {
       schema: {
+        response: { 200: commentThreadView },
         tags: ['comments'],
         summary: 'Resolve or reopen a comment thread',
         params: commentParams,
@@ -1022,6 +1177,7 @@ function registerPhase3Routes(
     `${P}/questions`,
     {
       schema: {
+        response: { 200: pageOf(questionView) },
         tags: ['questions'],
         summary: 'Questions of a project (filter by spec, task, status, blocking)',
         params: projectParams,
@@ -1049,6 +1205,7 @@ function registerPhase3Routes(
     `${P}/questions`,
     {
       schema: {
+        response: { 201: questionView },
         tags: ['questions'],
         summary: 'Ask a question on a spec (optionally anchored) or a task',
         params: projectParams,
@@ -1082,6 +1239,7 @@ function registerPhase3Routes(
     `${P}/questions/:id/answer`,
     {
       schema: {
+        response: { 200: questionView },
         tags: ['questions'],
         summary: 'Answer an open question (human contributor+, If-Match)',
         params: commentParams,
@@ -1105,6 +1263,7 @@ function registerPhase3Routes(
     `${P}/questions/:id/reopen`,
     {
       schema: {
+        response: { 200: questionView },
         tags: ['questions'],
         summary: 'Reopen an answered question (maintainer+, If-Match)',
         params: commentParams,
@@ -1122,6 +1281,7 @@ function registerPhase3Routes(
     `${P}/questions/:id/decision`,
     {
       schema: {
+        response: { 201: decisionView },
         tags: ['questions'],
         summary: 'Create a proposed ADR from an answered question',
         params: commentParams,
@@ -1138,6 +1298,7 @@ function registerPhase3Routes(
     `${P}/questions/:id/draft`,
     {
       schema: {
+        response: { 201: specView },
         tags: ['questions'],
         summary: 'Create a draft revision from an answered question',
         params: commentParams,
@@ -1156,6 +1317,7 @@ function registerPhase3Routes(
     `${P}/audit`,
     {
       schema: {
+        response: { 200: auditPage },
         tags: ['audit'],
         summary: 'Audit log of a project, newest first (maintainer+)',
         params: projectParams,
@@ -1174,6 +1336,15 @@ function registerPhase3Routes(
     `${P}/audit/export`,
     {
       schema: {
+        response: {
+          200: {
+            description: 'Audit entries as CSV (default) or a JSON array',
+            content: {
+              'text/csv': { schema: z.string() },
+              'application/json': { schema: z.array(auditEntryView) },
+            },
+          },
+        },
         tags: ['audit'],
         summary: 'Export the (filtered) audit log of a project as CSV or JSON (streamed)',
         params: projectParams,
@@ -1201,13 +1372,14 @@ function registerPhase3Routes(
       return reply
         .type(format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8')
         .header('Content-Disposition', `attachment; filename="${filename}"`)
-        .send(Readable.from(rest()));
+        .send(Readable.from(rest()) as never);
     },
   );
   z3.get(
     `${P}/history/:objectType/:objectId`,
     {
       schema: {
+        response: { 200: pageOf(auditEntryView) },
         tags: ['audit'],
         summary: 'History of one object (spec, spec_revision, decision, comment, question …)',
         params: historyParams,
@@ -1225,7 +1397,13 @@ function registerPhase3Routes(
   );
   z3.get(
     '/api/v1/audit/verify',
-    { schema: { tags: ['audit'], summary: 'Verify the audit hash chain (workspace admin)' } },
+    {
+      schema: {
+        response: { 200: auditVerify },
+        tags: ['audit'],
+        summary: 'Verify the audit hash chain (workspace admin)',
+      },
+    },
     async (req) => verifyAuditChain(ctx(req)),
   );
 }
@@ -1249,6 +1427,7 @@ function registerPhase4Routes(
     `${P}/plans`,
     {
       schema: {
+        response: { 200: pageOf(planSummary) },
         tags: ['plans'],
         summary: 'Plans of a project (filter by spec, stale)',
         params: projectParams,
@@ -1272,6 +1451,7 @@ function registerPhase4Routes(
     `${P}/plans`,
     {
       schema: {
+        response: { 201: planView },
         tags: ['plans'],
         summary: 'Create a plan for an approved spec revision (contributor+)',
         params: projectParams,
@@ -1286,7 +1466,14 @@ function registerPhase4Routes(
   );
   z4.get(
     PL,
-    { schema: { tags: ['plans'], summary: 'A plan with its tasks', params: planParams } },
+    {
+      schema: {
+        response: { 200: planView },
+        tags: ['plans'],
+        summary: 'A plan with its tasks',
+        params: planParams,
+      },
+    },
     async (req, reply) => {
       const p = await getPlan(ctx(req), req.params.key, req.params.plan);
       etag(reply, p.version);
@@ -1297,6 +1484,7 @@ function registerPhase4Routes(
     PL,
     {
       schema: {
+        response: { 200: planView },
         tags: ['plans'],
         summary: 'Update title or approach of a plan (If-Match)',
         params: planParams,
@@ -1314,6 +1502,7 @@ function registerPhase4Routes(
     `${PL}/rebase`,
     {
       schema: {
+        response: { 200: planView },
         tags: ['plans'],
         summary: 'Move a plan to the latest approved revision (If-Match; force: maintainer+)',
         params: planParams,
@@ -1333,6 +1522,7 @@ function registerPhase4Routes(
     `${PL}/tasks`,
     {
       schema: {
+        response: { 201: taskView },
         tags: ['tasks'],
         summary: 'Create a task in a plan (contributor+)',
         params: planParams,
@@ -1351,6 +1541,7 @@ function registerPhase4Routes(
     `${P}/tasks`,
     {
       schema: {
+        response: { 200: pageOf(taskSummary) },
         tags: ['tasks'],
         summary: 'Tasks of a project (filter by plan, spec, status, assignee, stale, requirement)',
         params: projectParams,
@@ -1380,7 +1571,14 @@ function registerPhase4Routes(
   );
   z4.get(
     T,
-    { schema: { tags: ['tasks'], summary: 'A task', params: taskParams } },
+    {
+      schema: {
+        response: { 200: taskView },
+        tags: ['tasks'],
+        summary: 'A task',
+        params: taskParams,
+      },
+    },
     async (req, reply) => {
       const t = await getTask(ctx(req), req.params.key, req.params.task);
       etag(reply, t.version);
@@ -1391,6 +1589,7 @@ function registerPhase4Routes(
     T,
     {
       schema: {
+        response: { 200: taskView },
         tags: ['tasks'],
         summary: 'Update a task: content, links, assignee (contributor+), status, notes (If-Match)',
         params: taskParams,
@@ -1408,6 +1607,7 @@ function registerPhase4Routes(
     T,
     {
       schema: {
+        response: { 204: noContent },
         tags: ['tasks'],
         summary: 'Delete a todo task without evidence (maintainer+, If-Match)',
         params: taskParams,
@@ -1416,13 +1616,14 @@ function registerPhase4Routes(
     },
     async (req, reply) => {
       await deleteTask(ctx(req), req.params.key, req.params.task, ifMatch(req));
-      return reply.code(204).send();
+      return reply.code(204).send(null);
     },
   );
   z4.post(
     `${T}/claim`,
     {
       schema: {
+        response: { 200: taskView },
         tags: ['tasks'],
         summary: 'Assign yourself and start the task (If-Match optional)',
         params: taskParams,
@@ -1440,6 +1641,7 @@ function registerPhase4Routes(
     `${T}/evidence`,
     {
       schema: {
+        response: { 201: taskView },
         tags: ['tasks'],
         summary: 'Add evidence (PR, commit, test run, other) to a task',
         params: taskParams,
@@ -1456,6 +1658,7 @@ function registerPhase4Routes(
     `${T}/evidence/:id`,
     {
       schema: {
+        response: { 200: taskView },
         tags: ['tasks'],
         summary: 'Remove evidence from a task (contributor+)',
         params: evidenceParams,
@@ -1471,6 +1674,7 @@ function registerPhase4Routes(
     `${T}/rebase`,
     {
       schema: {
+        response: { 200: taskView },
         tags: ['tasks'],
         summary: 'Align a task to the latest approved revision and clear stale (If-Match)',
         params: taskParams,
@@ -1488,6 +1692,7 @@ function registerPhase4Routes(
     `${T}/trace`,
     {
       schema: {
+        response: { 200: taskTraceView },
         tags: ['trace'],
         summary: 'A task with its requirement/criterion texts and linked decisions',
         params: taskParams,
@@ -1499,6 +1704,7 @@ function registerPhase4Routes(
     `${P}/specs/:spec/coverage`,
     {
       schema: {
+        response: { 200: coverageView },
         tags: ['plans'],
         summary: 'Coverage of requirements and criteria by tasks (default: latest approved)',
         params: specParams,
@@ -1513,6 +1719,7 @@ function registerPhase4Routes(
     `${T}/external-refs`,
     {
       schema: {
+        response: { 200: pageOf(externalRefView) },
         tags: ['external-refs'],
         summary: 'External references of a task',
         params: taskParams,
@@ -1525,6 +1732,7 @@ function registerPhase4Routes(
     `${T}/external-refs`,
     {
       schema: {
+        response: { 201: externalRefView },
         tags: ['external-refs'],
         summary: 'Add an external reference to a task',
         params: taskParams,
@@ -1539,6 +1747,234 @@ function registerPhase4Routes(
         req.body,
       );
       return reply.code(201).send(ref);
+    },
+  );
+}
+
+const agentParams = z.object({ id: z.string().min(1).max(64) });
+const tokenParams = agentParams.extend({ tokenId: z.string().min(1).max(64) });
+const agentScopeParams = z.object({
+  key: z.string().min(1).max(64),
+  id: z.string().min(1).max(64),
+});
+const contextQuery = z.object({
+  format: z
+    .enum(['markdown', 'json'])
+    .optional()
+    .describe(
+      'markdown (default) or json ({ markdown, meta }); Accept: application/json also selects JSON',
+    ),
+});
+const contextResponse = {
+  200: {
+    description: 'Context bundle as Markdown (default) or JSON { markdown, meta }',
+    content: {
+      'text/markdown': { schema: z.string() },
+      'application/json': { schema: contextBundle },
+    },
+  },
+};
+
+/** JSON when asked for explicitly (`?format=json`) or preferred by Accept over Markdown. */
+function wantsJson(req: FastifyRequest, format: 'markdown' | 'json' | undefined): boolean {
+  if (format !== undefined) return format === 'json';
+  const accept = String(req.headers.accept ?? '');
+  return accept.includes('application/json') && !accept.includes('text/markdown');
+}
+
+/** Phase 5: agents, scopes, tokens, identity, context bundle (docs/contracts/phase5.md). */
+function registerPhase5Routes(
+  app: FastifyInstance,
+  ctx: (req: FastifyRequest) => ServiceContext,
+): void {
+  const z5 = app.withTypeProvider<ZodTypeProvider>();
+  const A = '/api/v1/agents/:id';
+  const tags = ['agents'];
+
+  z5.get(
+    '/api/v1/me',
+    {
+      schema: {
+        tags: ['users'],
+        summary: 'The caller: a human with project roles or an agent with its scopes',
+        response: { 200: meView },
+      },
+    },
+    async (req) => getMe(ctx(req)),
+  );
+
+  // Agents
+  z5.get(
+    '/api/v1/agents',
+    {
+      schema: {
+        tags,
+        summary: 'Agents visible to the caller (filter by project with a scope there)',
+        querystring: z.object({ project: z.string().min(1).max(64).optional() }),
+        response: { 200: pageOf(agentView) },
+      },
+    },
+    async (req) =>
+      page(
+        await listAgents(ctx(req), {
+          ...(req.query.project !== undefined && { project: req.query.project }),
+        }),
+      ),
+  );
+  z5.post(
+    '/api/v1/agents',
+    {
+      schema: {
+        tags,
+        summary: 'Create an agent (workspace admin; project admins must give project and scope)',
+        body: createAgentSchema,
+        response: { 201: agentView },
+      },
+    },
+    async (req, reply) => reply.code(201).send(await createAgent(ctx(req), req.body)),
+  );
+  z5.get(
+    A,
+    { schema: { tags, summary: 'An agent', params: agentParams, response: { 200: agentView } } },
+    async (req) => getAgent(ctx(req), req.params.id),
+  );
+  z5.patch(
+    A,
+    {
+      schema: {
+        tags,
+        summary: 'Rename, describe, disable or re-enable an agent',
+        params: agentParams,
+        body: updateAgentSchema,
+        response: { 200: agentView },
+      },
+    },
+    async (req) => updateAgent(ctx(req), req.params.id, req.body),
+  );
+  z5.delete(
+    A,
+    {
+      schema: {
+        tags,
+        summary: 'Disable an agent (its tokens stop working immediately)',
+        params: agentParams,
+        response: { 200: agentView },
+      },
+    },
+    async (req) => disableAgent(ctx(req), req.params.id),
+  );
+
+  // Scopes
+  z5.put(
+    '/api/v1/projects/:key/agents/:id/scope',
+    {
+      schema: {
+        tags,
+        summary: 'Set the scope of an agent in a project (project admin)',
+        params: agentScopeParams,
+        body: setAgentScopeSchema,
+        response: { 200: agentScopeChange },
+      },
+    },
+    async (req) => setAgentScope(ctx(req), req.params.key, req.params.id, req.body.scope),
+  );
+  z5.delete(
+    '/api/v1/projects/:key/agents/:id/scope',
+    {
+      schema: {
+        tags,
+        summary: 'Remove the scope of an agent in a project (project admin)',
+        params: agentScopeParams,
+        response: { 200: agentScopeChange },
+      },
+    },
+    async (req) => setAgentScope(ctx(req), req.params.key, req.params.id, null),
+  );
+
+  // Tokens
+  z5.get(
+    `${A}/tokens`,
+    {
+      schema: {
+        tags,
+        summary: 'Tokens of an agent (never the secret)',
+        params: agentParams,
+        response: { 200: pageOf(agentTokenView) },
+      },
+    },
+    async (req) => page(await listAgentTokens(ctx(req), req.params.id)),
+  );
+  z5.post(
+    `${A}/tokens`,
+    {
+      schema: {
+        tags,
+        summary: 'Create a token (expiry mandatory, max 365 days); the plaintext is returned once',
+        params: agentParams,
+        body: createTokenSchema,
+        response: { 201: createdAgentToken },
+      },
+    },
+    async (req, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      return reply.code(201).send(await createAgentToken(ctx(req), req.params.id, req.body));
+    },
+  );
+  z5.post(
+    `${A}/tokens/:tokenId/revoke`,
+    {
+      schema: {
+        tags,
+        summary: 'Revoke a token immediately',
+        params: tokenParams,
+        body: emptyBody,
+        response: { 200: agentTokenView },
+      },
+    },
+    async (req) => revokeAgentToken(ctx(req), req.params.id, req.params.tokenId),
+  );
+
+  // Context bundle
+  z5.get(
+    '/api/v1/projects/:key/tasks/:task/context',
+    {
+      schema: {
+        tags: ['context'],
+        summary: 'Context bundle of a task for agents (Markdown; JSON with ?format=json)',
+        params: taskParams,
+        querystring: contextQuery,
+        produces: ['text/markdown', 'application/json'],
+        response: contextResponse,
+      },
+    },
+    async (req, reply) => {
+      const b = await getContextBundle(ctx(req), req.params.key, { task: req.params.task });
+      if (wantsJson(req, req.query.format)) return reply.type('application/json').send(b);
+      return reply.type('text/markdown; charset=utf-8').send(b.markdown);
+    },
+  );
+  z5.get(
+    '/api/v1/projects/:key/specs/:spec/context',
+    {
+      schema: {
+        tags: ['context'],
+        summary:
+          'Context bundle of a spec (default: latest approved revision; Markdown, JSON with ?format=json)',
+        params: specParams,
+        querystring: contextQuery.extend({
+          revision: z.coerce.number().int().positive().optional(),
+        }),
+        produces: ['text/markdown', 'application/json'],
+        response: contextResponse,
+      },
+    },
+    async (req, reply) => {
+      const b = await getContextBundle(ctx(req), req.params.key, {
+        spec: req.params.spec,
+        ...(req.query.revision !== undefined && { revision: req.query.revision }),
+      });
+      if (wantsJson(req, req.query.format)) return reply.type('application/json').send(b);
+      return reply.type('text/markdown; charset=utf-8').send(b.markdown);
     },
   );
 }

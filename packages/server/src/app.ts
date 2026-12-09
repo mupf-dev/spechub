@@ -15,6 +15,7 @@ import {
 } from 'fastify-type-provider-zod';
 import { registerAuthHook, registerAuthRoutes, type AuthResolver } from './auth.ts';
 import { problem, sendProblem, toProblem } from './problem.ts';
+import { problemResponse } from './responses.ts';
 import { registerApiRoutes } from './routes.ts';
 import { grantSampleAccess } from './seed.ts';
 
@@ -23,7 +24,7 @@ export const DEFAULT_WEB_DIST = fileURLToPath(new URL('../../web/dist', import.m
 export type AppOptions = {
   /** Destination of the JSON log lines (default stdout). Tests capture it. */
   logStream?: NodeJS.WritableStream | { write(msg: string): void };
-  /** Extra auth resolvers (phase 5: agent bearer tokens). */
+  /** Extra auth resolvers, tried before agent bearer tokens and session cookies. */
   authResolvers?: AuthResolver[];
 };
 
@@ -107,11 +108,28 @@ export async function buildApp(
       components: {
         securitySchemes: {
           session: { type: 'apiKey', in: 'cookie', name: 'spechub_session' },
+          bearer: {
+            type: 'http',
+            scheme: 'bearer',
+            bearerFormat: 'sh_<prefix>_<secret>',
+            description:
+              'Agent token (created by a project or workspace admin). Takes precedence over the session cookie; bearer requests need no X-Requested-With header.',
+          },
         },
       },
-      security: [{ session: [] }],
+      security: [{ session: [] }, { bearer: [] }],
     },
     transform: jsonSchemaTransform,
+  });
+
+  // Every /api/v1 route documents its problem responses (ADR-16).
+  app.addHook('onRoute', (route) => {
+    if (!route.url.startsWith('/api/v1/') || !route.schema || route.schema.hide) return;
+    route.schema.response = {
+      ...(route.schema.response as Record<string, unknown> | undefined),
+      '4XX': problemResponse,
+      '5XX': problemResponse,
+    };
   });
 
   app.setErrorHandler((err, req, reply) => {

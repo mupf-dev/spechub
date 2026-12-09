@@ -1,8 +1,6 @@
 import { sql } from 'kysely';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AgentActor, AgentScope } from '../src/actor.ts';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { auditHash } from '../src/audit.ts';
-import { setAgentScopeResolver } from '../src/context.ts';
 import { updateProject } from '../src/services/projects.ts';
 import {
   approveRevision,
@@ -21,7 +19,16 @@ import {
   type SpecContentInput,
   type SpecView,
 } from '../src/services/specs.ts';
-import { auditOf, ctx, db, expectCode, makeAgent, makeTeam, type Team } from './helpers.ts';
+import {
+  auditOf,
+  ctx,
+  db,
+  expectCode,
+  makeAgent,
+  makeScopedAgent,
+  makeTeam,
+  type Team,
+} from './helpers.ts';
 
 type Req = SpecContentInput['requirements'] extends (infer R)[] | undefined ? R : never;
 
@@ -782,20 +789,10 @@ describe('diff (AC-1.6.1)', () => {
 });
 
 describe('agents (scopes resolved by the agent module)', () => {
-  const scopes = new Map<string, AgentScope>();
-  beforeEach(() => {
-    scopes.clear();
-    setAgentScopeResolver(async (_db, agent: AgentActor) => scopes.get(agent.agentId));
-  });
-  afterEach(() => setAgentScopeResolver(null));
-
   it('propose agents create and edit only their own drafts, submit, but never approve', async () => {
-    const bot = makeAgent('bot');
-    const other = makeAgent('other');
-    const reader = makeAgent('reader');
-    scopes.set(bot.agentId, 'propose');
-    scopes.set(other.agentId, 'propose');
-    scopes.set(reader.agentId, 'read');
+    const bot = await makeScopedAgent(t.key, 'propose', 'bot');
+    const other = await makeScopedAgent(t.key, 'propose', 'other');
+    const reader = await makeScopedAgent(t.key, 'read', 'reader');
     const v1 = await approvedSpec();
 
     const { entries } = await auditOf(() =>

@@ -1,6 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AgentActor, AgentScope } from '../src/actor.ts';
-import { setAgentScopeResolver } from '../src/context.ts';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { proposeDecision } from '../src/services/decisions.ts';
 import {
   addExternalRef,
@@ -17,7 +15,7 @@ import {
   updateDraft,
   updateSpecMeta,
 } from '../src/services/specs.ts';
-import { auditOf, ctx, expectCode, makeAgent, makeTeam, uid, type Team } from './helpers.ts';
+import { auditOf, ctx, expectCode, makeScopedAgent, makeTeam, uid, type Team } from './helpers.ts';
 
 let t: Team;
 beforeEach(async () => {
@@ -154,13 +152,9 @@ describe('full-text search (REQ-1.23, ADR-4)', () => {
 });
 
 describe('external references (REQ-1.24, ADR-12)', () => {
-  const scopes = new Map<string, AgentScope>();
   beforeEach(async () => {
-    scopes.clear();
-    setAgentScopeResolver(async (_db, agent: AgentActor) => scopes.get(agent.agentId));
     await createSpec(ctx(t.contributor), t.key, { title: 'Spec' });
   });
-  afterEach(() => setAgentScopeResolver(null));
 
   const ref = {
     system: 'github',
@@ -225,8 +219,7 @@ describe('external references (REQ-1.24, ADR-12)', () => {
   });
 
   it('maintainers remove any reference, others only their own', async () => {
-    const bot = makeAgent('bot');
-    scopes.set(bot.agentId, 'propose');
+    const bot = await makeScopedAgent(t.key, 'propose', 'bot');
     const mine = await addExternalRef(ctx(t.contributor), t.key, { spec: 'SPEC-1' }, ref);
     const theirs = await addExternalRef(ctx(t.maintainer2), t.key, { spec: 'SPEC-1' }, ref);
     const agents = await addExternalRef(ctx(bot), t.key, { spec: 'SPEC-1' }, ref);

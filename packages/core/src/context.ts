@@ -6,22 +6,27 @@ import { assertCan, type Membership, type Permission } from './permissions.ts';
 
 export type ServiceContext = { db: Db; actor: Actor; requestId?: string | undefined };
 
-export type AgentScopeResolver = (
+/**
+ * Scope of an agent in a project (`agent_project_scopes`, REQ-1.17). Disabled agents have no
+ * scope anywhere; token validity is checked when the token is resolved.
+ */
+export async function agentScopeOf(
   db: Db,
   agent: AgentActor,
   projectId: string,
-) => Promise<AgentScope | undefined>;
-
-let agentScopeResolver: AgentScopeResolver | null = null;
-
-/**
- * Hook for the agent module (phase 5): resolves the scope of an agent token in a project.
- * Without a registered resolver agents have no access to any project.
- */
-export function setAgentScopeResolver(resolver: AgentScopeResolver | null): void {
-  agentScopeResolver = resolver;
+): Promise<AgentScope | undefined> {
+  const row = await db
+    .selectFrom('agent_project_scopes as s')
+    .innerJoin('agents as a', 'a.id', 's.agent_id')
+    .select('s.scope')
+    .where('s.agent_id', '=', agent.agentId)
+    .where('s.project_id', '=', projectId)
+    .where('a.disabled_at', 'is', null)
+    .executeTakeFirst();
+  return row?.scope;
 }
 
+/** The caller's standing in a project: member role (humans) or scope (agents). */
 export async function membershipOf(db: Db, actor: Actor, projectId: string): Promise<Membership> {
   if (actor.kind === 'human') {
     const row = await db
@@ -32,9 +37,7 @@ export async function membershipOf(db: Db, actor: Actor, projectId: string): Pro
       .executeTakeFirst();
     return { role: row?.role as ProjectRole | undefined };
   }
-  // Agent scopes are resolved by the agent module (phase 5); until then agents have no access.
-  if (!agentScopeResolver) return {};
-  return { agentScope: await agentScopeResolver(db, actor, projectId) };
+  return { agentScope: await agentScopeOf(db, actor, projectId) };
 }
 
 /** Loads a project by key and checks the permission in one step. Unknown and invisible look alike. */

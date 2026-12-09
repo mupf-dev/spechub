@@ -368,6 +368,37 @@ export interface TaskEvidenceTable {
   added_at: Timestamp;
 }
 
+export type AgentScopeValue = 'read' | 'propose';
+
+export interface AgentsTable {
+  id: Generated<string>;
+  workspace_id: string;
+  name: string;
+  description: Generated<string>;
+  created_by: string;
+  created_at: Timestamp;
+  disabled_at: NullableTimestamp;
+}
+
+export interface AgentProjectScopesTable {
+  agent_id: string;
+  project_id: string;
+  scope: AgentScopeValue;
+}
+
+export interface AgentTokensTable {
+  id: Generated<string>;
+  agent_id: string;
+  prefix: string;
+  secret_hash: string;
+  name: string;
+  created_by: string;
+  created_at: Timestamp;
+  expires_at: Timestamp;
+  last_used_at: NullableTimestamp;
+  revoked_at: NullableTimestamp;
+}
+
 export interface Database {
   workspaces: WorkspacesTable;
   users: UsersTable;
@@ -394,6 +425,9 @@ export interface Database {
   tasks: TasksTable;
   task_dependencies: TaskDependenciesTable;
   task_evidence: TaskEvidenceTable;
+  agents: AgentsTable;
+  agent_project_scopes: AgentProjectScopesTable;
+  agent_tokens: AgentTokensTable;
 }
 
 export type ProjectRow = Selectable<ProjectsTable>;
@@ -409,4 +443,6 @@ export type QuestionRow = Selectable<QuestionsTable>;
 export type AuditLogRow = Selectable<AuditLogTable>;
 export type PlanRow = Selectable<PlansTable>;
 export type TaskRow = Selectable<TasksTable>;
+export type AgentRow = Selectable<AgentsTable>;
+export type AgentTokenRow = Selectable<AgentTokensTable>;
 export type TaskEvidenceRow = Selectable<TaskEvidenceTable>;

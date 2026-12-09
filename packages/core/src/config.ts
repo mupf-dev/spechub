@@ -15,6 +15,11 @@ const schema = z.object({
   PORT: z.coerce.number().int().default(3000),
   MCP_PORT: z.coerce.number().int().default(3001),
   PUBLIC_URL: z.string().url().default('http://localhost:3000'),
+  /** Public URL of the MCP endpoint, shown to admins in the UI (optional). */
+  MCP_PUBLIC_URL: z
+    .union([z.literal(''), z.string().url()])
+    .optional()
+    .transform((v) => v || undefined),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   DEV_LOGIN: bool,
   SESSION_TTL_HOURS: z.coerce.number().positive().default(12),
