@@ -172,6 +172,134 @@ with actor and before/after.
 
 Given a mapping change by an agent, then the audit entry names the agent and the token.
 
+### REQ-2.12 [Must]
+
+A control can be marked as applying project-wide: an `applicable` decision with scope
+`project` instead of a requirement mapping. Project-wide controls appear in every context
+bundle of the project (task and spec target) in short form (catalog, revision, control ID,
+title, statement text, no justification), after the controls mapped to the target's
+requirements, in catalog and control order. A control may be both project-wide and mapped
+to requirements; it then appears once, in the mapped part.
+
+#### AC-2.12.1
+
+Given control `ORG.1` marked applicable project-wide and a task linked to no requirement
+that is mapped to a control, when the context bundle of the task is generated, then it
+lists `ORG.1` with catalog, revision, title and statement text.
+
+#### AC-2.12.2
+
+Given a project-wide control that is also mapped to the task's requirement, then the bundle
+lists it exactly once.
+
+### REQ-2.13 [Must]
+
+A project can record a temporary non-compliance as applicability status `deviation` with a
+mandatory justification, an owner (a human project member), a deadline (a date at most 365
+days ahead) and optional links to an ADR and a follow-up task. A deviation takes effect only
+after a human maintainer approves it; agents may propose but not approve. Before the
+deadline a reminder event is emitted (default 14 days ahead); when the deadline passes
+without the control being set to `applicable` or the deadline being extended by a new
+approval, the deviation becomes `overdue`. Coverage and the statement of applicability show
+deviations with owner and deadline and count overdue deviations as gaps; the context bundle
+shows active deviations of included controls with their deadline.
+
+#### AC-2.13.1
+
+Given a deviation without owner or deadline, or with a deadline in the past or more than 365
+days ahead, then saving is rejected with `VALIDATION_FAILED` naming the missing field.
+
+#### AC-2.13.2
+
+Given an approved deviation with deadline 2027-02-28, when the reminder check runs on
+2027-02-14, then exactly one `compliance.deviation_due` event is emitted; when it runs on
+2027-03-01, then the deviation is `overdue`, an event `compliance.deviation_overdue` is
+emitted and the coverage view counts the control as a gap.
+
+#### AC-2.13.3
+
+Given an agent token, when it tries to approve a deviation, then it is rejected with
+`HUMAN_APPROVAL_REQUIRED`.
+
+### REQ-2.14 [Must]
+
+Catalog approval follows the project solo mode rules of ADR-20 at workspace level: a
+workspace setting `catalogApprovalMode` (`team` default, `solo`), changeable by workspace
+admins only and audited. In `team` mode the author of a catalog revision may not approve it.
+In `solo` mode one compliance manager may approve their own catalog revision; unresolved
+comments on the revision then require an override with a reason, which is stored with the
+approval, written to the audit log and shown on the revision. Agents never approve catalog
+revisions in either mode.
+
+#### AC-2.14.1
+
+Given `catalogApprovalMode` `solo` and an unresolved comment on a catalog revision, when its
+author, a compliance manager, approves it with an override reason, then the revision is
+approved and the audit entry contains the override and the reason; without a reason the
+approval is rejected with the list of open points.
+
+#### AC-2.14.2
+
+Given `catalogApprovalMode` `team`, when the author approves their own catalog revision, then
+it is rejected with a hint to ask another compliance manager.
+
+### REQ-2.15 [Should]
+
+Catalog approvals and deviation approvals decided by a human in a chat with an agent can be
+recorded by that agent as chat decisions (REQ-1.29, ADR-21). For catalogs a workspace setting
+`catalogChatDecisions` (`off`, `confirm` default, `delegation` only in catalog solo mode)
+applies, and mandates are granted by a compliance manager to an agent for catalogs; deviation
+approvals follow the project's `chatDecisions` setting. The recording stores the deciding
+human, the agent, the token and the quoted statement; all approval gates still apply.
+
+#### AC-2.15.1
+
+Given `catalogChatDecisions` `confirm`, when an agent records an approval of a catalog
+revision decided in chat, then the revision stays in review and the approval takes effect
+only when the compliance manager confirms it.
+
+#### AC-2.15.2
+
+Given an active catalog mandate in `delegation` mode, when the agent records the approval,
+then the revision is approved with the human as approver and the audit entry names the
+human, the agent, the token and the quote.
+
+### REQ-2.16 [Must]
+
+The MCP server offers `list_controls` (subscribed controls of a project with applicability,
+or the controls of a catalog revision), `get_control` (control text, catalog revision,
+source and licence, and in a project its applicability, mappings and deviation),
+`propose_catalog_change` (creates a draft catalog revision based on the latest approved
+revision from control and group edits; never modifies an approved revision) and
+`propose_mapping` (proposes an applicability decision for a control in a project, which a
+human accepts or rejects). Agents need a catalog scope (`read` or `propose`) granted by a
+compliance manager for catalog-level tools and their project scope for project-level tools.
+
+#### AC-2.16.1
+
+Given an agent with catalog scope `propose`, when it calls `propose_catalog_change` with a
+changed control text, then a draft revision exists with that change, the approved revision
+is unchanged and the result carries a hint to request a review.
+
+#### AC-2.16.2
+
+Given an agent with project scope `propose`, when it calls `propose_mapping` for an unmapped
+control, then the control shows a proposed decision and stays unmapped in coverage until a
+human accepts it.
+
+### REQ-2.17 [Should]
+
+The statement of applicability can additionally be exported as OSCAL (component definition,
+version pinned in ADR-24) with one implemented requirement per subscribed control, the
+mapped project requirements, and applicability status, justification, owner and deadline as
+properties.
+
+#### AC-2.17.1
+
+Given a project with one applicable, one not applicable and one deviating control, when the
+OSCAL export is generated, then it validates against the pinned OSCAL component schema and
+contains all three controls with their status.
+
 ## Constraints
 
 - Builds on SPEC-1; implemented after SPEC-1 acceptance (phase 7).
