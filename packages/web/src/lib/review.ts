@@ -2,11 +2,13 @@ import { ApiError } from '../api/client';
 import type {
   Anchor,
   AnchorKind,
+  ApprovalView,
   CommentThreadView,
   CommentView,
   Me,
   MemberView,
   ProjectRole,
+  ProjectView,
 } from '../api/types';
 
 export type GateReasons = {
@@ -49,6 +51,32 @@ export function gateReasons(err: unknown): GateReasons | null {
     blockingQuestions: ids(d.blockingQuestions, (_o, id) => ({ id })),
   };
 }
+
+/** Solo mode of a project (REQ-1.28); projects from older servers count as team mode. */
+export const isSolo = (p: Pick<ProjectView, 'approvalMode'> | null | undefined) =>
+  p?.approvalMode === 'solo';
+
+/**
+ * Whether an `APPROVAL_BLOCKED` may be overridden with a reason: solo mode (REQ-1.28). Uses
+ * `details.overrideAllowed` from the server, falling back to the project's mode.
+ */
+export function canOverride(err: unknown, project?: Pick<ProjectView, 'approvalMode'>): boolean {
+  if (!(err instanceof ApiError) || err.problem.code !== 'APPROVAL_BLOCKED') return false;
+  const d = (err.problem.details ?? {}) as { overrideAllowed?: unknown; solo?: unknown };
+  return d.overrideAllowed === true || d.solo === true || isSolo(project);
+}
+
+export const MAX_OVERRIDE_REASON = 2000;
+
+/** Override reason as sent to the server, or null if it is empty or too long. */
+export function overrideReason(text: string): string | null {
+  const r = text.trim();
+  return r && r.length <= MAX_OVERRIDE_REASON ? r : null;
+}
+
+/** Approvals of a revision that overrode open points in solo mode (ADR-20). */
+export const overrides = (approvals: ApprovalView[] | undefined) =>
+  (approvals ?? []).filter((a) => a.override);
 
 /** Reviewers must be humans with role ≥ contributor (members are human users). */
 export const eligibleReviewers = (members: MemberView[]) =>

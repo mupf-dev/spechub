@@ -430,9 +430,46 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
   );
   const transitions = {
     withdraw: [withdrawRevision, 'Withdraw a revision from review'],
-    approve: [approveRevision, 'Approve a revision (human maintainer)'],
     reject: [rejectRevision, 'Reject a revision (maintainer)'],
   } as const;
+  r.post(
+    `${S}/revisions/:n/approve`,
+    {
+      schema: {
+        tags: ['revisions'],
+        summary:
+          'Approve a revision (human maintainer; If-Match = revision version). In solo mode open points can be overridden with `override.reason` (REQ-1.28).',
+        params: revisionParams,
+        headers: ifMatchHeader,
+        body: z
+          .object({
+            override: z
+              .object({
+                reason: z
+                  .string()
+                  .max(2000)
+                  .describe('Why the open comments/blocking questions are overridden'),
+              })
+              .optional()
+              .describe('Solo mode only: approve despite open points'),
+          })
+          .optional(),
+      },
+    },
+    async (req, reply) => {
+      const override = req.body?.override;
+      const s = await approveRevision(
+        ctx(req),
+        req.params.key,
+        req.params.spec,
+        req.params.n,
+        ifMatch(req),
+        override ? { override } : {},
+      );
+      etag(reply, s.revision.version);
+      return s;
+    },
+  );
   for (const [action, [fn, summary]] of Object.entries(transitions)) {
     r.post(
       `${S}/revisions/:n/${action}`,

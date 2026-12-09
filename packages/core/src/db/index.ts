@@ -6,6 +6,7 @@ import * as m0001 from './migrations/0001_init.ts';
 import * as m0002 from './migrations/0002_decisions_search_refs.ts';
 import * as m0003 from './migrations/0003_review_comments_questions.ts';
 import * as m0004 from './migrations/0004_plans_tasks.ts';
+import * as m0005 from './migrations/0005_solo_mode.ts';
 
 export type Db = Kysely<Database>;
 
@@ -24,6 +25,7 @@ const migrations: Record<string, Migration> = {
   '0002_decisions_search_refs': m0002,
   '0003_review_comments_questions': m0003,
   '0004_plans_tasks': m0004,
+  '0005_solo_mode': m0005,
 };
 
 class StaticProvider implements MigrationProvider {

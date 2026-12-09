@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../api/client';
-import { ROLES, type ProjectRole, type ProjectView } from '../api/types';
+import { ROLES, type ApprovalMode, type ProjectRole, type ProjectView } from '../api/types';
 import { ErrorBox, Loading, roleLabel, StatusBadge } from '../components/common';
 import { useShortcuts } from '../components/shortcuts';
 import { t } from '../i18n';
@@ -422,6 +422,7 @@ function SettingsTab({ project }: { project: ProjectView }) {
   const [description, setDescription] = useState(project.description);
   const [required, setRequired] = useState(project.requiredApprovals);
   const [authorMay, setAuthorMay] = useState(project.authorMayApprove);
+  const [mode, setMode] = useState<ApprovalMode>(project.approvalMode);
   const [saved, setSaved] = useState(false);
   const save = useMutation({
     mutationFn: () =>
@@ -432,6 +433,7 @@ function SettingsTab({ project }: { project: ProjectView }) {
           description,
           requiredApprovals: required,
           authorMayApprove: authorMay,
+          approvalMode: mode,
         },
         project.version,
       ),
@@ -451,6 +453,7 @@ function SettingsTab({ project }: { project: ProjectView }) {
     setDescription(fresh.description);
     setRequired(fresh.requiredApprovals);
     setAuthorMay(fresh.authorMayApprove);
+    setMode(fresh.approvalMode);
     save.reset();
   };
 
@@ -492,6 +495,26 @@ function SettingsTab({ project }: { project: ProjectView }) {
           />
           {t('settings.authorMayApprove')}
         </label>
+        <fieldset className="approval-mode">
+          <legend>{t('settings.approvalMode')}</legend>
+          {(['team', 'solo'] as const).map((m) => (
+            <label key={m} className="inline">
+              <input
+                type="radio"
+                name="approvalMode"
+                value={m}
+                checked={mode === m}
+                onChange={() => setMode(m)}
+              />
+              {t(m === 'team' ? 'settings.approvalMode.team' : 'settings.approvalMode.solo')}
+            </label>
+          ))}
+          <p className="muted small">
+            {t(
+              mode === 'solo' ? 'settings.approvalMode.soloHelp' : 'settings.approvalMode.teamHelp',
+            )}
+          </p>
+        </fieldset>
         {stale ? (
           <div className="alert warn" role="alert">
             <p>{t('conflict.project')}</p>
