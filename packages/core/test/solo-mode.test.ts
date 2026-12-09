@@ -1,30 +1,23 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { AgentActor } from '../src/actor.ts';
-import { setAgentScopeResolver } from '../src/context.ts';
 import { addComment, resolveThread } from '../src/services/comments.ts';
 import { acceptDecision, proposeDecision } from '../src/services/decisions.ts';
 import { getProject, updateProject } from '../src/services/projects.ts';
 import { askQuestion } from '../src/services/questions.ts';
 import { getReview, listMyReviews, requestReview } from '../src/services/reviews.ts';
 import { approveRevision, createSpec, getSpec, submitRevision } from '../src/services/specs.ts';
-import { auditOf, ctx, expectCode, makeAgent, makeTeam, type Team } from './helpers.ts';
+import { auditOf, ctx, expectCode, makeScopedAgent, makeTeam, type Team } from './helpers.ts';
 
 /** Solo mode (REQ-1.28, ADR-20). */
-
-const agents = new Set<string>();
-function proposeAgent(name = 'claude'): AgentActor {
-  const a = makeAgent(name);
-  agents.add(a.agentId);
-  return a;
-}
-beforeAll(() => {
-  setAgentScopeResolver(async (_db, agent) => (agents.has(agent.agentId) ? 'propose' : undefined));
-});
-afterAll(() => setAgentScopeResolver(null));
 
 let t: Team;
 const S = 'SPEC-1';
 const REQ11 = { kind: 'requirement', key: 'REQ-1.1' } as const;
+
+/** A real agent with scope `propose` in the current project. */
+function proposeAgent(name = 'claude'): Promise<AgentActor> {
+  return makeScopedAgent(t.key, 'propose', name);
+}
 
 async function setMode(mode: 'team' | 'solo') {
   const p = await getProject(ctx(t.admin), t.key);
@@ -53,7 +46,7 @@ describe('approval mode setting', () => {
       'VALIDATION_FAILED',
     );
     await expectCode(
-      updateProject(ctx(proposeAgent()), t.key, { approvalMode: 'solo' }, 1),
+      updateProject(ctx(await proposeAgent()), t.key, { approvalMode: 'solo' }, 1),
       'SCOPE_INSUFFICIENT',
     );
     const { entries, error } = await auditOf(() =>
@@ -219,7 +212,7 @@ describe('solo mode approvals (REQ-1.28)', () => {
 
   it('AC-1.28.3: agents can neither approve nor accept, also in solo mode', async () => {
     await setMode('solo');
-    const bot = proposeAgent();
+    const bot = await proposeAgent();
     for (const opts of [{}, { override: { reason: 'please' } }]) {
       const err = await approveRevision(ctx(bot), t.key, S, 1, 2, opts).catch((e) => e);
       expect(err).toMatchObject({ code: 'HUMAN_APPROVAL_REQUIRED', hint: expect.any(String) });

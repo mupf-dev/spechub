@@ -1,3 +1,4 @@
+/* global window, document */
 import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const BASE = process.env.BASE || 'http://localhost:34000';
@@ -49,10 +50,10 @@ const t3 = await mk('Stale-Markierung bei neuer Revision', ['REQ-1.11', 'REQ-1.9
 const t4 = await mk('Volltextsuche über Specs und ADRs', ['REQ-1.21'], []);
 const t5 = await mk('Import/Export Markdown', ['REQ-1.26'], [ac('REQ-1.26')]);
 log('tasks', [t1, t2, t3, t4, t5].map((t) => t?.key));
-let t = await call(A, 'POST', `${P}/tasks/${t1.key}/claim`, {});
+await call(A, 'POST', `${P}/tasks/${t1.key}/claim`, {});
 await call(A, 'POST', `${P}/tasks/${t1.key}/evidence`, { type: 'pr', url: 'https://git.example.org/spechub/pulls/42', label: 'PR #42 Trace-Panel' });
 await call(A, 'POST', `${P}/tasks/${t1.key}/evidence`, { type: 'test_run', url: 'https://ci.example.org/runs/1337', label: 'CI-Lauf 1337' });
-t = await call(A, 'GET', `${P}/tasks/${t1.key}`);
+let t = await call(A, 'GET', `${P}/tasks/${t1.key}`);
 t = await call(A, 'PATCH', `${P}/tasks/${t1.key}`, { status: 'in_review' }, t.version);
 if (t) t = await call(A, 'PATCH', `${P}/tasks/${t1.key}`, { status: 'done' }, t.version);
 log('t1', t?.status);

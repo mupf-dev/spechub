@@ -87,6 +87,7 @@ export const projectView = o({
   description: z.string(),
   requiredApprovals: z.number().int(),
   authorMayApprove: z.boolean(),
+  approvalMode: z.enum(['team', 'solo']),
   version: z.number().int(),
   createdAt: ts,
   myRole: role.nullable(),
@@ -122,6 +123,24 @@ const revisionView = o({
   version: z.number().int(),
 });
 
+/** Approval with solo-mode override data (REQ-1.28, ADR-20). */
+const approvalView = o({
+  userId: z.string(),
+  displayName: z.string(),
+  approvedAt: ts,
+  override: z.boolean(),
+  overrideReason: z.string().nullable(),
+  openPoints: o({
+    openComments: z.array(
+      o({
+        id: z.string(),
+        anchor: o({ kind: z.enum(['section', 'requirement', 'criterion']), key: z.string() }),
+      }),
+    ),
+    blockingQuestions: z.array(o({ id: z.string() })),
+  }).nullable(),
+});
+
 export const specView = o({
   key: z.string(),
   number: z.number().int(),
@@ -130,7 +149,10 @@ export const specView = o({
   tags: z.array(z.string()),
   archived: z.boolean(),
   version: z.number().int().describe('Spec metadata version (ETag of spec-level writes)'),
-  revision: revisionView,
+  revision: revisionView.extend({
+    approvals: z.array(approvalView),
+    approvedWithOverride: z.boolean(),
+  }),
   content: o({
     context: z.string(),
     goals: z.string(),
@@ -283,9 +305,20 @@ const anchor = o({
 
 export const reviewView = o({
   revision: z.number().int(),
-  reviewers: z.array(o({ userId: z.string(), displayName: z.string(), approvedAt: nts })),
+  reviewers: z.array(
+    o({
+      userId: z.string(),
+      displayName: z.string(),
+      approvedAt: nts,
+      override: z.boolean(),
+      overrideReason: z.string().nullable(),
+    }),
+  ),
   requiredApprovals: z.number().int(),
   approvals: z.number().int(),
+  approvalDetails: z.array(approvalView),
+  approvedWithOverride: z.boolean(),
+  approvalMode: z.enum(['team', 'solo']),
   open: z.boolean(),
   requestedBy: z.string(),
   requestedAt: ts,

@@ -1,8 +1,16 @@
-import { randomUUID } from 'node:crypto';
-import { setAgentScopeResolver, type AgentActor } from '@spechub/core';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { call, db, devLogin, expectProblem, makeApp, projectKey, type Session } from './helpers.ts';
+import {
+  call,
+  createTestAgent,
+  db,
+  devLogin,
+  expectProblem,
+  makeApp,
+  projectKey,
+  type Session,
+  type TestAgent,
+} from './helpers.ts';
 
 /** Solo mode via REST (REQ-1.28, ADR-20). */
 
@@ -10,33 +18,14 @@ let app: FastifyInstance;
 let alice: Session; // project admin and spec author (the solo user)
 let bob: Session; // maintainer
 let key: string;
-
-const bot: AgentActor = {
-  kind: 'agent',
-  agentId: randomUUID(),
-  tokenId: randomUUID(),
-  displayName: 'claude',
-};
-const AGENT = { authorization: 'Bearer test-agent' };
+let bot: TestAgent; // real agent with scope `propose`, authenticated by bearer token
 
 beforeAll(async () => {
-  ({ app } = await makeApp(
-    {},
-    {
-      authResolvers: [
-        async (req) =>
-          req.headers.authorization === AGENT.authorization ? { actor: bot, via: 'bearer' } : null,
-      ],
-    },
-  ));
+  ({ app } = await makeApp());
   alice = await devLogin(app, 'Alice');
   bob = await devLogin(app, 'Bob');
-  setAgentScopeResolver(async (_db, agent) =>
-    agent.agentId === bot.agentId ? 'propose' : undefined,
-  );
 });
 afterAll(async () => {
-  setAgentScopeResolver(null);
   await app.close();
 });
 
@@ -57,6 +46,7 @@ beforeEach(async () => {
   });
   expect(spec.statusCode).toBe(201);
   expect((await call(app, alice, 'POST', `${R()}/submit`, { ifMatch: 1 })).statusCode).toBe(200);
+  bot = await createTestAgent(app, alice, key, 'propose');
 });
 
 describe('approval mode (REST)', () => {
@@ -160,7 +150,7 @@ describe('solo mode approvals (REST)', () => {
     await setMode('solo');
     expectProblem(
       await call(app, null, 'POST', `${R()}/approve`, {
-        headers: AGENT,
+        headers: bot.headers,
         ifMatch: 2,
         body: { override: { reason: 'x' } },
       }),
@@ -168,13 +158,13 @@ describe('solo mode approvals (REST)', () => {
       'HUMAN_APPROVAL_REQUIRED',
     );
     const d = await call(app, null, 'POST', `${P()}/decisions`, {
-      headers: AGENT,
+      headers: bot.headers,
       body: { title: 'Agent idea' },
     });
     expect(d.statusCode).toBe(201);
     expectProblem(
       await call(app, null, 'POST', `${P()}/decisions/ADR-1/accept`, {
-        headers: AGENT,
+        headers: bot.headers,
         ifMatch: 1,
       }),
       403,
