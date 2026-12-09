@@ -27,8 +27,17 @@ Without a `.env` file the defaults are a development setup: `NODE_ENV=developmen
 
 With `SEED_SAMPLE_DATA=true` the app imports, on a database without any project, the project
 `SPECHUB` with all specs from `docs/specs` (SPEC-1, SPEC-2) and then all decisions from
-`docs/decisions` (ADR-1 … ADR-20, in number order, so their requirement links resolve). The
-importing user is the system user "SpecHub Sample". With `DEV_LOGIN=true` every dev-login user
+`docs/decisions` (ADR-1 … ADR-25, in number order, so their requirement links resolve). The
+importing user is the system user "SpecHub Sample". On top of that a traceability demo on SPEC-1,
+written through the regular services (so the audit log shows it): revision 1 (the docs file)
+approved by the second system user "Sample Maintainer", PLAN-1 with eight tasks (mixed statuses,
+dependencies, three with evidence on `example.com`, four requirements uncovered), revision 2
+approved with a changed REQ-1.12 (TASK-5 stale), revision 3 in review with a review request,
+anchored comments (one resolved, one open), two questions (one answered with ADR-26 as
+follow-up, one open and blocking), ADR-27 proposed, ADR-28 rejected and the agent identity
+"Sample Agent" (scope `propose`, no token). The project stays in team mode. Exporting revision 1
+of a spec and the imported decisions reproduces the docs files; for SPEC-1 only the status and
+approval lines of the front matter differ. With `DEV_LOGIN=true` every dev-login user
 becomes maintainer of `SPECHUB` so the data is visible. The import runs once: as soon as any
 project exists it is skipped, so it never touches production data.
 

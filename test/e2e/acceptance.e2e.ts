@@ -172,14 +172,40 @@ describe('fresh installation: sample data (brief, Arbeitsweise step 5)', () => {
     const SP = '/api/v1/projects/SPECHUB';
     const listed = (await call(alice, 'GET', `${SP}/specs`)).json().items as { key: string }[];
     expect(listed.map((s) => s.key).sort()).toEqual(specs.map((s) => s.key).sort());
+    // Each docs file is revision 1 of its spec. The sample demo approves SPEC-1 revision 1
+    // (later superseded), which changes only status and approval lines of the front matter.
+    const approvalLines = /^(status|approved_at|approved_by): .*$/gm;
     for (const f of specs) {
-      const out = await call(alice, 'GET', `${SP}/specs/${f.key}/export`);
+      const out = await call(alice, 'GET', `${SP}/specs/${f.key}/export?revision=1`);
       expect(out.status, f.key).toBe(200);
-      expect(out.text, f.key).toBe(f.text);
+      if (f.key !== 'SPEC-1') {
+        expect(out.text, f.key).toBe(f.text);
+        continue;
+      }
+      expect(out.text.match(approvalLines), f.key).toEqual([
+        'status: Superseded',
+        expect.stringMatching(/^approved_at: \S+/),
+        'approved_by: [Sample Maintainer]',
+      ]);
+      const docLines = f.text.match(approvalLines)!;
+      let i = 0;
+      expect(
+        out.text.replace(approvalLines, () => docLines[i++]!),
+        f.key,
+      ).toBe(f.text);
     }
+    // The demo adds ADRs after the imported ones (proposed or rejected, never accepted).
     const decisions = await call(alice, 'GET', `${SP}/decisions`);
-    expect((decisions.json().items as { key: string }[]).map((d) => d.key).sort()).toEqual(
-      adrs.map((d) => d.key).sort(),
+    const items = decisions.json().items as { key: string; status: string }[];
+    const docKeys = new Set(adrs.map((d) => d.key));
+    expect(
+      items
+        .filter((d) => docKeys.has(d.key))
+        .map((d) => d.key)
+        .sort(),
+    ).toEqual([...docKeys].sort());
+    expect(items.filter((d) => !docKeys.has(d.key)).every((d) => d.status !== 'accepted')).toBe(
+      true,
     );
     for (const f of adrs) {
       const out = await call(alice, 'GET', `${SP}/decisions/${f.key}/export`);
