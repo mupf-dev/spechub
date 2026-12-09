@@ -1,11 +1,11 @@
 ---
 id: ADR-17
 title: Compliance catalogs live at workspace level and are subscribed by projects
-status: Proposed
+status: Accepted
 scope: spec
 specs: [SPEC-2]
 requirements: [REQ-2.1, REQ-2.2, REQ-2.3, REQ-2.4]
-decider: null
+decider: mupf-dev
 date: 2026-12-09
 origin: {kind: agent, actor: claude, task: null}
 supersedes: null

@@ -74,16 +74,10 @@ auth; run with curl from outside, results not stored in this repository):
 - Webhooks: a private target address was rejected (`VALIDATION_FAILED`); security headers (CSP,
   HSTS) present.
 
-## 3. Decisions still `Proposed`
+## 3. Decisions
 
-| ADR    | Title                                                                          | Waiting for                                   |
-| ------ | ------------------------------------------------------------------------------ | --------------------------------------------- |
-| ADR-17 | Compliance catalogs live at workspace level and are subscribed by projects     | decision before phase 7                       |
-| ADR-18 | OSCAL as exchange format for catalogs and applicability                        | decision before phase 7                       |
-| ADR-19 | Ship only redistributable catalog content, skeletons for copyrighted standards | decision before phase 7 (legal check for ISO) |
-| ADR-20 | Solo mode – self-approval with recorded override                               | product decision (implemented, opt-in)        |
-
-ADR-1 … ADR-16 are `Accepted`.
+All 20 ADRs are `Accepted` (ADR-1 … ADR-16 on 2026-12-09, ADR-17 … ADR-20 on 2026-12-10 after human
+review). ADR-19 still requires a legal check of the ISO skeleton approach before templates ship.
 
 ## 4. Test numbers
 

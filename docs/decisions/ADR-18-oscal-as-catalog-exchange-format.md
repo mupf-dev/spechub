@@ -1,11 +1,11 @@
 ---
 id: ADR-18
 title: OSCAL as exchange format for catalogs and applicability
-status: Proposed
+status: Accepted
 scope: spec
 specs: [SPEC-2]
 requirements: [REQ-2.7, REQ-2.8]
-decider: null
+decider: mupf-dev
 date: 2026-12-09
 origin: {kind: agent, actor: claude, task: null}
 supersedes: null

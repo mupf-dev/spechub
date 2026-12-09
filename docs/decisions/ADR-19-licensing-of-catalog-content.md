@@ -1,11 +1,11 @@
 ---
 id: ADR-19
 title: Ship only redistributable catalog content, skeletons for copyrighted standards
-status: Proposed
+status: Accepted
 scope: spec
 specs: [SPEC-2]
 requirements: [REQ-2.9]
-decider: null
+decider: mupf-dev
 date: 2026-12-09
 origin: {kind: agent, actor: claude, task: null}
 supersedes: null
