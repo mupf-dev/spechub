@@ -65,11 +65,11 @@ build box/CI.
 
 | Task  | Title                                                      | Requirements | Status |
 | ----- | ---------------------------------------------------------- | ------------ | ------ |
-| T-5.1 | Agent identities, tokens (hash, expiry, revoke), scopes    | REQ-1.17     | Todo   |
-| T-5.2 | REST completeness check against UI features, OpenAPI test  | REQ-1.19     | Todo   |
-| T-5.3 | Verify MCP SDK line and transport/auth docs; update ADR-11 | REQ-1.20     | Todo   |
-| T-5.4 | MCP server with all tools, descriptions, error hints       | REQ-1.20     | Todo   |
-| T-5.5 | Context bundle (service, REST, MCP, UI copy button)        | REQ-1.21     | Todo   |
+| T-5.1 | Agent identities, tokens (hash, expiry, revoke), scopes    | REQ-1.17     | Done   |
+| T-5.2 | REST completeness check against UI features, OpenAPI test  | REQ-1.19     | Done   |
+| T-5.3 | Verify MCP SDK line and transport/auth docs; update ADR-11 | REQ-1.20     | Done   |
+| T-5.4 | MCP server with all tools, descriptions, error hints       | REQ-1.20     | Done   |
+| T-5.5 | Context bundle (service, REST, MCP, UI copy button)        | REQ-1.21     | Done   |
 
 ## Phase 6 – Webhooks, operations, sample data, hardening
 
