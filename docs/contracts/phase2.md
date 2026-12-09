@@ -111,3 +111,13 @@ server side. The UI is written to tolerate both readings where noted.
    "maintainer+ or creator" rule. An optional `createdBy` would let the UI hide it.
 6. **List endpoints** `GET .../decisions` and `GET .../specs/:spec/external-refs` are assumed to
    return `{ items, nextCursor }`; trace endpoints return the plain objects from the service.
+7. **Traceability UX additions** (docs/ux/traceability-ux.md, B1/B2/B5, additive):
+   `DecisionSummary.excerpt` (plain text, first paragraph or first list item of `decision`,
+   ≤ 280 characters, `…` when cut; empty without text).
+   `GET /api/v1/projects/:key/decisions/:adr/trace` → `DecisionTrace = { decision, specs:
+[{ key, title, latestApprovedRevision }], requirements: [{ key, spec, priority, text,
+revision, state }], tasks: TraceTask[] }` (`project.read`; specs = linked specs plus the
+   specs of linked requirements). Search: a query that is exactly one key
+   (`SPEC|REQ|AC|ADR|TASK|PLAN-…`, case-insensitive) returns that object first, then the
+   full-text hits; hit types `criterion` and `plan` exist only for such exact matches and are
+   valid values of `types`.

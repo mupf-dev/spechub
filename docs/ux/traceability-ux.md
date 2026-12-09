@@ -28,18 +28,18 @@ with `--network host`):
 Screenshots were taken in light (1600 px) and dark (1280 px) mode; the ten most telling ones
 are in [`shots/`](shots/). File names below refer to them.
 
-| Shot | What it shows |
-|---|---|
-| `01-spec-top-light-1600.png` | spec page, sidebar with 18 decisions as one flat list |
-| `02-spec-req-trace-light-1600.png` | `?req=REQ-1.8` opened: the trace panel is not visible |
-| `05-spec-draft-r3-dark-1280.png` | draft r3 with trace open: same, heading hidden under the top bar |
-| `04-spec-coverage-dark-1280.png` | coverage tab: no decisions, bare task keys, full texts repeated |
-| `06-decisions-tab-dark-1280.png` | decisions tab, "Verknüpfungen" column with up to 7 bare chips |
-| `21-full-decision-light-1280.png` | ADR-15 detail: links as 3 bare chips at the very bottom |
-| `22-full-task-light-1280.png` | TASK-2: "Entscheidungen: Keine." although 14 project-wide ADRs apply |
-| `13-task-removed-req-light-1600.png` | TASK-5: REQ-1.26 removed, still rendered as a normal link |
-| `10-plan-light-1600.png` | plan board: REQ references as plain text, stale banner chips not links |
-| `15-search-req-light-1600.png` | search "REQ-1.8": "Keine Treffer" |
+| Shot                                 | What it shows                                                          |
+| ------------------------------------ | ---------------------------------------------------------------------- |
+| `01-spec-top-light-1600.png`         | spec page, sidebar with 18 decisions as one flat list                  |
+| `02-spec-req-trace-light-1600.png`   | `?req=REQ-1.8` opened: the trace panel is not visible                  |
+| `05-spec-draft-r3-dark-1280.png`     | draft r3 with trace open: same, heading hidden under the top bar       |
+| `04-spec-coverage-dark-1280.png`     | coverage tab: no decisions, bare task keys, full texts repeated        |
+| `06-decisions-tab-dark-1280.png`     | decisions tab, "Verknüpfungen" column with up to 7 bare chips          |
+| `21-full-decision-light-1280.png`    | ADR-15 detail: links as 3 bare chips at the very bottom                |
+| `22-full-task-light-1280.png`        | TASK-2: "Entscheidungen: Keine." although 14 project-wide ADRs apply   |
+| `13-task-removed-req-light-1600.png` | TASK-5: REQ-1.26 removed, still rendered as a normal link              |
+| `10-plan-light-1600.png`             | plan board: REQ references as plain text, stale banner chips not links |
+| `15-search-req-light-1600.png`       | search "REQ-1.8": "Keine Treffer"                                      |
 
 ## 1. Findings
 
@@ -87,12 +87,12 @@ and/or code.
 
 The same question "which decisions apply here?" gets different answers:
 
-| Place | Rule today | Project-wide ADRs? | Status filter |
-|---|---|---|---|
-| Spec sidebar "Entscheidungen" (`getSpecTrace`) | linked to the spec **or** one of its REQs | only if linked to this spec | none (all statuses) |
-| Trace panel (`getRequirementTrace`) | linked to this REQ | no | none |
-| Task page (`getTaskTrace`) | linked to one of the task's REQs | **no** | none |
-| Context bundle (REQ-1.21) | accepted, related to REQs **+ all project-wide** | yes | accepted |
+| Place                                          | Rule today                                       | Project-wide ADRs?          | Status filter       |
+| ---------------------------------------------- | ------------------------------------------------ | --------------------------- | ------------------- |
+| Spec sidebar "Entscheidungen" (`getSpecTrace`) | linked to the spec **or** one of its REQs        | only if linked to this spec | none (all statuses) |
+| Trace panel (`getRequirementTrace`)            | linked to this REQ                               | no                          | none                |
+| Task page (`getTaskTrace`)                     | linked to one of the task's REQs                 | **no**                      | none                |
+| Context bundle (REQ-1.21)                      | accepted, related to REQs **+ all project-wide** | yes                         | accepted            |
 
 - Evidence: `22-full-task-light-1280.png` shows "Entscheidungen – Keine." for TASK-2, while
   the agent bundle for the same task contains the 14 accepted project-wide ADRs (ADR-1 … ADR-16 without ADR-7, ADR-15). The human sees
@@ -172,11 +172,11 @@ The same question "which decisions apply here?" gets different answers:
 
 ## 2. Design principles for traceability in SpecHub
 
-1. **No bare key.** Every reference is a *RefChip*: type colour, key, short title, status.
-   Hover or keyboard focus shows a *peek* with the first lines. The key alone is only used
+1. **No bare key.** Every reference is a _RefChip_: type colour, key, short title, status.
+   Hover or keyboard focus shows a _peek_ with the first lines. The key alone is only used
    where the title is already adjacent (page headings).
 2. **One relation model, one panel.** Requirement, decision and task use the same
-   *Verknüpfungen* panel with the same section order:
+   _Verknüpfungen_ panel with the same section order:
    Spec/Anforderung → Akzeptanzkriterien → Entscheidungen → Aufgaben → Nachweise.
    What the agent gets in the context bundle, the human sees in this panel.
 3. **Status is part of the link.** Accepted is solid, proposed is dashed, superseded is
@@ -204,14 +204,14 @@ the same names). Existing permission rules (ADR-8, phase-2 link rules) are uncha
 
 ### Backend additions (small, additive)
 
-| ID | Change | Used by | Prio |
-|---|---|---|---|
-| B1 | `DecisionSummary.excerpt: string` – plain-text first paragraph (or first list item block) of `decision`, Markdown stripped, max 280 chars, `…` when cut. Additive in REST, MCP output and OpenAPI. | P1.1, P1.2, P1.5 | P1 |
-| B2 | `GET /api/v1/projects/:key/decisions/:adr/trace` → `DecisionTrace = { decision: DecisionSummary, specs: { key, title, latestApprovedRevision: number \| null }[], requirements: { key, spec, priority, text, revision, state: 'current' \| 'removed' \| 'draft_only' }[], tasks: TraceTask[] }`. `state`: `current` = in latest approved revision; `removed` = in an earlier approved revision but not the latest; `draft_only` = only in drafts. `text`/`revision` from the latest revision containing it. `tasks` = all tasks linking any of these requirements (same `tasksLinking`). Core `getDecisionTrace(ctx, projectKey, adrKey)`, permission `project.read`. MCP tool not required this round. | P1.4 | P1 |
-| B3 | `RequirementTrace` gains `latestApprovedRevision: number \| null` and `state: 'current' \| 'removed' \| 'draft_only'` (same meaning as B2). Optional query `?revision=n`: texts and criteria from revision n (404 if REQ not in n). | P1.2, P1.6 | P1 |
-| B4 | `TraceTask` gains `evidenceItems: { type: EvidenceType; url: string; label: string \| null }[]` (keep `evidence: number`). Also `plan: string`. | P1.2 | P1 |
-| B5 | Search: if the trimmed query matches `^(SPEC\|REQ\|AC\|ADR\|TASK\|PLAN)-\d+(\.\d+){0,2}$` (case-insensitive), return the exact object as first hit (`rank` max), then normal full-text hits. Add hit types `criterion` (points to spec + anchor) and `plan` only for exact matches. | P1.7 | P1 |
-| B6 | `GET …/specs/:spec/trace` gains nothing; the UI joins `requirements[].decisions` with `decisions[]` (status, title, excerpt from B1). Project-wide decisions are loaded client-side via existing `GET …/decisions?scope=project&status=accepted`. | P1.3, P1.5 | – |
+| ID  | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Used by          | Prio |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | ---- |
+| B1  | `DecisionSummary.excerpt: string` – plain-text first paragraph (or first list item block) of `decision`, Markdown stripped, max 280 chars, `…` when cut. Additive in REST, MCP output and OpenAPI.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | P1.1, P1.2, P1.5 | P1   |
+| B2  | `GET /api/v1/projects/:key/decisions/:adr/trace` → `DecisionTrace = { decision: DecisionSummary, specs: { key, title, latestApprovedRevision: number \| null }[], requirements: { key, spec, priority, text, revision, state: 'current' \| 'removed' \| 'draft_only' }[], tasks: TraceTask[] }`. `state`: `current` = in latest approved revision; `removed` = in an earlier approved revision but not the latest; `draft_only` = only in drafts. `text`/`revision` from the latest revision containing it. `tasks` = all tasks linking any of these requirements (same `tasksLinking`). Core `getDecisionTrace(ctx, projectKey, adrKey)`, permission `project.read`. MCP tool not required this round. | P1.4             | P1   |
+| B3  | `RequirementTrace` gains `latestApprovedRevision: number \| null` and `state: 'current' \| 'removed' \| 'draft_only'` (same meaning as B2). Optional query `?revision=n`: texts and criteria from revision n (404 if REQ not in n).                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | P1.2, P1.6       | P1   |
+| B4  | `TraceTask` gains `evidenceItems: { type: EvidenceType; url: string; label: string \| null }[]` (keep `evidence: number`). Also `plan: string`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | P1.2             | P1   |
+| B5  | Search: if the trimmed query matches `^(SPEC\|REQ\|AC\|ADR\|TASK\|PLAN)-\d+(\.\d+){0,2}$` (case-insensitive), return the exact object as first hit (`rank` max), then normal full-text hits. Add hit types `criterion` (points to spec + anchor) and `plan` only for exact matches.                                                                                                                                                                                                                                                                                                                                                                                                                     | P1.7             | P1   |
+| B6  | `GET …/specs/:spec/trace` gains nothing; the UI joins `requirements[].decisions` with `decisions[]` (status, title, excerpt from B1). Project-wide decisions are loaded client-side via existing `GET …/decisions?scope=project&status=accepted`.                                                                                                                                                                                                                                                                                                                                                                                                                                                       | P1.3, P1.5       | –    |
 
 Everything else uses existing endpoints: `GET …/specs/:spec/trace`, `…/requirements/:req/trace`,
 `…/specs/:spec/coverage`, `…/tasks?spec=`, `…/tasks/:task/trace`, `…/decisions?…`,
@@ -230,17 +230,17 @@ plan stale banner, dependency lists on the task page.
 **Look.** `[ADR-15 · Stale-Regeln ✓]` – key in mono, title truncated to ~28 chars
 (full title in `aria-label`), status glyph + colour:
 
-| Kind/state | Style | Text (sr-only and peek) |
-|---|---|---|
-| ADR accepted | solid border `--accent`, ✓ | „Angenommen“ |
-| ADR proposed | dashed border, ◌ | „Vorgeschlagen – noch nicht verbindlich“ |
-| ADR superseded | struck-through key, muted, `→ ADR-n` | „Abgelöst durch {key}“ |
-| ADR rejected | muted, ✕ (hidden in REQ strips by default) | „Abgelehnt“ |
-| TASK todo/in_progress/blocked/in_review/done | left bar in task status colour (same as board) | existing status labels |
-| TASK stale | amber dot | „veraltet“ |
-| REQ/AC removed | red strike-through | „In r{n} entfernt“ |
-| REQ draft only | dotted border | „Nur im Entwurf r{n}“ |
-| Evidence | type icon (existing `EvidenceTypeTag`) | label or host of URL |
+| Kind/state                                   | Style                                          | Text (sr-only and peek)                  |
+| -------------------------------------------- | ---------------------------------------------- | ---------------------------------------- |
+| ADR accepted                                 | solid border `--accent`, ✓                     | „Angenommen“                             |
+| ADR proposed                                 | dashed border, ◌                               | „Vorgeschlagen – noch nicht verbindlich“ |
+| ADR superseded                               | struck-through key, muted, `→ ADR-n`           | „Abgelöst durch {key}“                   |
+| ADR rejected                                 | muted, ✕ (hidden in REQ strips by default)     | „Abgelehnt“                              |
+| TASK todo/in_progress/blocked/in_review/done | left bar in task status colour (same as board) | existing status labels                   |
+| TASK stale                                   | amber dot                                      | „veraltet“                               |
+| REQ/AC removed                               | red strike-through                             | „In r{n} entfernt“                       |
+| REQ draft only                               | dotted border                                  | „Nur im Entwurf r{n}“                    |
+| Evidence                                     | type icon (existing `EvidenceTypeTag`)         | label or host of URL                     |
 
 Colours only via existing custom properties (`--accent`, `--ok`, `--danger`,
 `--warn-border`, `--fg-muted`), verified in light and dark mode; status is never colour-only
@@ -271,6 +271,7 @@ referenced via `aria-describedby`.
 `ref.notFound` „{key} nicht gefunden“.
 
 **Acceptance criteria.**
+
 - Given the decisions tab, when it renders ADR-7, then the links column shows chips with
   key **and** title for SPEC-1 and each REQ, sorted numerically (REQ-1.3 before REQ-1.11).
 - Given a requirement linked to a proposed ADR, when the spec page renders, then the ADR chip
@@ -289,9 +290,10 @@ spec page (REQ), decision page (ADR, P1.4) and task page (TASK, replaces the "En
 sub-list in `LinkedRequirements`).
 
 **Layout on the spec page.**
+
 - `.spec-layout` becomes `minmax(0,1fr) 22rem` when the panel is open (16 rem otherwise).
 - The panel is `position: sticky; top: <topbar height + 0.5rem>; max-height: calc(100vh - …);
-  overflow: auto` and rendered **first** in the aside (above Review), so it is always in
+overflow: auto` and rendered **first** in the aside (above Review), so it is always in
   view next to the requirement. Review / decisions / revisions stay below.
 - ≤ 1100 px: the panel becomes a right drawer (overlay, 26 rem, `role="dialog"`,
   `aria-modal="false"`), page content stays scrollable.
@@ -304,11 +306,11 @@ sub-list in `LinkedRequirements`).
 1. Header: RefChip of the subject (no link for itself), priority/status, revision line:
    „Stand r2 (zuletzt freigegeben)“; if the page shows another revision:
    „Angezeigt wird r3 (Entwurf). Verknüpfungen beziehen sich auf r2.“
-2. *Anforderung* (REQ: text collapsed to 4 lines with „mehr“; ADR/TASK: list of REQ chips with
+2. _Anforderung_ (REQ: text collapsed to 4 lines with „mehr“; ADR/TASK: list of REQ chips with
    first line of text).
-3. *Akzeptanzkriterien*: AC chips with coverage status per AC (from coverage view), each
+3. _Akzeptanzkriterien_: AC chips with coverage status per AC (from coverage view), each
    with the tasks that link it.
-4. *Entscheidungen*, grouped:
+4. _Entscheidungen_, grouped:
    - „Verknüpft (angenommen)“ – each: RefChip + excerpt (B1), 2 lines.
    - „Vorgeschlagen“ – dashed chips + excerpt; badge „nicht verbindlich“.
    - „Gilt projektweit“ – accepted, scope project, **not** already listed; collapsed by
@@ -316,9 +318,9 @@ sub-list in `LinkedRequirements`).
    - „Abgelöst / abgelehnt“ – collapsed, count only.
    - Actions (contributor+): „Entscheidung vorschlagen“ (existing propose path),
      P2: „Bestehende verknüpfen …“ (P2.2).
-5. *Aufgaben*: task chips with status, stale, plan; done tasks first sorted by status
+5. _Aufgaben_: task chips with status, stale, plan; done tasks first sorted by status
    (in_review, in_progress, blocked, todo, done).
-6. *Nachweise*: flattened `evidenceItems` (B4) of those tasks: type icon, label/URL (external
+6. _Nachweise_: flattened `evidenceItems` (B4) of those tasks: type icon, label/URL (external
    link, `rel="noopener noreferrer"`), task chip. Empty: „Noch kein Nachweis.“
 
 **Data.** REQ: `requirementTrace` (+B3, +B4) and coverage (already cached on spec page) for AC
@@ -326,6 +328,7 @@ status; project-wide via `decisions?scope=project&status=accepted`. TASK: `taskT
 (+project-wide list). ADR: B2.
 
 **Edge states.**
+
 - Superseded ADR in "Verknüpft": shown in the „Abgelöst / abgelehnt“ group with
   „→ ADR-n“ chip; if the successor is not linked to this REQ, a hint
   „Nachfolger ADR-n ist nicht mit REQ-x verknüpft“ (contributor+ sees „verknüpfen“ in P2).
@@ -357,6 +360,7 @@ returns focus to the requirement heading button. The URL keeps `?req=` (shareabl
 Rename `trace.title` usages; `spec.traceOpen` becomes „Verknüpfungen von {key} anzeigen (l)“.
 
 **Acceptance criteria.**
+
 - Given SPEC-1 scrolled to REQ-1.11, when the user clicks the REQ-1.11 key, then the panel
   is visible in the viewport next to REQ-1.11 without scrolling, and REQ-1.11 stays visible.
 - Given the panel is open, when the user presses `Esc` with focus in the main content, then
@@ -403,6 +407,7 @@ not in the shown content: `REQ-1.26 (in r2 entfernt) ← ADR-5, TASK-5`. Hidden 
 `spec.orphans.hint` „Diese Anforderungen gibt es in r{n} nicht mehr. Entscheidungen und Aufgaben bitte lösen oder umstellen.“
 
 **Acceptance criteria.**
+
 - Given REQ-1.14 linked to ADR-8 (accepted) and ADR-20 (proposed), then the strip shows
   ADR-8 solid and ADR-20 dashed with „Vorgeschlagen“ in its accessible name.
 - Given a rejected ADR linked to REQ-x, then it is not shown in the strip.
@@ -414,6 +419,7 @@ not in the shown content: `REQ-1.26 (in r2 entfernt) ← ADR-5, TASK-5`. Hidden 
 ### P1.4 Decision page: "Betrifft" on top + Verknüpfungen panel
 
 **What changes in `DecisionPage`.**
+
 - Header `dl.meta` gets a row **„Betrifft“**: spec chips + REQ chips (with titles, numeric
   sort) – max 6, then „+{n} weitere“. Scope row reads „Projektweit – gilt für alle Specs“ or
   „Spec-bezogen“.
@@ -439,6 +445,7 @@ not in the shown content: `REQ-1.26 (in r2 entfernt) ← ADR-5, TASK-5`. Hidden 
 `decision.editLinksTitle` „Verknüpfungen bearbeiten“.
 
 **Acceptance criteria.**
+
 - Given ADR-15, then above the fold at 1280×900 the user sees „Betrifft: SPEC-1, REQ-1.9 …,
   REQ-1.11 …“ (numeric order) and, in the aside, TASK-3 with its status.
 - Given ADR-5 linking REQ-1.26 removed in r2, then the REQ-1.26 chip shows „In r2 entfernt“.
@@ -448,6 +455,7 @@ not in the shown content: `REQ-1.26 (in r2 entfernt) ← ADR-5, TASK-5`. Hidden 
 ### P1.5 Scope and status made consistent (spec sidebar, task page)
 
 **What changes.**
+
 - Spec sidebar „Entscheidungen“ (`SpecPage`) becomes grouped with counts, compact rows
   (chip + title, one line, ellipsis):
   „Spec-bezogen (n)“, „Projektweit (n)“, „Vorgeschlagen (n)“, „Abgelöst / abgelehnt (n)“
@@ -465,6 +473,7 @@ not in the shown content: `REQ-1.26 (in r2 entfernt) ← ADR-5, TASK-5`. Hidden 
 `task.contextHint` „Entspricht dem Kontext für Agenten“.
 
 **Acceptance criteria.**
+
 - Given TASK-2 linking only REQ-1.8 (no ADR linked) and 14 accepted project-wide ADRs, then
   the task page shows „Keine verknüpfte Entscheidung.“ **and** „Gilt projektweit (14)“.
 - Given SPEC-2, then the sidebar lists the project-wide accepted ADRs under „Projektweit“.
@@ -483,6 +492,7 @@ not in the shown content: `REQ-1.26 (in r2 entfernt) ← ADR-5, TASK-5`. Hidden 
 `task.textsFrom` „Texte aus r{n}“.
 
 **Acceptance criteria.**
+
 - Given TASK-5 linking REQ-1.26 (removed in r2), then the requirement block shows the removed
   style and label, and its link does not pretend the REQ exists (opens the spec with the
   orphan block focused, `#orphans`).
@@ -501,6 +511,7 @@ not in the shown content: `REQ-1.26 (in r2 entfernt) ← ADR-5, TASK-5`. Hidden 
 `search.group.criterion` „Akzeptanzkriterien“.
 
 **Acceptance criteria.**
+
 - Given the query `REQ-1.8` (also `req-1.8`), then the first result is REQ-1.8 and `Enter`
   opens SPEC-1 with the Verknüpfungen panel for REQ-1.8.
 - Given `ADR-15`, `TASK-2`, `AC-1.8.2`, then each is the first result.
@@ -508,13 +519,13 @@ not in the shown content: `REQ-1.26 (in r2 entfernt) ← ADR-5, TASK-5`. Hidden 
 
 ### P1.8 Keyboard flow and vocabulary
 
-| Key | Context | Action |
-|---|---|---|
-| `j` / `k` | spec content | focus next / previous requirement key button (scrolls into view) |
-| `l` | spec content, task page, decision page | toggle Verknüpfungen panel for focused/active object |
-| `Esc` | panel open | close panel, focus back to origin |
-| `Enter` | on a chip | open target |
-| (focus 600 ms) | on a chip | peek |
+| Key            | Context                                | Action                                                           |
+| -------------- | -------------------------------------- | ---------------------------------------------------------------- |
+| `j` / `k`      | spec content                           | focus next / previous requirement key button (scrolls into view) |
+| `l`            | spec content, task page, decision page | toggle Verknüpfungen panel for focused/active object             |
+| `Esc`          | panel open                             | close panel, focus back to origin                                |
+| `Enter`        | on a chip                              | open target                                                      |
+| (focus 600 ms) | on a chip                              | peek                                                             |
 
 Register in `useShortcuts` (shows in `?` overlay). Strings:
 `shortcuts.nextReq` „Nächste Anforderung“, `shortcuts.prevReq` „Vorherige Anforderung“,
@@ -686,3 +697,37 @@ Abdeckung  Revision [r2 ▾]  (•) Liste ( ) Matrix   Filter: [ohne Entscheidun
   [`capture-shots.mjs`](capture-shots.mjs) seeding (approve r1, plan + 5 tasks, r2 removes
   REQ-1.26) as fixture.
 - Every new string goes to `de.ts` and `en.ts` (type check enforces it, ADR-5).
+
+## 7. Implementation notes (P1 round)
+
+Implemented: B1–B5 and P1.1–P1.8. P2/P3 are not part of this round.
+
+- **Keyboard: `j` / `J` instead of `j` / `k`.** Since phase 5, `k` copies the agent context
+  ("Kontext für Agenten kopieren") on spec and task pages. Requirement navigation therefore
+  uses `j` (next) and `J` = Shift+j (previous). `[`/`]` were rejected: on German keyboards
+  they need AltGr, which the shortcut handler ignores (Ctrl/Alt are reserved). The `?` overlay
+  lists `j`, `⇧ j` („Umschalt + j“) and `l`; `l` toggles the Verknüpfungen panel on spec,
+  task and decision pages; `Esc` closes the spec panel from anywhere and returns focus to the
+  requirement key.
+- **Components.** `components/refs.tsx` (`RefChip`, peek card, `DecisionChips`, `TaskChips`),
+  `components/LinksPanel.tsx` (`RequirementLinksPanel`, `DecisionLinksPanel`,
+  `DecisionGroupsView`); pure helpers in `lib/refs.ts` (chip model, routes, excerpt) and
+  `lib/links.ts` (decision groups, bundle consistency, strip, orphans, `j`/`J`).
+  `pages/spec/TracePanel.tsx` stays as thin wrapper.
+- **One rule for applicable decisions.** Linked accepted + accepted project-wide
+  (`decisions?scope=project&status=accepted`), the same rule as the context bundle; a Vitest
+  test checks task page groups against the bundle rule. Linked project-wide decisions appear
+  once, under their link status.
+- **Spec sidebar** order: Spec-bezogen, Projektweit (expanded), Vorgeschlagen, Abgelöst /
+  abgelehnt (collapsed).
+- **Decision page**: „Betrifft“ uses `GET …/decisions/:adr/trace`; the aside shows affected
+  requirements, „Auswirkung“, tasks and evidence. Criteria counts per affected requirement are
+  not shown (B2 has no criteria; not worth an extra request per requirement).
+- **Board cards** are now a `div` with the task link plus requirement chips (no nested links);
+  the chips of the active card are in the tab order.
+- **Search**: the exact key hit is rendered as group „Schlüssel“ with „Gehe zu {key}“; ADR/TASK
+  status is not in the hit payload, so the chip there shows key and title only.
+- **Fixes outside the concept**: response schemas for the solo-mode fields (`approvalMode`,
+  approval details) and the approve route, which `main` was missing (type check/OpenAPI test).
+- **Screenshots** after the round: [`shots/after/`](shots/after/); `capture-shots.mjs` with
+  `AFTER=1 ONLY_AFTER=1` takes them and checks the P1 acceptance criteria (PASS/FAIL lines).
