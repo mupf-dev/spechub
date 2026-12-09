@@ -36,11 +36,11 @@ build box/CI.
 
 | Task  | Title                                                                    | Requirements     | Status |
 | ----- | ------------------------------------------------------------------------ | ---------------- | ------ |
-| T-2.1 | Decision service (ADR lifecycle, options, supersede, origin) + REST + UI | REQ-1.7, REQ-1.8 | Todo   |
-| T-2.2 | Links decision ↔ spec/requirement, scope; bidirectional navigation       | REQ-1.8          | Todo   |
-| T-2.3 | ADR Markdown export/import                                               | REQ-1.22         | Todo   |
-| T-2.4 | Full-text search (tsvector, GIN) over specs, criteria, decisions, tasks  | REQ-1.23         | Todo   |
-| T-2.5 | External references on specs (and tasks in phase 4)                      | REQ-1.24         | Todo   |
+| T-2.1 | Decision service (ADR lifecycle, options, supersede, origin) + REST + UI | REQ-1.7, REQ-1.8 | Done   |
+| T-2.2 | Links decision ↔ spec/requirement, scope; bidirectional navigation       | REQ-1.8          | Done   |
+| T-2.3 | ADR Markdown export/import                                               | REQ-1.22         | Done   |
+| T-2.4 | Full-text search (tsvector, GIN) over specs, criteria, decisions, tasks  | REQ-1.23         | Done   |
+| T-2.5 | External references on specs (and tasks in phase 4)                      | REQ-1.24         | Done   |
 
 ## Phase 3 – Review and approval, questions, audit log
 
