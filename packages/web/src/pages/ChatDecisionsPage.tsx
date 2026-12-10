@@ -82,11 +82,11 @@ export function ChatDecisionsPage() {
   const busy = confirm.isPending || discard.isPending || all.isPending;
 
   return (
-    <section>
+    <section className="detail-page list-page">
       <nav className="crumbs" aria-label={t('nav.breadcrumb')}>
         <Link to="/projects">{t('nav.projects')}</Link> / {t('chat.title')}
       </nav>
-      <h1>{t('chat.title')}</h1>
+      <h1 className="page-title">{t('chat.title')}</h1>
       <p className="muted">
         {t('chat.intro')} <Link to="/mandates">{t('mandates.link')}</Link>
       </p>

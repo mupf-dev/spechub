@@ -25,17 +25,16 @@ export function AgentPage() {
   if (agent.error) return <ErrorBox error={agent.error} onRetry={() => void agent.refetch()} />;
   const a = agent.data;
   return (
-    <section>
+    <section className="detail-page">
       <nav className="crumbs" aria-label={t('nav.breadcrumb')}>
         <Link to="/agents">{t('nav.agents')}</Link> / {a.name}
       </nav>
       <div className="page-head">
-        <h1>
-          {a.name} <span className="badge actor-agent">{t('actor.agent')}</span>{' '}
-          <AgentStatus agent={a} />
+        <h1 className="page-title">
+          <span className="title-key">{t('actor.agent')}</span> {a.name} <AgentStatus agent={a} />
         </h1>
       </div>
-      <dl className="meta">
+      <dl className="meta facts">
         <dt>{t('agents.id')}</dt>
         <dd>
           <code>{a.id}</code>

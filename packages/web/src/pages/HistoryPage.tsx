@@ -23,14 +23,14 @@ export function HistoryPage() {
   );
 
   return (
-    <section>
+    <section className="detail-page">
       <nav className="crumbs" aria-label={t('nav.breadcrumb')}>
         <Link to="/projects">{t('nav.projects')}</Link> /{' '}
         <Link to={`/projects/${encodeURIComponent(key)}`}>{key}</Link> /{' '}
         {back ? <Link to={back}>{rest}</Link> : <code>{rest}</code>} / {t('history.title')}
       </nav>
       <div className="page-head">
-        <h1>
+        <h1 className="page-title">
           {t('history.heading', { object: rest })} <span className="muted small">{objectType}</span>
         </h1>
         {back && (

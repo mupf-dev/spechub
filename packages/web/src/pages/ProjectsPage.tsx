@@ -2,9 +2,11 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
+import type { ProjectView } from '../api/types';
 import { ErrorBox, Loading, roleLabel } from '../components/common';
 import { useShortcuts } from '../components/shortcuts';
 import { formatDate, t } from '../i18n';
+import { initials } from '../lib/shell';
 
 export function ProjectsPage() {
   const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects });
@@ -20,9 +22,9 @@ export function ProjectsPage() {
   useShortcuts([{ keys: 'n', label: 'shortcuts.newProject', run: () => setCreating(true) }], []);
 
   return (
-    <section>
+    <section className="detail-page list-page">
       <div className="page-head">
-        <h1>{t('projects.title')}</h1>
+        <h1 className="page-title">{t('projects.title')}</h1>
         <button type="button" onClick={() => setCreating((c) => !c)} aria-expanded={creating}>
           {t('projects.new')}
         </button>
@@ -34,36 +36,75 @@ export function ProjectsPage() {
         (projects.data.items.length === 0 ? (
           <p className="muted">{t('projects.none')}</p>
         ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>{t('projects.key')}</th>
-                <th>{t('projects.name')}</th>
-                <th>{t('projects.description')}</th>
-                <th>{t('projects.myRole')}</th>
-                <th>{t('projects.created')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {projects.data.items.map((p) => (
-                <tr key={p.key}>
-                  <td>
-                    <Link to={`/projects/${encodeURIComponent(p.key)}`}>
-                      <code>{p.key}</code>
-                    </Link>
-                  </td>
-                  <td>
-                    <Link to={`/projects/${encodeURIComponent(p.key)}`}>{p.name}</Link>
-                  </td>
-                  <td className="clip">{p.description}</td>
-                  <td>{p.myRole ? roleLabel(p.myRole) : '–'}</td>
-                  <td>{formatDate(p.createdAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ul className="project-cards plain">
+            {projects.data.items.map((p) => (
+              <ProjectCard key={p.key} p={p} />
+            ))}
+          </ul>
         ))}
     </section>
+  );
+}
+
+/** Project as a card: initials, name, key, role, description and counts (design C). */
+function ProjectCard({ p }: { p: ProjectView }) {
+  // Same cache keys as the sidebar counters and the project overview.
+  const specs = useQuery({
+    queryKey: ['specs', p.key, false],
+    queryFn: () => api.specs(p.key, false),
+    staleTime: 30_000,
+  });
+  const decisions = useQuery({
+    queryKey: ['decisions', p.key, {}],
+    queryFn: () => api.decisions(p.key, {}),
+    staleTime: 30_000,
+  });
+  const plans = useQuery({
+    queryKey: ['plans', p.key, '', false],
+    queryFn: () => api.plans(p.key, {}),
+    staleTime: 30_000,
+  });
+  const path = `/projects/${encodeURIComponent(p.key)}`;
+  const stale = plans.data?.filter((x) => x.stale).length ?? 0;
+  const stat = (n: number | undefined, label: string) => (
+    <span className="pc-stat">
+      <b>{n ?? '–'}</b> {label}
+    </span>
+  );
+  return (
+    <li className="project-card">
+      <div className="pc-head">
+        <span className="proj-avatar" aria-hidden="true">
+          {initials(p.name)}
+        </span>
+        <span className="pc-title">
+          <Link to={path} className="pc-name">
+            {p.name}
+          </Link>
+          <span className="muted small">
+            <code>{p.key}</code>
+            {p.myRole && ` · ${roleLabel(p.myRole)}`}
+          </span>
+        </span>
+      </div>
+      {p.description && <p className="pc-desc clamp2">{p.description}</p>}
+      <p className="pc-stats">
+        {stat(specs.data?.items.length, t('project.tab.specs'))}
+        {stat(decisions.data?.items.length, t('project.tab.decisions'))}
+        {stat(plans.data?.length, t('project.tab.plans'))}
+        {stale > 0 && (
+          <span className="badge st-stale">
+            <span className="badge-glyph" aria-hidden="true">
+              !
+            </span>
+            {t('overview.stale', { n: stale })}
+          </span>
+        )}
+      </p>
+      <p className="muted small pc-foot">
+        {t('projects.created')} {formatDate(p.createdAt)}
+      </p>
+    </li>
   );
 }
 

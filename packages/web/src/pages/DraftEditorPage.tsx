@@ -178,9 +178,9 @@ function Editor({
         <Link to={`${base}?revision=${r.number}`}>{view.key}</Link> / {t('editor.title')}
       </nav>
       <div className="page-head sticky">
-        <h1>
-          <code>{view.key}</code> {view.title} <span className="muted">r{r.number}</span>{' '}
-          <StatusBadge status={r.status} />
+        <h1 className="page-title editor-title">
+          <span className="title-key">{view.key}</span> {view.title}{' '}
+          <span className="rev-pill">r{r.number}</span> <StatusBadge status={r.status} />
         </h1>
         <div className="actions">
           <span className="muted small" role="status">

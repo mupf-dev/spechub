@@ -14,11 +14,11 @@ export const myReviewsQuery = {
 export function MyReviewsPage() {
   const reviews = useQuery(myReviewsQuery);
   return (
-    <section>
+    <section className="detail-page list-page">
       <nav className="crumbs" aria-label={t('nav.breadcrumb')}>
         <Link to="/projects">{t('nav.projects')}</Link> / {t('myReviews.title')}
       </nav>
-      <h1>{t('myReviews.title')}</h1>
+      <h1 className="page-title">{t('myReviews.title')}</h1>
       {reviews.isPending && <Loading />}
       <ErrorBox error={reviews.error} onRetry={() => void reviews.refetch()} />
       {reviews.data && reviews.data.length === 0 && <p className="muted">{t('myReviews.none')}</p>}

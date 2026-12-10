@@ -3415,3 +3415,221 @@ form.audit-filter button {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ------------------------------------------------------------------ remaining pages (design C) */
+/* Project list, reviews, chat decisions, agents, mandates, diff, history, draft editor. */
+.detail-page > .page-head,
+.detail-page > .crumbs,
+.detail-page > h1,
+.detail-page > p.muted {
+  margin: 0;
+}
+.detail-page > .page-head h1,
+.detail-page > .page-head h1.page-title {
+  margin: 0;
+}
+.list-page > .table,
+.list-page > ul.plain {
+  margin: 0;
+}
+
+/* Project list as cards */
+ul.project-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+}
+ul.project-cards > li.project-card {
+  position: relative;
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-2);
+}
+.project-card:focus-within {
+  box-shadow: var(--focus-ring), var(--shadow-2);
+}
+.pc-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.pc-title {
+  display: grid;
+  min-width: 0;
+  line-height: 1.3;
+}
+.pc-name {
+  font: var(--weight-bold) var(--text-md) / var(--lh-md) var(--font-sans);
+  color: var(--fg);
+}
+/* The whole card is the link target; the name link stays the accessible one. */
+.pc-name::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-lg);
+}
+.pc-name:focus-visible {
+  outline: none;
+}
+.pc-desc {
+  margin: 0;
+  color: var(--fg-muted);
+}
+.pc-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+.pc-stat b {
+  color: var(--fg);
+  font-size: var(--text-md);
+}
+.pc-stats .badge {
+  margin: 0;
+}
+.pc-foot {
+  margin: 0;
+}
+
+/* Chat decisions and question lists as cards */
+ul.chat-decisions {
+  display: grid;
+  gap: var(--space-3);
+}
+ul.chat-decisions > li.card {
+  margin: 0;
+}
+blockquote.quote {
+  border-left-color: var(--st-review-solid);
+  background: var(--surface-2);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  padding: var(--space-2) var(--space-4);
+}
+.question-list > li {
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  padding: var(--space-2) var(--space-4);
+}
+.connect-help {
+  margin-top: var(--space-4);
+}
+
+/* Diff: blocks with a coloured left edge, texts in soft wells */
+.diff .summary {
+  display: block;
+  margin: 0;
+  color: var(--fg-muted);
+}
+.diff .meta-row .rev-pill {
+  text-decoration: none;
+}
+.diff-block {
+  border-left: 4px solid transparent;
+}
+.diff-block.change-added {
+  border-left-color: var(--st-approved-solid);
+}
+.diff-block.change-removed {
+  border-left-color: var(--st-removed-solid);
+}
+.diff-block.change-changed {
+  border-left-color: var(--st-stale-solid);
+}
+.diff-block.spec-section {
+  padding-left: var(--space-5);
+}
+.spec-section .diff-block {
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface-2);
+  border-radius: var(--radius-md);
+}
+.change-added.badge {
+  --st-fg: var(--st-approved-fg);
+  --st-bg: var(--st-approved-bg);
+  --st-solid: var(--st-approved-solid);
+}
+.change-removed.badge {
+  --st-fg: var(--st-removed-fg);
+  --st-bg: var(--st-removed-bg);
+  --st-solid: var(--st-removed-solid);
+}
+.change-changed.badge,
+.change-criteria.badge {
+  --st-fg: var(--st-stale-fg);
+  --st-bg: var(--st-stale-bg);
+  --st-solid: var(--st-stale-solid);
+}
+pre.text {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--lh-base);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+}
+.textdiff .cols {
+  gap: var(--space-3);
+}
+
+/* Draft editor: sticky header on the paper background, sections as cards */
+.editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.editor > .crumbs {
+  margin: 0;
+}
+.editor .page-head.sticky {
+  top: var(--topbar-h);
+  margin: 0 calc(-1 * var(--space-2));
+  padding: var(--space-2);
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  backdrop-filter: blur(6px);
+  border-bottom: 0;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+h1.editor-title {
+  font-size: var(--text-xl);
+  line-height: var(--lh-xl);
+  margin: 0;
+}
+.spec-section.edit {
+  margin: 0;
+}
+.criterion.edit {
+  border-top: 0;
+  padding: var(--space-3);
+  margin: var(--space-2) 0;
+  background: var(--surface-2);
+  border-radius: var(--radius-md);
+}
+.md-editor {
+  border-color: var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.md-preview {
+  border-radius: var(--radius-md);
+}
+
+@media (max-width: 700px) {
+  ul.project-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .textdiff .cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

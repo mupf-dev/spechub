@@ -25,11 +25,11 @@ export function MandatesPage() {
     queryFn: () => api.mandates().then((p) => p.items),
   });
   return (
-    <section>
+    <section className="detail-page list-page">
       <nav className="crumbs" aria-label={t('nav.breadcrumb')}>
         <Link to="/projects">{t('nav.projects')}</Link> / {t('mandates.title')}
       </nav>
-      <h1>{t('mandates.title')}</h1>
+      <h1 className="page-title">{t('mandates.title')}</h1>
       <p className="muted">{t('mandates.intro')}</p>
       <GrantForm />
       <h2>{t('mandates.mine')}</h2>

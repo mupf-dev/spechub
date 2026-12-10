@@ -33,7 +33,10 @@ export function DiffPage() {
         <Link to={base}>{spec}</Link> / {t('diff.title')}
       </nav>
       <div className="page-head">
-        <h1>{t('diff.heading', { spec, from, to })}</h1>
+        <h1 className="page-title">
+          <span className="title-key">{spec}</span> {t('diff.title')}
+          <span className="sr-only"> – {t('diff.heading', { spec, from, to })}</span>
+        </h1>
         <label className="inline">
           <input
             type="checkbox"
@@ -43,30 +46,35 @@ export function DiffPage() {
           {t('diff.changesOnly')}
         </label>
       </div>
-      <p className="muted small">
-        <Link to={`${base}?revision=${from}`}>r{from}</Link> →{' '}
-        <Link to={`${base}?revision=${to}`}>r{to}</Link>
+      <p className="meta-row">
+        <Link className="rev-pill" to={`${base}?revision=${from}`}>
+          r{from}
+        </Link>
+        <span aria-hidden="true">→</span>
+        <Link className="rev-pill" to={`${base}?revision=${to}`}>
+          r{to}
+        </Link>
       </p>
     </>
   );
 
   if (!valid)
     return (
-      <section>
+      <section className="detail-page diff">
         {head}
         <p className="alert error">{t('diff.invalid')}</p>
       </section>
     );
   if (diff.isPending)
     return (
-      <section>
+      <section className="detail-page diff">
         {head}
         <Loading />
       </section>
     );
   if (diff.error)
     return (
-      <section>
+      <section className="detail-page diff">
         {head}
         <ErrorBox error={diff.error} onRetry={() => void diff.refetch()} />
       </section>
@@ -81,7 +89,7 @@ export function DiffPage() {
   };
 
   return (
-    <section className="diff">
+    <section className="detail-page diff">
       {head}
       <p className="summary">
         {t('diff.summary', {

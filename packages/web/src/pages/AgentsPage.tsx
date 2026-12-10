@@ -70,9 +70,9 @@ export function AgentsPage() {
     .sort((a, b) => a.name.localeCompare(b.name));
 
   return (
-    <section>
+    <section className="detail-page list-page">
       <div className="page-head">
-        <h1>{t('agents.title')}</h1>
+        <h1 className="page-title">{t('agents.title')}</h1>
         {allowed && (
           <button type="button" onClick={() => setCreating((c) => !c)} aria-expanded={creating}>
             {t('agents.new')} <kbd>n</kbd>

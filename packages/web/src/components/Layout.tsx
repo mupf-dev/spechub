@@ -70,7 +70,6 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
       // storage unavailable
     }
   }, [routeProject, lastProject]);
-  const projectKey = routeProject ?? lastProject;
 
   const reviews = useQuery(myReviewsQuery);
   const reviewCount = reviews.data?.filter((r) => !r.approvedByMe).length ?? 0;
@@ -79,6 +78,8 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
   const adminProjects = useAdminProjects();
   const showAgents = mayManageAgents(me, adminProjects.adminKeys);
   const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects, staleTime: 60_000 });
+  // Route project, else the last visited one, else the first visible project.
+  const projectKey = routeProject ?? lastProject ?? projects.data?.items[0]?.key ?? null;
   const project = useQuery({
     queryKey: ['project', projectKey ?? ''],
     queryFn: () => api.project(projectKey!),
