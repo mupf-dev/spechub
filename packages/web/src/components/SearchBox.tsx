@@ -6,6 +6,7 @@ import { api } from '../api/client';
 import { t } from '../i18n';
 import { flattenGroups, groupHits, hitPath, isSearchable, snippetParts } from '../lib/search';
 import { ErrorBox, Loading } from './common';
+import { Icon } from './icons';
 import { RefChip } from './refs';
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -87,7 +88,8 @@ export const SearchBox = forwardRef<HTMLInputElement>(function SearchBox(_props,
   const showPanel = open && q.trim().length > 0;
 
   return (
-    <div className="searchbox">
+    <div className="searchbox" role="search">
+      <Icon name="search" />
       <input
         ref={ref}
         type="search"
@@ -108,6 +110,7 @@ export const SearchBox = forwardRef<HTMLInputElement>(function SearchBox(_props,
         onBlur={() => setOpen(false)}
         onKeyDown={onKeyDown}
       />
+      <kbd aria-hidden="true">/</kbd>
       {showPanel && (
         // Mouse down must not blur the input before the click is handled.
         <div className="search-panel" onMouseDown={(e) => e.preventDefault()}>

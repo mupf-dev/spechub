@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { ErrorBox, Loading } from '../components/common';
+import { Icon } from '../components/icons';
 import { t } from '../i18n';
 import { passwordIssue, PASSWORD_MIN_LENGTH, type AccountLinkPage } from '../lib/accounts';
 
@@ -27,7 +28,10 @@ export function AccountLinkPage({ link }: { link: AccountLinkPage }) {
 
   return (
     <main id="main" className="login">
-      <h1>SpecHub</h1>
+      <h1 className="login-brand">
+        <Icon name="logo" size={30} />
+        SpecHub
+      </h1>
       <h2>{title}</h2>
       {link.token === '' && <p className="alert">{t('account.linkMissing')}</p>}
       {info.isPending && link.token !== '' && <Loading />}

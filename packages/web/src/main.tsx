@@ -5,6 +5,7 @@ import { ApiError } from './api/client';
 import { App } from './App';
 import { initLocale } from './i18n';
 import { applyTheme, loadTheme } from './lib/theme';
+import './styles/tokens.css';
 import './styles.css';
 
 initLocale();

@@ -57,7 +57,13 @@ export const scopeLabel = (s: DecisionScope) => t(`scope.${s}` as const);
 export const coverageLabel = (s: CoverageStatus) => t(`coverage.${s}` as const);
 
 export function DecisionStatusBadge({ status }: { status: DecisionStatus }) {
-  return <span className={`badge dstatus-${status}`}>{decisionStatusLabel(status)}</span>;
+  const st = {
+    accepted: 'st-approved',
+    proposed: 'st-draft',
+    superseded: 'st-draft',
+    rejected: 'st-removed',
+  }[status];
+  return <span className={`badge dstatus-${status} ${st}`}>{decisionStatusLabel(status)}</span>;
 }
 
 /** Shows the problem as 412 conflict prompt with a reload button, otherwise as error box. */
@@ -84,8 +90,28 @@ export function ConflictOrError({
   return <ErrorBox error={error} />;
 }
 
-export function StatusBadge({ status }: { status: RevisionStatus }) {
-  return <span className={`badge status-${status}`}>{statusLabel(status)}</span>;
+const REVISION_LOOK: Record<RevisionStatus, { st: string; glyph: string }> = {
+  approved: { st: 'st-approved', glyph: '✓' },
+  draft: { st: 'st-draft', glyph: '' },
+  in_review: { st: 'st-review', glyph: '◔' },
+  superseded: { st: 'st-draft', glyph: '→' },
+  rejected: { st: 'st-removed', glyph: '✕' },
+};
+
+/** Revision status as pill: text + glyph + tint (never colour only); `label` is appended. */
+export function StatusBadge({ status, label }: { status: RevisionStatus; label?: string }) {
+  const look = REVISION_LOOK[status] ?? { st: '', glyph: '' };
+  return (
+    <span className={`badge status-${status} ${look.st}`}>
+      {look.glyph && (
+        <span className="badge-glyph" aria-hidden="true">
+          {look.glyph}
+        </span>
+      )}
+      {statusLabel(status)}
+      {label && ` ${label}`}
+    </span>
+  );
 }
 
 export function ChangeBadge({ change }: { change: ChangeKind | 'criteria' }) {

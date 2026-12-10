@@ -296,14 +296,17 @@ function Collapsible({ source }: { source: string }) {
 
 type Shell = {
   title: string;
+  /** Key of the subject (REQ/ADR/TASK): shown large under the eyebrow „Verknüpfungen“. */
+  subject?: string;
   onClose?: () => void;
   children: ReactNode;
+  footer?: ReactNode;
   className?: string;
   /** Drawer mode (≤ 1100 px on the spec page): dialog semantics, non-modal. */
   drawer?: boolean;
 };
 
-function PanelShell({ title, onClose, children, className, drawer }: Shell) {
+function PanelShell({ title, subject, onClose, children, footer, className, drawer }: Shell) {
   return (
     <section
       className={`links-panel card${className ? ` ${className}` : ''}`}
@@ -311,15 +314,27 @@ function PanelShell({ title, onClose, children, className, drawer }: Shell) {
       role={drawer ? 'dialog' : undefined}
       aria-modal={drawer ? false : undefined}
     >
-      <div className="section-head">
-        <h2 id="links-title" tabIndex={-1}>
-          {title}
-        </h2>
+      <div className="lp-top">
+        {subject ? (
+          <h2 id="links-title" tabIndex={-1} className="lp-title">
+            <span className="sr-only">{title}</span>
+            <span className="lp-eyebrow" aria-hidden="true">
+              {t('links.eyebrow')}
+            </span>
+            <span className="lp-subject" aria-hidden="true">
+              {subject}
+            </span>
+          </h2>
+        ) : (
+          <h2 id="links-title" tabIndex={-1}>
+            {title}
+          </h2>
+        )}
         <span className="spacer" />
         {onClose && (
           <button
             type="button"
-            className="ghost icon"
+            className="ghost icon icon-btn"
             aria-label={t('common.close')}
             title={`${t('common.close')} (Esc)`}
             onClick={onClose}
@@ -328,7 +343,8 @@ function PanelShell({ title, onClose, children, className, drawer }: Shell) {
           </button>
         )}
       </div>
-      {children}
+      <div className="lp-body">{children}</div>
+      {footer && <div className="lp-foot">{footer}</div>}
     </section>
   );
 }
@@ -367,23 +383,38 @@ export function RequirementLinksPanel({
   const latest = d?.latestApprovedRevision ?? null;
   const groups = d ? decisionGroups(d.decisions, projectWide.data?.items ?? []) : null;
   return (
-    <PanelShell title={t('links.panelTitle', { key: req })} onClose={onClose} drawer={drawer}>
+    <PanelShell
+      title={t('links.panelTitle', { key: req })}
+      subject={req}
+      onClose={onClose}
+      drawer={drawer}
+      footer={
+        <span className="lp-hint">
+          <kbd>j</kbd> / <kbd>J</kbd> {t('links.hintNext')} · <kbd>Esc</kbd> {t('common.close')}
+        </span>
+      }
+    >
       {trace.isPending && <Skeleton />}
       <ErrorBox error={trace.error} onRetry={() => void trace.refetch()} />
       {d && groups && (
         <>
           <div className="lp-head">
-            <RefChip
-              project={project}
-              refKey={d.key}
-              kind="req"
-              noLink
-              peek={false}
-              state={d.state === 'current' ? null : d.state}
-              revision={d.state === 'draft_only' ? d.revision : latest}
-            />
-            <span className={`badge prio-${d.priority}`}>{priorityLabel(d.priority)}</span>
-            {covRow && <CoverageDot status={covRow.status} withLabel />}
+            {d.state !== 'current' && (
+              <RefChip
+                project={project}
+                refKey={d.key}
+                kind="req"
+                noLink
+                peek={false}
+                state={d.state}
+                revision={d.state === 'draft_only' ? d.revision : latest}
+              />
+            )}
+            <span className={`badge prio prio-${d.priority}`}>{priorityLabel(d.priority)}</span>
+            {covRow && <CoverageDot status={covRow.status} pill />}
+            {d.state === 'current' && (
+              <span className="lp-rev">{t('links.revisionNote', { n: d.revision })}</span>
+            )}
           </div>
           {d.state === 'removed' && latest !== null && (
             <p className="alert warn small" role="note">
@@ -394,9 +425,6 @@ export function RequirementLinksPanel({
             <p className="alert warn small" role="note">
               {t('links.draftOnlyReq', { key: d.key, n: d.revision })}
             </p>
-          )}
-          {d.state === 'current' && (
-            <p className="muted small">{t('links.revisionNote', { n: d.revision })}</p>
           )}
           {d.state === 'current' &&
             shownRevision !== undefined &&
@@ -480,7 +508,7 @@ export function DecisionLinksPanel({
   const d = trace.data;
   const impact = d ? impactSummary(d.tasks) : null;
   return (
-    <PanelShell title={t('links.panelTitle', { key: adr })} onClose={onClose}>
+    <PanelShell title={t('links.panelTitle', { key: adr })} subject={adr} onClose={onClose}>
       {trace.isPending && <Skeleton />}
       <ErrorBox error={trace.error} onRetry={() => void trace.refetch()} />
       {d && impact && (
@@ -524,21 +552,31 @@ export function DecisionLinksPanel({
   );
 }
 
-/** Coverage status as dot (+ label); the label is the accessible text. */
+/**
+ * Coverage status as mark (+ label): the mark differs in shape per status (dashed ring, half,
+ * full, ringed dot), never colour only; the label is the accessible text. `pill` puts it on
+ * a tinted background (requirement head).
+ */
 export function CoverageDot({
   status,
   withLabel,
+  pill,
 }: {
   status: CoverageView['requirements'][number]['status'];
   withLabel?: boolean;
+  pill?: boolean;
 }) {
+  const label = coverageLabel(status);
   return (
-    <span className="cov-inline" title={coverageLabel(status)}>
-      <span className={`cov-dot cov-${status}`} aria-hidden="true" />
-      {withLabel ? (
-        <span className="small">{coverageLabel(status)}</span>
+    <span
+      className={`cov cov-inline cov-${status}${pill ? ' cov-pill' : ''}`}
+      title={t('spec.strip.coverage', { status: label })}
+    >
+      <span className="cov-mark" aria-hidden="true" />
+      {withLabel || pill ? (
+        <span className="cov-label">{label}</span>
       ) : (
-        <span className="sr-only">{coverageLabel(status)}</span>
+        <span className="sr-only">{label}</span>
       )}
     </span>
   );

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { ErrorBox, Loading } from '../components/common';
+import { Icon } from '../components/icons';
 import { t } from '../i18n';
 
 export function LoginPage() {
@@ -14,7 +15,10 @@ export function LoginPage() {
 
   return (
     <main id="main" className="login">
-      <h1>SpecHub</h1>
+      <h1 className="login-brand">
+        <Icon name="logo" size={30} />
+        SpecHub
+      </h1>
       <p className="muted">{t('auth.intro')}</p>
       {config.isPending && <Loading />}
       {local && <LocalLoginForm setupRequired={config.data?.setupRequired ?? false} />}

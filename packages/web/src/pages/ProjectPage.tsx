@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../api/client';
@@ -116,6 +116,14 @@ function SpecsTab({ project }: { project: ProjectView }) {
   const [archived, setArchived] = useState(false);
   const [creating, setCreating] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  // „Neu → Spec“ in the top bar links here with ?create=1.
+  const [params, setParams] = useSearchParams();
+  const createParam = params.get('create') === '1';
+  useEffect(() => {
+    if (!createParam) return;
+    if (canWrite(project.myRole)) setCreating(true);
+    setParams({}, { replace: true });
+  }, [createParam, project.myRole, setParams]);
   const specs = useQuery({
     queryKey: ['specs', key, archived],
     queryFn: () => api.specs(key, archived),

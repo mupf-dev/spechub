@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { ErrorBox, Loading, roleLabel } from '../components/common';
@@ -9,6 +9,14 @@ import { formatDate, t } from '../i18n';
 export function ProjectsPage() {
   const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects });
   const [creating, setCreating] = useState(false);
+  // „Neu → Projekt“ in the top bar links here with ?create=1.
+  const [params, setParams] = useSearchParams();
+  const createParam = params.get('create') === '1';
+  useEffect(() => {
+    if (!createParam) return;
+    setCreating(true);
+    setParams({}, { replace: true });
+  }, [createParam, setParams]);
   useShortcuts([{ keys: 'n', label: 'shortcuts.newProject', run: () => setCreating(true) }], []);
 
   return (

@@ -34,6 +34,7 @@ import { DecisionChips, RefChip, TaskChips } from '../components/refs';
 import { useShortcuts } from '../components/shortcuts';
 import { formatDate, t } from '../i18n';
 import { anchorDomId, anchorKey, groupThreads, parseAnchorKey } from '../lib/anchors';
+import { coverageSummary, coveredPercent } from '../lib/coverage';
 import { historyPath, revisionObjectId, specObjectId } from '../lib/audit';
 import { nextRequirement, orphanLinks, sidebarGroups, stripModel } from '../lib/links';
 import { isSolo } from '../lib/review';
@@ -41,6 +42,7 @@ import { CoveragePanel } from './spec/CoveragePanel';
 import { ExternalRefs } from './spec/ExternalRefs';
 import { QuestionsPanel } from './spec/QuestionsPanel';
 import { ReviewPanel } from './spec/ReviewPanel';
+import { SpecSummary } from './spec/SpecSummary';
 import { proposePath } from './spec/TracePanel';
 
 /** True while the media query matches (drawer layout of the Verknüpfungen panel). */
@@ -111,6 +113,16 @@ export function SpecPage() {
     queryFn: () => api.tasks(key, { spec }),
   });
   const projectWide = useQuery(projectWideQuery(key));
+  // Same cache keys as the plans tab (spec filter) and the questions panel.
+  const plans = useQuery({
+    queryKey: ['plans', key, spec, false],
+    queryFn: () => api.plans(key, { spec }),
+  });
+  const questions = useQuery({
+    queryKey: ['questions', key, spec],
+    queryFn: () => api.questions(key, { spec }),
+  });
+  const [allCriteria, setAllCriteria] = useState(false);
   const drawer = useMedia('(max-width: 1100px)');
   const [announce, setAnnounce] = useState('');
   const [showResolved, setShowResolved] = useState(false);
@@ -315,66 +327,109 @@ export function SpecPage() {
   };
 
   const panelOpen = !!reqParam && specView === 'content';
+  const enc = encodeURIComponent;
+  const newerDraft = (revisions.data?.items ?? [])
+    .filter((x) => x.number > r.number && (x.status === 'draft' || x.status === 'in_review'))
+    .sort((a, b) => b.number - a.number)[0];
+  const selectView = (vw: 'content' | 'coverage') => {
+    setView(vw);
+    document.getElementById(`spec-tab-${vw}`)?.focus();
+  };
+  const openQuestions = () => {
+    setView('content');
+    requestAnimationFrame(() => {
+      const h = document.getElementById('questions-title');
+      h?.scrollIntoView({ block: 'start' });
+      h?.focus();
+    });
+  };
   return (
-    <section className={`spec-layout${panelOpen ? ' links-open' : ''}`}>
+    <section className="spec-page">
       <p className="sr-only" aria-live="polite">
         {announce}
       </p>
-      <div className="spec-main">
+      <header className="page-head-c">
         <nav className="crumbs" aria-label={t('nav.breadcrumb')}>
-          <Link to="/projects">{t('nav.projects')}</Link> /{' '}
-          <Link to={`/projects/${encodeURIComponent(key)}`}>{key}</Link> / <code>{s.key}</code>
+          <Link to="/projects">{t('nav.projects')}</Link>
+          <span className="sep" aria-hidden="true">
+            /
+          </span>
+          <Link to={`/projects/${enc(key)}`}>{key}</Link>
+          <span className="sep" aria-hidden="true">
+            /
+          </span>
+          <Link to={`/projects/${enc(key)}`}>{t('project.tab.specs')}</Link>
+          <span className="sep" aria-hidden="true">
+            /
+          </span>
+          <span aria-current="page">{s.key}</span>
         </nav>
-        <header className="spec-head">
-          <h1>
-            <code>{s.key}</code> {s.title}
-            {isSolo(project.data) && (
-              <span className="badge solo" title={t('spec.soloModeHelp')}>
-                {t('spec.soloMode')}
+        <h1 className="page-title">
+          <span className="title-key">{s.key}</span> {s.title}
+          {isSolo(project.data) && (
+            <span className="badge solo" title={t('spec.soloModeHelp')}>
+              {t('spec.soloMode')}
+            </span>
+          )}
+        </h1>
+        <div className="meta-row">
+          <StatusBadge status={r.status} />
+          <span className="rev-pill" title={t('spec.revision')}>
+            r{r.number}
+          </span>
+          {s.archived && <span className="badge archived">{t('spec.archived')}</span>}
+          {r.approvedAt ? (
+            <span className="meta">
+              {t('spec.approvedOn', { date: formatDate(r.approvedAt) })}
+              {r.approvedBy.length > 0 && (
+                <>
+                  {' '}
+                  {t('spec.by')} <b>{r.approvedBy.join(', ')}</b>
+                </>
+              )}
+            </span>
+          ) : (
+            <span className="meta">
+              {t('spec.author')} <ActorName name={r.author} kind={r.authorKind} />
+            </span>
+          )}
+          {r.basedOn !== null && (
+            <>
+              <span className="dot" aria-hidden="true">
+                ·
               </span>
-            )}
-          </h1>
-          <dl className="meta">
-            <dt>{t('spec.owner')}</dt>
-            <dd>{s.owner || '–'}</dd>
-            <dt>{t('spec.tags')}</dt>
-            <dd>
-              {s.tags.length
-                ? s.tags.map((tag) => (
-                    <span key={tag} className="tag">
-                      {tag}
-                    </span>
-                  ))
-                : '–'}
-            </dd>
-            <dt>{t('spec.revision')}</dt>
-            <dd>
-              r{r.number} <StatusBadge status={r.status} />
-              {s.archived && <span className="badge archived">{t('spec.archived')}</span>}
-            </dd>
-            <dt>{t('spec.author')}</dt>
-            <dd>
-              <ActorName name={r.author} kind={r.authorKind} />
-            </dd>
-            {r.basedOn !== null && (
-              <>
-                <dt>{t('spec.basedOn')}</dt>
-                <dd>
-                  <Link to={`${base}?revision=${r.basedOn}`}>r{r.basedOn}</Link>
-                </dd>
-              </>
-            )}
-            {r.approvedAt && (
-              <>
-                <dt>{t('spec.approvedAt')}</dt>
-                <dd>
-                  {formatDate(r.approvedAt)}
-                  {r.approvedBy.length > 0 && ` – ${r.approvedBy.join(', ')}`}
-                </dd>
-              </>
-            )}
-          </dl>
-        </header>
+              <span className="meta">
+                {t('spec.basedOn')} <Link to={`${base}?revision=${r.basedOn}`}>r{r.basedOn}</Link>
+              </span>
+            </>
+          )}
+          <span className="dot" aria-hidden="true">
+            ·
+          </span>
+          <span className="meta">
+            {t('spec.owner')} <b>{s.owner || '–'}</b>
+          </span>
+          {newerDraft && (
+            <>
+              <span className="dot" aria-hidden="true">
+                ·
+              </span>
+              <Link className="meta-link" to={`${base}?revision=${newerDraft.number}`}>
+                <StatusBadge status={newerDraft.status} label={`r${newerDraft.number}`} />{' '}
+                {t('spec.inProgress')}
+              </Link>
+            </>
+          )}
+          {s.tags.length > 0 && (
+            <span className="tags" aria-label={t('spec.tags')}>
+              {s.tags.map((tag) => (
+                <span key={tag} className="tag">
+                  {tag}
+                </span>
+              ))}
+            </span>
+          )}
+        </div>
         {!r.approved && (
           <div className="alert warn" role="note">
             <strong>{t('spec.notApproved')}</strong>{' '}
@@ -389,11 +444,11 @@ export function SpecPage() {
         )}
         {r.baseOutdated && <div className="alert warn">{t('spec.baseOutdated')}</div>}
 
-        <div className="toolbar" role="toolbar" aria-label={t('common.actions')}>
+        <div className="toolbar page-actions" role="toolbar" aria-label={t('common.actions')}>
           {r.status === 'draft' && canWrite(role) && !s.archived && (
             <>
               <Link className="button primary" to={`${base}/revisions/${r.number}/edit`}>
-                {t('spec.edit')} <kbd>e</kbd>
+                {t('spec.editRevision', { n: r.number })} <kbd>e</kbd>
               </Link>
               <button type="button" disabled={busy} onClick={() => run('submit')}>
                 {t('spec.submit')}
@@ -406,16 +461,9 @@ export function SpecPage() {
             </button>
           )}
           {r.status === 'in_review' && isMaintainer(role) && (
-            <>
-              <button
-                type="button"
-                className="danger"
-                disabled={busy}
-                onClick={() => run('reject')}
-              >
-                {t('spec.reject')}
-              </button>
-            </>
+            <button type="button" className="danger" disabled={busy} onClick={() => run('reject')}>
+              {t('spec.reject')}
+            </button>
           )}
           {r.status !== 'draft' && canWrite(role) && !s.archived && (
             <button type="button" disabled={busy} onClick={() => newDraft.mutate()}>
@@ -429,11 +477,16 @@ export function SpecPage() {
           <a className="button" href={api.exportUrl(key, spec, r.number)} download>
             {t('spec.export')}
           </a>
-          <Link className="button" to={historyPath(key, 'spec', specObjectId(key, s.key))}>
+          {r.basedOn !== null && (
+            <Link className="button ghost" to={`${base}/diff?from=${r.basedOn}&to=${r.number}`}>
+              {t('spec.compareWith', { from: r.basedOn, to: r.number })}
+            </Link>
+          )}
+          <Link className="button ghost" to={historyPath(key, 'spec', specObjectId(key, s.key))}>
             {t('history.spec')}
           </Link>
           <Link
-            className="button"
+            className="button ghost"
             to={historyPath(key, 'spec_revision', revisionObjectId(key, s.key, r.number))}
           >
             {t('history.revision', { n: r.number })}
@@ -441,7 +494,7 @@ export function SpecPage() {
           {isMaintainer(role) && !s.archived && (
             <button
               type="button"
-              className="danger"
+              className="ghost danger"
               disabled={busy}
               onClick={() =>
                 window.confirm(t('spec.confirmArchive', { key: s.key })) && archive.mutate(s)
@@ -469,7 +522,7 @@ export function SpecPage() {
           <ErrorBox error={actionError} />
         )}
 
-        <div role="tablist" className="tabs" aria-label={t('spec.views')}>
+        <div role="tablist" className="tabs pill-tabs" aria-label={t('spec.views')}>
           {(['content', 'coverage'] as const).map((vw) => (
             <button
               key={vw}
@@ -481,119 +534,154 @@ export function SpecPage() {
               tabIndex={specView === vw ? 0 : -1}
               onClick={() => setView(vw)}
               onKeyDown={(e) => {
-                if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-                  const next = vw === 'content' ? 'coverage' : 'content';
-                  setView(next);
-                  document.getElementById(`spec-tab-${next}`)?.focus();
-                }
+                if (e.key === 'ArrowRight' || e.key === 'ArrowLeft')
+                  selectView(vw === 'content' ? 'coverage' : 'content');
               }}
             >
               {t(`spec.view.${vw}` as const)}
+              {vw === 'coverage' && coverage.data && (
+                <span className="tab-count">
+                  {coveredPercent(coverageSummary(coverage.data).requirements)} %
+                </span>
+              )}
             </button>
           ))}
         </div>
-        {specView === 'coverage' ? (
-          <div role="tabpanel" id="spec-panel-coverage" aria-labelledby="spec-tab-coverage">
-            <CoveragePanel
-              project={key}
-              spec={spec}
-              latestApproved={s.latestApprovedRevision}
-              revisions={revisions.data?.items}
-              role={role}
-            />
-          </div>
-        ) : (
-          <div role="tabpanel" id="spec-panel-content" aria-labelledby="spec-tab-content">
-            <div className="toolbar small comments-bar">
-              <label className="inline">
-                <input
-                  type="checkbox"
-                  checked={showResolved}
-                  onChange={(e) => setShowResolved(e.target.checked)}
-                />
-                {t('comments.showResolved')}
-              </label>
-              {comments.data && (
-                <span className="muted">
-                  {t('comments.openTotal', {
-                    n: comments.data.filter((th) => !th.resolved).length,
-                  })}
-                </span>
-              )}
-              {mayComment && (
-                <span className="muted">
-                  <kbd>c</kbd> {t('comments.add')}
-                </span>
-              )}
-            </div>
-            <ErrorBox error={comments.error} />
-            <CommentsProvider value={commentsState}>
-              <SpecContentView
-                s={s}
+      </header>
+
+      <SpecSummary
+        project={key}
+        latestApproved={latestApproved}
+        coverage={coverage.data}
+        decisions={trace.data?.decisions}
+        plans={plans.data}
+        questions={questions.data}
+        onCoverage={() => selectView('coverage')}
+        onQuestions={openQuestions}
+      />
+
+      <div className={`spec-layout${panelOpen ? ' links-open' : ''}`}>
+        <div className="spec-main">
+          {specView === 'coverage' ? (
+            <div role="tabpanel" id="spec-panel-coverage" aria-labelledby="spec-tab-coverage">
+              <CoveragePanel
                 project={key}
-                trace={trace.data}
-                coverage={coverage.data}
-                tasks={specTasks.data}
-                activeReq={reqParam}
-                onTrace={toggleLinks}
+                spec={spec}
+                latestApproved={s.latestApprovedRevision}
+                revisions={revisions.data?.items}
+                role={role}
               />
-            </CommentsProvider>
-            <QuestionsPanel project={key} target={{ spec: s }} role={role} />
-            <ExternalRefs project={key} target={{ spec }} role={role} />
-          </div>
-        )}
-      </div>
-      <aside className="spec-side">
-        {panelOpen && (
-          <RequirementLinksPanel
-            key={reqParam}
-            project={key}
-            req={reqParam}
-            shownRevision={r.number}
-            shownStatus={r.status}
-            coverage={coverage.data}
-            canPropose={canWrite(role)}
-            onClose={closeLinks}
-            drawer={drawer}
-          />
-        )}
-        {project.data && (
-          <ReviewPanel
-            project={project.data}
-            s={s}
-            onApproved={async (v) => {
-              await refreshAll(v);
-              navigate(`${base}?revision=${v.revision.number}`, { replace: true });
-            }}
-          />
-        )}
-        <section aria-labelledby="spec-decisions">
-          <div className="section-head">
-            <h2 id="spec-decisions">{t('spec.decisions')}</h2>
-            {canWrite(role) && (
-              <Link className="small" to={proposePath(key, s.key)}>
-                {t('spec.proposeDecision')}
-              </Link>
-            )}
-          </div>
-          <ErrorBox error={trace.error} />
-          {trace.isPending && <Loading />}
-          {trace.data && (
-            <SidebarDecisions
+            </div>
+          ) : (
+            <div role="tabpanel" id="spec-panel-content" aria-labelledby="spec-tab-content">
+              <div className="toolbar small comments-bar">
+                <label className="inline">
+                  <input
+                    type="checkbox"
+                    checked={showResolved}
+                    onChange={(e) => setShowResolved(e.target.checked)}
+                  />
+                  {t('comments.showResolved')}
+                </label>
+                {comments.data && (
+                  <span className="muted">
+                    {t('comments.openTotal', {
+                      n: comments.data.filter((th) => !th.resolved).length,
+                    })}
+                  </span>
+                )}
+                {mayComment && (
+                  <span className="muted">
+                    <kbd>c</kbd> {t('comments.add')}
+                  </span>
+                )}
+                <span className="spacer" />
+                <button
+                  type="button"
+                  className="ghost small"
+                  aria-pressed={allCriteria}
+                  onClick={() => setAllCriteria((v) => !v)}
+                >
+                  {t('spec.allCriteria')}
+                </button>
+              </div>
+              <ErrorBox error={comments.error} />
+              <CommentsProvider value={commentsState}>
+                <SpecContentView
+                  s={s}
+                  project={key}
+                  trace={trace.data}
+                  coverage={coverage.data}
+                  tasks={specTasks.data}
+                  activeReq={reqParam}
+                  onTrace={toggleLinks}
+                  allCriteria={allCriteria}
+                  threads={commentsState.byAnchor}
+                  composing={composing}
+                  hash={location.hash}
+                />
+              </CommentsProvider>
+              <QuestionsPanel project={key} target={{ spec: s }} role={role} />
+              <ExternalRefs project={key} target={{ spec }} role={role} />
+            </div>
+          )}
+        </div>
+        <aside className="spec-side">
+          {panelOpen && (
+            <RequirementLinksPanel
+              key={reqParam}
               project={key}
-              decisions={trace.data.decisions}
-              projectWide={projectWide.data?.items ?? []}
+              req={reqParam}
+              shownRevision={r.number}
+              shownStatus={r.status}
+              coverage={coverage.data}
+              canPropose={canWrite(role)}
+              onClose={closeLinks}
+              drawer={drawer}
             />
           )}
-        </section>
-        <RevisionList
-          base={base}
-          current={r.number}
-          revisions={revisions.data?.items}
-          error={revisions.error}
-          onCompare={(from, to) => navigate(`${base}/diff?from=${from}&to=${to}`)}
-        />
-      </aside>
+          {project.data && (
+            <div className="side-card">
+              <ReviewPanel
+                project={project.data}
+                s={s}
+                onApproved={async (v) => {
+                  await refreshAll(v);
+                  navigate(`${base}?revision=${v.revision.number}`, { replace: true });
+                }}
+              />
+            </div>
+          )}
+          <section className="side-card" aria-labelledby="spec-decisions">
+            <div className="section-head">
+              <h2 id="spec-decisions">{t('spec.decisions')}</h2>
+              {canWrite(role) && (
+                <Link className="small" to={proposePath(key, s.key)}>
+                  {t('spec.proposeDecision')}
+                </Link>
+              )}
+            </div>
+            <ErrorBox error={trace.error} />
+            {trace.isPending && <Loading />}
+            {trace.data && (
+              <SidebarDecisions
+                project={key}
+                decisions={trace.data.decisions}
+                projectWide={projectWide.data?.items ?? []}
+              />
+            )}
+          </section>
+          <div className="side-card">
+            <RevisionList
+              base={base}
+              current={r.number}
+              revisions={revisions.data?.items}
+              error={revisions.error}
+              onCompare={(from, to) => navigate(`${base}/diff?from=${from}&to=${to}`)}
+            />
+          </div>
+        </aside>
+      </div>
     </section>
   );
 }
@@ -670,7 +758,7 @@ function SidebarDecisions({
   );
 }
 
-/** Link strip under a requirement (UX P1.3): decisions, tasks, coverage, evidence. */
+/** Link strip under a requirement (UX P1.3): decisions, tasks, evidence, panel link. */
 function RequirementStrip({
   project,
   spec,
@@ -695,9 +783,9 @@ function RequirementStrip({
   const sameRev = latestApproved !== null && shownRevision === latestApproved;
   const m = stripModel(req, trace, sameRev ? coverage : undefined, [...tasks.values()]);
   return (
-    <div className="req-strip">
+    <div className="req-strip" role="group" aria-label={t('spec.strip.label', { key: req })}>
       <div className="strip-line">
-        <span className="strip-label">↳ {t('spec.strip.decisions')}</span>
+        <span className="strip-label">{t('spec.strip.decisions')}</span>
         <DecisionChips
           project={project}
           items={m.decisions}
@@ -705,25 +793,20 @@ function RequirementStrip({
         />
       </div>
       <div className="strip-line">
+        <span className="strip-label">{t('spec.strip.tasks')}</span>
         {m.coverage ? (
           <>
-            <span className="strip-label">{t('spec.strip.tasks')}</span>
             {m.coverage.tasks.length ? (
               <TaskChips project={project} keys={m.coverage.tasks} tasks={tasks} limit={4} />
             ) : (
-              <span className="muted small">–</span>
+              <span className="muted small">{t('spec.strip.noTask')}</span>
             )}
-            <span className="muted small" aria-hidden="true">
-              ·
+            <span className="strip-meta">
+              <span className="sr-only">
+                {t('spec.strip.coverage', { status: coverageLabel(m.coverage.status) })},{' '}
+              </span>
+              {t('spec.strip.evidence', { n: m.coverage.evidence })}
             </span>
-            <CoverageDot status={m.coverage.status} />
-            <span className="small">
-              {t('spec.strip.coverage', { status: coverageLabel(m.coverage.status) })}
-            </span>
-            <span className="muted small" aria-hidden="true">
-              ·
-            </span>
-            <span className="small">{t('spec.strip.evidence', { n: m.coverage.evidence })}</span>
           </>
         ) : latestApproved !== null && !sameRev ? (
           <Link
@@ -732,10 +815,12 @@ function RequirementStrip({
           >
             {t('spec.strip.coverageOnly', { n: latestApproved })}
           </Link>
-        ) : null}
+        ) : (
+          <span className="muted small">–</span>
+        )}
         <span className="spacer" />
         <button type="button" className="ghost small strip-open" onClick={onOpen}>
-          {t('spec.strip.open')} <kbd>l</kbd> ›
+          {t('spec.strip.open')} <kbd>l</kbd> <span aria-hidden="true">›</span>
         </button>
       </div>
     </div>
@@ -750,6 +835,10 @@ function SpecContentView({
   tasks,
   activeReq,
   onTrace,
+  allCriteria,
+  threads,
+  composing,
+  hash,
 }: {
   s: SpecView;
   project: string;
@@ -758,11 +847,19 @@ function SpecContentView({
   tasks: TaskSummary[] | undefined;
   activeReq: string | null;
   onTrace: (req: string) => void;
+  /** Show the criteria of every requirement (otherwise progressive disclosure). */
+  allCriteria: boolean;
+  threads: Map<string, unknown[]>;
+  composing: string | null;
+  hash: string;
 }) {
   const c = s.content;
   const taskMap = new Map((tasks ?? []).map((x) => [x.key, x] as const));
   const latest = s.latestApprovedRevision;
   const sameRev = latest !== null && s.revision.number === latest;
+  const covReq = new Map(
+    (sameRev ? (coverage?.requirements ?? []) : []).map((r) => [r.key, r] as const),
+  );
   const covAc = new Map(
     (sameRev ? (coverage?.requirements ?? []) : []).flatMap((r) =>
       r.criteria.map((a) => [a.key, a] as const),
@@ -774,81 +871,145 @@ function SpecContentView({
     tasks,
     s.key,
   );
+  // Explicit open/closed choice per requirement; otherwise opened automatically (below).
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  let target = '';
+  try {
+    target = decodeURIComponent(hash.slice(1));
+  } catch {
+    target = '';
+  }
+  const criteriaCount = c.requirements.reduce((n, r) => n + r.criteria.length, 0);
   return (
     <article className="spec-content">
       <Section id="context" title={t('section.context')} body={c.context} />
       <Section id="goals" title={t('section.goals')} body={c.goals} />
       <Section id="nonGoals" title={t('section.nonGoals')} body={c.nonGoals} />
-      <section className="spec-section" aria-labelledby="sec-requirements">
-        <h2 id="sec-requirements">{t('section.requirements')}</h2>
-        <p className="muted small">{t('section.criteriaNested')}</p>
+      <section className="spec-section reqs" aria-labelledby="sec-requirements">
+        <h2 id="sec-requirements" className="doc-h2">
+          {t('section.requirements')}{' '}
+          <span className="doc-h2-note">
+            {t('spec.reqCounts', { r: c.requirements.length, c: criteriaCount })}
+          </span>
+        </h2>
         {c.requirements.length === 0 && <p className="muted empty">{t('common.empty')}</p>}
-        {c.requirements.map((req) => (
-          <div
-            key={req.key}
-            className={`requirement${activeReq === req.key ? ' active' : ''}`}
-            id={req.key}
-            tabIndex={-1}
-            data-anchor={anchorKey({ kind: 'requirement', key: req.key })}
-          >
-            <h3>
-              <button
-                type="button"
-                className="ghost req-key"
-                aria-pressed={activeReq === req.key}
-                aria-label={t('spec.traceOpen', { key: req.key })}
-                title={t('spec.traceOpen', { key: req.key })}
-                onClick={() => onTrace(req.key)}
-              >
-                <code>{req.key}</code>
-              </button>{' '}
-              <span className={`badge prio-${req.priority}`}>{priorityLabel(req.priority)}</span>
-              <CommentMarker anchor={{ kind: 'requirement', key: req.key }} />
-            </h3>
-            <Markdown source={req.text} />
-            <RequirementStrip
-              project={project}
-              spec={s.key}
-              req={req.key}
-              trace={trace}
-              coverage={coverage}
-              tasks={taskMap}
-              shownRevision={s.revision.number}
-              latestApproved={latest}
-              onOpen={() => onTrace(req.key)}
-            />
-            <AnchorThreads anchor={{ kind: 'requirement', key: req.key }} />
-            <div className="criteria" aria-label={t('section.criteria')}>
-              <h4>{t('section.criteria')}</h4>
-              {req.criteria.length === 0 && <p className="muted empty">{t('common.empty')}</p>}
-              {req.criteria.map((ac) => {
-                const cov = covAc.get(ac.key);
-                return (
-                  <div
-                    key={ac.key}
-                    className="criterion"
-                    id={ac.key}
-                    tabIndex={-1}
-                    data-anchor={anchorKey({ kind: 'criterion', key: ac.key })}
+        {c.requirements.map((req) => {
+          const active = activeReq === req.key;
+          const cov = covReq.get(req.key);
+          const acKeys = req.criteria.map((ac) => ac.key);
+          const auto =
+            allCriteria ||
+            active ||
+            acKeys.includes(target) ||
+            acKeys.some((k) => {
+              const ak = anchorKey({ kind: 'criterion', key: k });
+              return composing === ak || (threads.get(ak)?.length ?? 0) > 0;
+            });
+          const open = allCriteria || (toggled[req.key] ?? auto);
+          const acsId = `${req.key}-criteria`;
+          return (
+            <div
+              key={req.key}
+              className={`requirement${active ? ' active' : ''}`}
+              id={req.key}
+              tabIndex={-1}
+              data-anchor={anchorKey({ kind: 'requirement', key: req.key })}
+            >
+              <div className="req-head">
+                <h3>
+                  <button
+                    type="button"
+                    className="ghost req-key"
+                    aria-pressed={active}
+                    aria-label={t('spec.traceOpen', { key: req.key })}
+                    title={t('spec.traceOpen', { key: req.key })}
+                    onClick={() => onTrace(req.key)}
                   >
-                    <div className="crit-head">
-                      <code>{ac.key}</code>
-                      <CommentMarker anchor={{ kind: 'criterion', key: ac.key }} />
-                      {cov && (
-                        <span className="crit-cov">
-                          <CoverageDot status={cov.status} />
-                          <TaskChips project={project} keys={cov.tasks} tasks={taskMap} limit={3} />
-                        </span>
-                      )}
-                    </div>
-                    <Markdown source={ac.text} />
-                    <AnchorThreads anchor={{ kind: 'criterion', key: ac.key }} />
-                  </div>
-                );
-              })}
+                    <code>{req.key}</code>
+                  </button>
+                </h3>
+                <span className={`badge prio prio-${req.priority}`}>
+                  {priorityLabel(req.priority)}
+                </span>
+                {cov && <CoverageDot status={cov.status} withLabel pill />}
+                <span className="spacer" />
+                <CommentMarker anchor={{ kind: 'requirement', key: req.key }} />
+              </div>
+              <Markdown source={req.text} className="req-text" />
+              <RequirementStrip
+                project={project}
+                spec={s.key}
+                req={req.key}
+                trace={trace}
+                coverage={coverage}
+                tasks={taskMap}
+                shownRevision={s.revision.number}
+                latestApproved={latest}
+                onOpen={() => onTrace(req.key)}
+              />
+              <AnchorThreads anchor={{ kind: 'requirement', key: req.key }} />
+              {req.criteria.length === 0 ? (
+                <p className="muted small ac-none">{t('spec.noCriteria')}</p>
+              ) : (
+                <button
+                  type="button"
+                  className="disclosure ac-toggle"
+                  aria-expanded={open}
+                  aria-controls={open ? acsId : undefined}
+                  disabled={allCriteria}
+                  onClick={() => setToggled((m) => ({ ...m, [req.key]: !open }))}
+                >
+                  <span className="disclosure-mark" aria-hidden="true">
+                    {open ? '▾' : '▸'}
+                  </span>
+                  {t('spec.criteriaCount', { n: req.criteria.length })}
+                  {!open && (
+                    <span className="ac-marks">
+                      {req.criteria.map((ac) => {
+                        const st = covAc.get(ac.key)?.status;
+                        return st ? <CoverageDot key={ac.key} status={st} /> : null;
+                      })}
+                    </span>
+                  )}
+                </button>
+              )}
+              {open && req.criteria.length > 0 && (
+                <ol className="criteria" id={acsId} aria-label={t('section.criteria')}>
+                  {req.criteria.map((ac) => {
+                    const acCov = covAc.get(ac.key);
+                    return (
+                      <li
+                        key={ac.key}
+                        className="criterion"
+                        id={ac.key}
+                        tabIndex={-1}
+                        data-anchor={anchorKey({ kind: 'criterion', key: ac.key })}
+                      >
+                        <div className="crit-head">
+                          <code className="ac-key">{ac.key}</code>
+                          <CommentMarker anchor={{ kind: 'criterion', key: ac.key }} />
+                          {acCov && (
+                            <span className="crit-cov">
+                              <CoverageDot status={acCov.status} />
+                              <TaskChips
+                                project={project}
+                                keys={acCov.tasks}
+                                tasks={taskMap}
+                                limit={3}
+                              />
+                            </span>
+                          )}
+                        </div>
+                        <Markdown source={ac.text} className="ac-text" />
+                        <AnchorThreads anchor={{ kind: 'criterion', key: ac.key }} />
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
             </div>
-          </div>
-        ))}
+          );
+        })}
         {orphans.length > 0 && (
           <section
             className="orphans alert warn"
