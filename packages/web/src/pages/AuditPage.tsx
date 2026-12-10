@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { AuditFilter } from '../api/types';
 import { AuditTable } from '../components/audit';
 import { ErrorBox, Loading } from '../components/common';
+import { Crumbs } from '../components/page';
 import { t } from '../i18n';
 import { localToIso } from '../lib/audit';
 import { isMaintainerRole } from '../lib/review';
@@ -63,13 +64,16 @@ export function AuditPage() {
   const entries = audit.data?.pages.flatMap((p) => p.items) ?? [];
 
   return (
-    <section>
-      <nav className="crumbs" aria-label={t('nav.breadcrumb')}>
-        <Link to="/projects">{t('nav.projects')}</Link> /{' '}
-        <Link to={`/projects/${encodeURIComponent(key)}`}>{key}</Link> / {t('audit.title')}
-      </nav>
+    <section className="detail-page audit-page">
+      <Crumbs
+        items={[
+          { label: t('nav.projects'), to: '/projects' },
+          { label: key, to: `/projects/${encodeURIComponent(key)}` },
+          { label: t('audit.title') },
+        ]}
+      />
       <div className="page-head">
-        <h1>{t('audit.title')}</h1>
+        <h1 className="page-title">{t('audit.title')}</h1>
         <div className="actions">
           <a className="button" href={api.auditExportUrl(key, filter, 'csv')} download>
             {t('audit.exportCsv')}

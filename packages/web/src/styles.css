@@ -2170,6 +2170,7 @@ a.ref:hover {
 /* ------------------------------------------------------------------ spec page (design C) */
 .spec-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
 }
 .page-head-c {
@@ -2940,6 +2941,7 @@ ul.lp-reqs .ref-wrap {
    card next to the Verknüpfungen panel, plan board with coloured status columns. */
 .detail-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 .detail-page > .toolbar,
@@ -3240,5 +3242,176 @@ button.menu-item:hover:not(:disabled) {
   }
   dl.meta.facts dd {
     margin-bottom: var(--space-2);
+  }
+}
+
+/* ------------------------------------------------------------------ admin pages (design C) */
+/* Project overview, project tabs, audit, users, account, API keys; mobile polish. */
+.summary.summary-even {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+h2.sum-label a {
+  color: inherit;
+}
+.project-page .lead {
+  margin: 0;
+  max-width: 78ch;
+}
+.project-tabs .tabs {
+  margin-top: 0;
+}
+[role='tabpanel'] > div > p.muted:first-child {
+  max-width: 78ch;
+}
+
+/* Settings-like forms (users, account, API keys, webhooks, project settings) as cards. */
+.form.narrow:not(.card) {
+  max-width: 36rem;
+  padding: var(--space-5) var(--space-6);
+  margin: var(--space-3) 0;
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-2);
+}
+.form.narrow:not(.card) > h2,
+.form.narrow:not(.card) > h3 {
+  margin-top: 0;
+}
+.form input:not([type='checkbox']):not([type='radio']),
+.form select {
+  min-height: 40px;
+}
+.actions-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+}
+dl.meta.facts + * {
+  margin-top: var(--space-4);
+}
+
+/* Audit: filter bar as a card with stacked labels */
+.audit-page .page-head h1 {
+  margin: 0;
+}
+form.audit-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1);
+}
+form.audit-filter label.inline {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--fg-muted);
+}
+form.audit-filter input,
+form.audit-filter select {
+  min-height: 38px;
+  color: var(--fg);
+}
+form.audit-filter button {
+  min-height: 38px;
+}
+.table.audit td {
+  font-size: var(--text-sm);
+}
+.audit-details summary {
+  white-space: nowrap;
+}
+.table.audit tbody tr:hover td {
+  background: var(--surface-2);
+}
+
+/* Mobile polish: compact action rows, summary, peek cards as bottom sheets */
+@media (max-width: 1100px) {
+  .summary.summary-even {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 700px) {
+  .page-actions,
+  .detail-page > .toolbar {
+    gap: var(--space-1-5);
+  }
+  .page-actions > button,
+  .page-actions > .button,
+  .page-actions .more-button,
+  .detail-page > .toolbar > button,
+  .detail-page > .toolbar > .button {
+    min-height: 34px;
+    padding: 0 var(--space-3);
+    font-size: var(--text-xs);
+  }
+  .page-actions kbd,
+  .detail-page > .toolbar kbd {
+    display: none;
+  }
+  .summary,
+  .summary.summary-even {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+  .summary .sum-cov {
+    grid-column: 1 / -1;
+  }
+  .sum-card {
+    padding: var(--space-3) var(--space-4);
+  }
+  .sum-val {
+    font-size: 22px;
+  }
+  .tabs {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+  }
+  .tabs [role='tab'] {
+    flex: none;
+  }
+  .peek {
+    position: fixed;
+    top: auto;
+    bottom: var(--space-3);
+    left: var(--space-3);
+    right: var(--space-3);
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    z-index: 60;
+  }
+  .peek.above {
+    bottom: var(--space-3);
+  }
+  form.audit-filter,
+  .form.narrow:not(.card) {
+    padding: var(--space-4);
+  }
+  form.audit-filter label.inline,
+  form.audit-filter input.short,
+  form.audit-filter input,
+  form.audit-filter select {
+    width: 100%;
+  }
+  .table {
+    display: block;
+    overflow-x: auto;
+  }
+  .meta-row {
+    gap: var(--space-1-5);
+  }
+}
+@media (max-width: 400px) {
+  .summary,
+  .summary.summary-even {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

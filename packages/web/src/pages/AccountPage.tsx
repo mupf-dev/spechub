@@ -17,7 +17,7 @@ export function AccountPage({ me }: { me: Me }) {
         <Link to="/projects">{t('nav.projects')}</Link> / {t('account.title')}
       </nav>
       <h1>{t('account.title')}</h1>
-      <dl className="meta">
+      <dl className="meta facts">
         <dt>{t('auth.name')}</dt>
         <dd>{me.displayName}</dd>
         <dt>{t('auth.email')}</dt>

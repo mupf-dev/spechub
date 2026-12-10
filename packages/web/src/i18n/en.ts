@@ -1009,4 +1009,7 @@ export const en: Catalogue = {
   'common.more': 'More',
   'decision.decidedOn': 'decided on {date}',
   'decision.dated': 'dated {date}',
+  // Design C slice 3: project overview.
+  'overview.specs': '{a} approved, {d} open drafts',
+  'overview.stale': '{n} stale',
 };

@@ -1022,4 +1022,7 @@ export const de = {
   'common.more': 'Mehr',
   'decision.decidedOn': 'entschieden am {date}',
   'decision.dated': 'vom {date}',
+  // Design C slice 3: project overview.
+  'overview.specs': '{a} freigegeben, {d} Entwürfe offen',
+  'overview.stale': '{n} veraltet',
 } satisfies Record<string, string>;

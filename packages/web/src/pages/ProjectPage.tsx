@@ -10,11 +10,13 @@ import {
   type ProjectView,
 } from '../api/types';
 import { ErrorBox, Loading, roleLabel, StatusBadge } from '../components/common';
+import { Crumbs, PageTitle } from '../components/page';
 import { useShortcuts } from '../components/shortcuts';
 import { t } from '../i18n';
 import { chatModeOf, delegationAllowed, effectiveChatMode } from '../lib/chat';
 import { DecisionsTab } from './DecisionsTab';
 import { PlansTab } from './PlansTab';
+import { ProjectOverview } from './ProjectOverview';
 import { ProjectAgentsTab } from './ProjectAgentsTab';
 import { ProjectWebhooksTab } from './ProjectWebhooksTab';
 
@@ -52,58 +54,61 @@ export function ProjectPage() {
   const p = project.data;
 
   return (
-    <section>
-      <nav className="crumbs" aria-label={t('nav.breadcrumb')}>
-        <Link to="/projects">{t('nav.projects')}</Link> / <code>{p.key}</code>
-      </nav>
-      <div className="page-head">
-        <h1>
-          {p.name} <code className="muted">{p.key}</code>
-        </h1>
-        <span className="muted">
-          {t('projects.myRole')}: {p.myRole ? roleLabel(p.myRole) : '–'}
+    <section className="detail-page project-page">
+      <header className="page-head-c">
+        <Crumbs items={[{ label: t('nav.projects'), to: '/projects' }, { label: p.key }]} />
+        <PageTitle objKey={p.key}>{p.name}</PageTitle>
+        <div className="meta-row">
+          <span className="meta">
+            {t('projects.myRole')} <b>{p.myRole ? roleLabel(p.myRole) : '–'}</b>
+          </span>
           {isMaintainer(p.myRole) && (
             <>
-              {' · '}
+              <span className="dot" aria-hidden="true">
+                ·
+              </span>
               <Link to={`/projects/${encodeURIComponent(p.key)}/audit`}>{t('audit.link')}</Link>
             </>
           )}
-        </span>
-      </div>
-      {p.description && <p className="lead">{p.description}</p>}
-      <div role="tablist" className="tabs" aria-label={t('project.tabs')}>
-        {TABS.map((tb) => (
-          <button
-            key={tb}
-            role="tab"
-            type="button"
-            id={`tab-${tb}`}
-            aria-selected={tab === tb}
-            aria-controls={`panel-${tb}`}
-            tabIndex={tab === tb ? 0 : -1}
-            onClick={() => selectTab(tb)}
-            onKeyDown={(e) => {
-              const i = TABS.indexOf(tab);
-              if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-                const next =
-                  TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]!;
-                selectTab(next);
-                document.getElementById(`tab-${next}`)?.focus();
-              }
-            }}
-          >
-            {t(`project.tab.${tb}` as const)}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-        {tab === 'specs' && <SpecsTab project={p} />}
-        {tab === 'plans' && <PlansTab project={p} />}
-        {tab === 'decisions' && <DecisionsTab project={p} />}
-        {tab === 'members' && <MembersTab project={p} />}
-        {tab === 'agents' && <ProjectAgentsTab project={p} />}
-        {tab === 'settings' && <SettingsTab project={p} />}
-        {tab === 'webhooks' && <ProjectWebhooksTab project={p} />}
+        </div>
+        {p.description && <p className="lead">{p.description}</p>}
+      </header>
+      <ProjectOverview project={p.key} />
+      <div className="project-tabs">
+        <div role="tablist" className="tabs" aria-label={t('project.tabs')}>
+          {TABS.map((tb) => (
+            <button
+              key={tb}
+              role="tab"
+              type="button"
+              id={`tab-${tb}`}
+              aria-selected={tab === tb}
+              aria-controls={`panel-${tb}`}
+              tabIndex={tab === tb ? 0 : -1}
+              onClick={() => selectTab(tb)}
+              onKeyDown={(e) => {
+                const i = TABS.indexOf(tab);
+                if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                  const next =
+                    TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]!;
+                  selectTab(next);
+                  document.getElementById(`tab-${next}`)?.focus();
+                }
+              }}
+            >
+              {t(`project.tab.${tb}` as const)}
+            </button>
+          ))}
+        </div>
+        <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
+          {tab === 'specs' && <SpecsTab project={p} />}
+          {tab === 'plans' && <PlansTab project={p} />}
+          {tab === 'decisions' && <DecisionsTab project={p} />}
+          {tab === 'members' && <MembersTab project={p} />}
+          {tab === 'agents' && <ProjectAgentsTab project={p} />}
+          {tab === 'settings' && <SettingsTab project={p} />}
+          {tab === 'webhooks' && <ProjectWebhooksTab project={p} />}
+        </div>
       </div>
     </section>
   );
