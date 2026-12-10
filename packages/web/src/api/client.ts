@@ -4,6 +4,8 @@ import type {
   AccountLinkInfo,
   AccountLinkView,
   AdminUserView,
+  ApiKeyView,
+  CreatedApiKey,
   AgentInput,
   AgentScope,
   AgentTokenView,
@@ -170,6 +172,20 @@ export const api = {
     }),
   updateUser: (id: string, input: { disabled?: boolean; isWorkspaceAdmin?: boolean }) =>
     request<AdminUserView>(`/api/v1/admin/users/${enc(id)}`, { method: 'PATCH', body: input }),
+  apiKeys: () => request<Page<ApiKeyView>>('/api/v1/me/api-keys').then((p) => p.items),
+  createApiKey: (name: string, expiresInDays: number) =>
+    request<CreatedApiKey>('/api/v1/me/api-keys', {
+      method: 'POST',
+      body: { name, expiresInDays },
+    }),
+  revokeApiKey: (id: string) =>
+    request<ApiKeyView>(`/api/v1/me/api-keys/${enc(id)}/revoke`, { method: 'POST' }),
+  userApiKeys: (userId: string) =>
+    request<Page<ApiKeyView>>(`/api/v1/admin/users/${enc(userId)}/api-keys`).then((p) => p.items),
+  revokeUserApiKey: (userId: string, id: string) =>
+    request<ApiKeyView>(`/api/v1/admin/users/${enc(userId)}/api-keys/${enc(id)}/revoke`, {
+      method: 'POST',
+    }),
   passwordLink: (id: string) =>
     request<AccountLinkView>(`/api/v1/admin/users/${enc(id)}/password-link`, { method: 'POST' }),
 

@@ -128,8 +128,10 @@ async function registerSecurity(app: FastifyInstance, config: Config): Promise<v
           groupId: 'token-writes',
           // The token prefix identifies the token without a database lookup.
           keyGenerator: (req) => {
-            const m = /^Bearer\s+sh_([a-z2-7]{8})_/i.exec(String(req.headers.authorization ?? ''));
-            return m ? `token:${m[1]!.toLowerCase()}` : `ip:${req.ip}`;
+            const m = /^Bearer\s+(shu?)_([a-z2-7]{8})_/i.exec(
+              String(req.headers.authorization ?? ''),
+            );
+            return m ? `token:${m[1]!.toLowerCase()}:${m[2]!.toLowerCase()}` : `ip:${req.ip}`;
           },
           errorResponseBuilder: limited('write requests with this token'),
         })
@@ -217,9 +219,9 @@ export async function buildApp(
           bearer: {
             type: 'http',
             scheme: 'bearer',
-            bearerFormat: 'sh_<prefix>_<secret>',
+            bearerFormat: 'sh_<prefix>_<secret> | shu_<prefix>_<secret>',
             description:
-              'Agent token (created by a project or workspace admin). Takes precedence over the session cookie; bearer requests need no X-Requested-With header.',
+              'Agent token `sh_…` (created by a project or workspace admin) or personal API key `shu_…` (acts as its human, ADR-25). Takes precedence over the session cookie; bearer requests need no X-Requested-With header.',
           },
         },
       },

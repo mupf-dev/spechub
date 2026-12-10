@@ -39,7 +39,13 @@ export async function appendAudit(
     actor_kind: actor.kind,
     actor_user_id: actor.kind === 'human' ? actor.userId : null,
     actor_agent_id: actor.kind === 'agent' ? actor.agentId : null,
-    actor_token_id: actor.kind === 'agent' ? actor.tokenId : null,
+    // Agent token, or the personal API key a human used (ADR-25).
+    actor_token_id:
+      actor.kind === 'agent'
+        ? actor.tokenId
+        : actor.kind === 'human'
+          ? (actor.apiKeyId ?? null)
+          : null,
     actor_label: actor.displayName,
     action: e.action,
     object_type: e.objectType,

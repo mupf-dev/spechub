@@ -5,7 +5,8 @@
 #
 # 1. `docker compose down -v` (own COMPOSE_PROJECT_NAME, own image tag) -> fresh installation
 # 2. `docker compose up -d --build --wait`
-# 3. `npm run test:e2e` (REST + MCP client against the stack), then the Playwright UI smoke
+# 3. first admin via the one-time setup link from the app log (local accounts, ADR-25; no dev
+#    login), then `npm run test:e2e` (REST + MCP client against the stack) and the Playwright UI smoke
 #    (test/e2e/ui-smoke.mjs in mcr.microsoft.com/playwright, attached to the compose network)
 # 4. logs on failure, always `down -v` and image removal
 #
@@ -17,9 +18,10 @@ cd "$(dirname "$0")/.."
 export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-spechub-e2e-${GITHUB_RUN_ID:-$$}-$(date +%s)}"
 export SPECHUB_IMAGE="${SPECHUB_IMAGE_E2E:-spechub:${COMPOSE_PROJECT_NAME}}"
 export APP_HOST_PORT=0 MCP_HOST_PORT=0
-export DEV_LOGIN=true SEED_SAMPLE_DATA=true
-export BOOTSTRAP_ADMIN_EMAIL="${E2E_ADMIN_EMAIL:-admin@e2e.example.test}"
-export E2E_ADMIN_EMAIL="$BOOTSTRAP_ADMIN_EMAIL"
+export DEV_LOGIN=false AUTH_METHODS=local SEED_SAMPLE_DATA=true
+export E2E_ADMIN_EMAIL="${E2E_ADMIN_EMAIL:-admin@e2e.example.test}"
+E2E_ADMIN_PASSWORD="e2e-$(head -c 18 /dev/urandom | base64 | tr -d '/+=')"
+export E2E_ADMIN_PASSWORD
 PLAYWRIGHT_IMAGE="${PLAYWRIGHT_IMAGE:-mcr.microsoft.com/playwright:v1.65.2-noble}"
 PLAYWRIGHT_VERSION="${PLAYWRIGHT_VERSION:-1.65.2}"
 NET="${COMPOSE_PROJECT_NAME}_default"
@@ -60,6 +62,14 @@ fi
 export APP_URL MCP_URL
 echo "e2e: APP_URL=$APP_URL MCP_URL=$MCP_URL"
 
+# First admin (ADR-25): the fresh app logs a one-time setup link; the tests use its token.
+E2E_SETUP_TOKEN="$(docker compose logs --no-color app 2>/dev/null | grep -o '"setupUrl":"[^"]*"' | tail -n 1 | sed 's/.*token=\([^"]*\)"/\1/')"
+if [ -z "$E2E_SETUP_TOKEN" ]; then
+  echo "e2e: no setup link in the app log" >&2
+  exit 1
+fi
+export E2E_SETUP_TOKEN
+
 # Acceptance flow (brief steps 1–9) + sample-data check.
 npm run test:e2e -- --reporter=verbose --reporter=junit --outputFile.junit="$ARTIFACTS/junit.xml"
 
@@ -69,7 +79,8 @@ npm run test:e2e -- --reporter=verbose --reporter=junit --outputFile.junit="$ART
 # also works when the Docker daemon is remote).
 APP_CONTAINER="$(docker compose ps -q app)"
 docker create --name "$UI_CONTAINER" --network "container:$APP_CONTAINER" --ipc=host \
-  -e BASE=http://localhost:3000 -e OUT=/smoke/shots "$PLAYWRIGHT_IMAGE" \
+  -e BASE=http://localhost:3000 -e OUT=/smoke/shots \
+  -e ADMIN_EMAIL="$E2E_ADMIN_EMAIL" -e ADMIN_PASSWORD="$E2E_ADMIN_PASSWORD" "$PLAYWRIGHT_IMAGE" \
   bash -c "set -e; cd /smoke; npm init -y >/dev/null; npm i --silent --no-audit --no-fund playwright@$PLAYWRIGHT_VERSION >/dev/null; node ui-smoke.mjs" \
   >/dev/null
 docker cp test/e2e "$UI_CONTAINER:/smoke"

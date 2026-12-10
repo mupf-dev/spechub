@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { Fragment, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { AccountLinkView, AdminUserView, Me } from '../api/types';
+import { UserApiKeys } from '../components/ApiKeys';
 import { ErrorBox, Loading } from '../components/common';
 import { SecretOnceDialog } from '../components/SecretOnce';
 import { useToast } from '../components/toast';
@@ -125,6 +126,7 @@ function UserTable({
       if (u.id === me.id) void qc.invalidateQueries({ queryKey: ['me'] });
     },
   });
+  const [keysOf, setKeysOf] = useState<string | null>(null);
   const reset = useMutation({
     mutationFn: (u: AdminUserView) => api.passwordLink(u.id),
     onSuccess: (link, u) => {
@@ -151,63 +153,80 @@ function UserTable({
             const last = isLastAdmin(users, u);
             const self = u.id === me.id;
             return (
-              <tr key={u.id} className={u.disabled ? 'archived' : undefined}>
-                <td>
-                  {u.displayName}
-                  {u.isWorkspaceAdmin && (
-                    <span className="badge status-approved"> {t('users.admin')}</span>
-                  )}
-                </td>
-                <td>{u.email ?? '–'}</td>
-                <td>{t(`users.method.${u.method}` as const)}</td>
-                <td>
-                  {u.disabled
-                    ? t('users.disabled')
-                    : u.pending
-                      ? t('users.pending')
-                      : u.lockedUntil
-                        ? t('users.locked', { date: formatDate(u.lockedUntil) })
-                        : t('users.active')}
-                </td>
-                <td className="nowrap">{formatDate(u.lastLoginAt)}</td>
-                <td className="actions-cell">
-                  {u.method !== 'oidc' && !u.disabled && (
+              <Fragment key={u.id}>
+                <tr className={u.disabled ? 'archived' : undefined}>
+                  <td>
+                    {u.displayName}
+                    {u.isWorkspaceAdmin && (
+                      <span className="badge status-approved"> {t('users.admin')}</span>
+                    )}
+                  </td>
+                  <td>{u.email ?? '–'}</td>
+                  <td>{t(`users.method.${u.method}` as const)}</td>
+                  <td>
+                    {u.disabled
+                      ? t('users.disabled')
+                      : u.pending
+                        ? t('users.pending')
+                        : u.lockedUntil
+                          ? t('users.locked', { date: formatDate(u.lockedUntil) })
+                          : t('users.active')}
+                  </td>
+                  <td className="nowrap">{formatDate(u.lastLoginAt)}</td>
+                  <td className="actions-cell">
+                    {u.method !== 'oidc' && !u.disabled && (
+                      <button
+                        type="button"
+                        className="small"
+                        disabled={reset.isPending}
+                        onClick={() => reset.mutate(u)}
+                      >
+                        {u.pending || u.method === 'dev' ? t('users.newInvite') : t('users.reset')}
+                      </button>
+                    )}{' '}
                     <button
                       type="button"
                       className="small"
-                      disabled={reset.isPending}
-                      onClick={() => reset.mutate(u)}
-                    >
-                      {u.pending || u.method === 'dev' ? t('users.newInvite') : t('users.reset')}
-                    </button>
-                  )}{' '}
-                  <button
-                    type="button"
-                    className="small"
-                    disabled={update.isPending || (u.isWorkspaceAdmin && last)}
-                    title={u.isWorkspaceAdmin && last ? t('users.lastAdmin') : undefined}
-                    onClick={() =>
-                      update.mutate({ user: u, input: { isWorkspaceAdmin: !u.isWorkspaceAdmin } })
-                    }
-                  >
-                    {u.isWorkspaceAdmin ? t('users.revokeAdmin') : t('users.makeAdmin')}
-                  </button>{' '}
-                  {!self && (
-                    <button
-                      type="button"
-                      className={u.disabled ? 'small' : 'small danger'}
-                      disabled={update.isPending || (!u.disabled && last)}
+                      disabled={update.isPending || (u.isWorkspaceAdmin && last)}
+                      title={u.isWorkspaceAdmin && last ? t('users.lastAdmin') : undefined}
                       onClick={() =>
-                        (u.disabled ||
-                          window.confirm(t('users.confirmDisable', { name: u.displayName }))) &&
-                        update.mutate({ user: u, input: { disabled: !u.disabled } })
+                        update.mutate({ user: u, input: { isWorkspaceAdmin: !u.isWorkspaceAdmin } })
                       }
                     >
-                      {u.disabled ? t('users.enable') : t('users.disable')}
+                      {u.isWorkspaceAdmin ? t('users.revokeAdmin') : t('users.makeAdmin')}
+                    </button>{' '}
+                    {!self && (
+                      <button
+                        type="button"
+                        className={u.disabled ? 'small' : 'small danger'}
+                        disabled={update.isPending || (!u.disabled && last)}
+                        onClick={() =>
+                          (u.disabled ||
+                            window.confirm(t('users.confirmDisable', { name: u.displayName }))) &&
+                          update.mutate({ user: u, input: { disabled: !u.disabled } })
+                        }
+                      >
+                        {u.disabled ? t('users.enable') : t('users.disable')}
+                      </button>
+                    )}{' '}
+                    <button
+                      type="button"
+                      className="small ghost"
+                      aria-expanded={keysOf === u.id}
+                      onClick={() => setKeysOf((v) => (v === u.id ? null : u.id))}
+                    >
+                      {t('users.apiKeys')}
                     </button>
-                  )}
-                </td>
-              </tr>
+                  </td>
+                </tr>
+                {keysOf === u.id && (
+                  <tr>
+                    <td colSpan={6}>
+                      <UserApiKeys userId={u.id} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             );
           })}
         </tbody>

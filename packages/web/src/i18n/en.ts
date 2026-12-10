@@ -940,4 +940,27 @@ export const en: Catalogue = {
   'users.confirmDisable': 'Disable {name}? All sessions and API keys end immediately.',
   'users.enable': 'Enable',
   'users.disable': 'Disable',
+  // Personal API keys (ADR-25)
+  'users.apiKeys': 'API keys',
+  'apiKeys.title': 'API keys',
+  'apiKeys.lead':
+    'Personal keys for scripts and tools, sent as "Authorization: Bearer <key>". They act with your rights, expire after at most 365 days and can be revoked at any time.',
+  'apiKeys.none': 'No API keys.',
+  'apiKeys.prefix': 'Key',
+  'apiKeys.name': 'Name',
+  'apiKeys.created': 'Created',
+  'apiKeys.expires': 'Expires',
+  'apiKeys.lastUsed': 'Last used',
+  'apiKeys.neverUsed': 'never',
+  'apiKeys.state': 'State',
+  'apiKeys.state.active': 'active',
+  'apiKeys.state.expired': 'expired',
+  'apiKeys.state.revoked': 'revoked',
+  'apiKeys.revoke': 'Revoke',
+  'apiKeys.confirmRevoke': 'Revoke API key "{name}"? Scripts using it stop working immediately.',
+  'apiKeys.days': 'Valid for days (1–{max})',
+  'apiKeys.create': 'Create key',
+  'apiKeys.onceTitle': 'API key "{name}"',
+  'apiKeys.onceHint':
+    'Copy it and store it safely. Only a hash is stored; the key cannot be shown again.',
 };

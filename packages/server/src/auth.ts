@@ -5,6 +5,8 @@ import {
   deleteSession,
   DomainError,
   inspectAccountToken,
+  isApiKey,
+  resolveUserApiKey,
   localLoginSchema,
   loginLocal,
   setPasswordSchema,
@@ -33,7 +35,7 @@ export const DEV_LOGIN_ISSUER = 'dev-login';
 export const CSRF_HEADER = 'x-requested-with';
 export const CSRF_VALUE = 'spechub';
 
-/** How the caller was authenticated: session cookie (humans) or bearer token (agents). */
+/** How the caller was authenticated: session cookie (humans) or bearer (agent token, API key). */
 export type AuthInfo = { actor: Actor; via: 'session' | 'bearer'; sessionToken?: string };
 
 declare module 'fastify' {
@@ -79,10 +81,16 @@ export function bearerResolver(db: Db): AuthResolver {
     if (typeof header !== 'string') return null;
     const m = BEARER.exec(header.trim());
     if (!m) return null;
-    const actor = await resolveAgentToken(db, m[1]!.trim());
+    const token = m[1]!.trim();
+    // Personal API keys (`shu_…`, ADR-25) act as their human; agent tokens (`sh_…`) as the agent.
+    const actor = isApiKey(token)
+      ? await resolveUserApiKey(db, token)
+      : await resolveAgentToken(db, token);
     if (!actor) {
       throw new DomainError('UNAUTHENTICATED', 'Invalid bearer token.', {
-        hint: 'Token unknown, expired or revoked – ask a project admin for a new token',
+        hint: isApiKey(token)
+          ? 'API key unknown, expired or revoked – create a new one under Konto → API-Schlüssel'
+          : 'Token unknown, expired or revoked – ask a project admin for a new token',
       });
     }
     return { actor, via: 'bearer' };

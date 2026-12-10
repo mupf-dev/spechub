@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminUserView } from '../src/api/types';
-import { isLastAdmin, passwordIssue, readAccountLink, sortUsers } from '../src/lib/accounts';
+import {
+  isLastAdmin,
+  passwordIssue,
+  readAccountLink,
+  sortApiKeys,
+  sortUsers,
+  validApiKeyDays,
+} from '../src/lib/accounts';
 
 const user = (o: Partial<AdminUserView>): AdminUserView => ({
   id: o.id ?? 'u',
@@ -48,5 +55,16 @@ describe('local accounts (ADR-25)', () => {
     expect(isLastAdmin([a, b, c], b)).toBe(false);
     const d = user({ id: 'd', isWorkspaceAdmin: true });
     expect(isLastAdmin([a, b, c, d], a)).toBe(false);
+  });
+
+  it('API keys: expiry 1–365 days, active keys first and newest first', () => {
+    expect([0, 1, 365, 366, 1.5].map(validApiKeyDays)).toEqual([false, true, true, false, false]);
+    const k = (id: string, status: string, createdAt: string) => ({ id, status, createdAt });
+    const sorted = sortApiKeys([
+      k('old', 'active', '2026-01-01'),
+      k('rev', 'revoked', '2026-06-01'),
+      k('new', 'active', '2026-05-01'),
+    ]);
+    expect(sorted.map((x) => x.id)).toEqual(['new', 'old', 'rev']);
   });
 });

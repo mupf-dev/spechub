@@ -433,7 +433,7 @@ export const auditEntryView = o({
     kind: actorKind,
     id: z.string().nullable(),
     label: z.string(),
-    tokenId: z.string().nullable().describe('Agent token used for the write (agents only)'),
+    tokenId: z.string().nullable().describe('Agent token or personal API key used for the write'),
   }),
   action: z.string(),
   objectType: z.string(),

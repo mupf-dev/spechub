@@ -13,6 +13,20 @@ export function readAccountLink(loc: { pathname: string; search: string }): Acco
   return { page: path === '/setup' ? 'setup' : 'password', token };
 }
 
+export const API_KEY_MAX_DAYS = 365;
+
+/** Active keys first, newest first. */
+export function sortApiKeys<T extends { status: string; createdAt: string }>(keys: T[]): T[] {
+  return [...keys].sort(
+    (a, b) =>
+      Number(b.status === 'active') - Number(a.status === 'active') ||
+      b.createdAt.localeCompare(a.createdAt),
+  );
+}
+
+export const validApiKeyDays = (days: number) =>
+  Number.isInteger(days) && days >= 1 && days <= API_KEY_MAX_DAYS;
+
 export type PasswordIssue = 'short' | 'mismatch' | null;
 
 /** Client-side check before submit; the server enforces the full policy (deny list etc.). */
