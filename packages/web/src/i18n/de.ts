@@ -1018,4 +1018,8 @@ export const de = {
   'spec.strip.noTask': 'keine Aufgabe',
   'links.eyebrow': 'Verknüpfungen',
   'links.hintNext': 'nächste / vorherige Anforderung',
+  // Design C slice 2: page headers.
+  'common.more': 'Mehr',
+  'decision.decidedOn': 'entschieden am {date}',
+  'decision.dated': 'vom {date}',
 } satisfies Record<string, string>;

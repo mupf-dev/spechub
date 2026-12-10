@@ -33,9 +33,12 @@ export function TaskStatusBadge({ status }: { status: TaskStatus }) {
 export function StaleBadge({ since }: { since?: string | null }) {
   return (
     <span
-      className="badge stale"
+      className="badge stale st-stale"
       title={since ? t('stale.since', { date: formatDate(since) }) : undefined}
     >
+      <span className="badge-glyph" aria-hidden="true">
+        !
+      </span>
       {t('stale.badge')}
     </span>
   );
@@ -173,8 +176,14 @@ export function TaskBoard({
           className={`board-col tcol-${g.status}`}
           aria-labelledby={`col-${g.status}`}
         >
-          <h3 id={`col-${g.status}`}>
-            {taskStatusLabel(g.status)} <span className="muted">({g.tasks.length})</span>
+          <h3 id={`col-${g.status}`} className="col-head">
+            <span className="col-mark" aria-hidden="true" />
+            {taskStatusLabel(g.status)}{' '}
+            <span className="col-count">
+              <span className="sr-only">(</span>
+              {g.tasks.length}
+              <span className="sr-only">)</span>
+            </span>
           </h3>
           {g.tasks.length === 0 ? (
             <p className="muted empty small">{t('plan.noTasksInStatus')}</p>
@@ -184,7 +193,7 @@ export function TaskBoard({
                 const isActive = active.col === col && active.row === row;
                 return (
                   <li key={x.key}>
-                    <div className={`task-card${x.stale ? ' is-stale' : ''}`}>
+                    <div className={`task-card tcard-${x.status}${x.stale ? ' is-stale' : ''}`}>
                       <Link
                         ref={(el) => {
                           if (el) refs.current.set(`${col}:${row}`, el);

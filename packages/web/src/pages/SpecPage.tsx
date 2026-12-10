@@ -29,6 +29,8 @@ import {
 } from '../components/common';
 import { ActorName } from '../components/audit';
 import { ContextBundleActions } from '../components/ContextBundle';
+import { MenuButton } from '../components/MenuButton';
+import { Crumbs, PageTitle } from '../components/page';
 import { CoverageDot, projectWideQuery, RequirementLinksPanel } from '../components/LinksPanel';
 import { DecisionChips, RefChip, TaskChips } from '../components/refs';
 import { useShortcuts } from '../components/shortcuts';
@@ -349,29 +351,22 @@ export function SpecPage() {
         {announce}
       </p>
       <header className="page-head-c">
-        <nav className="crumbs" aria-label={t('nav.breadcrumb')}>
-          <Link to="/projects">{t('nav.projects')}</Link>
-          <span className="sep" aria-hidden="true">
-            /
-          </span>
-          <Link to={`/projects/${enc(key)}`}>{key}</Link>
-          <span className="sep" aria-hidden="true">
-            /
-          </span>
-          <Link to={`/projects/${enc(key)}`}>{t('project.tab.specs')}</Link>
-          <span className="sep" aria-hidden="true">
-            /
-          </span>
-          <span aria-current="page">{s.key}</span>
-        </nav>
-        <h1 className="page-title">
-          <span className="title-key">{s.key}</span> {s.title}
+        <Crumbs
+          items={[
+            { label: t('nav.projects'), to: '/projects' },
+            { label: key, to: `/projects/${enc(key)}` },
+            { label: t('project.tab.specs'), to: `/projects/${enc(key)}` },
+            { label: s.key },
+          ]}
+        />
+        <PageTitle objKey={s.key}>
+          {s.title}
           {isSolo(project.data) && (
             <span className="badge solo" title={t('spec.soloModeHelp')}>
               {t('spec.soloMode')}
             </span>
           )}
-        </h1>
+        </PageTitle>
         <div className="meta-row">
           <StatusBadge status={r.status} />
           <span className="rev-pill" title={t('spec.revision')}>
@@ -482,27 +477,41 @@ export function SpecPage() {
               {t('spec.compareWith', { from: r.basedOn, to: r.number })}
             </Link>
           )}
-          <Link className="button ghost" to={historyPath(key, 'spec', specObjectId(key, s.key))}>
-            {t('history.spec')}
-          </Link>
-          <Link
-            className="button ghost"
-            to={historyPath(key, 'spec_revision', revisionObjectId(key, s.key, r.number))}
-          >
-            {t('history.revision', { n: r.number })}
-          </Link>
-          {isMaintainer(role) && !s.archived && (
-            <button
-              type="button"
-              className="ghost danger"
-              disabled={busy}
-              onClick={() =>
-                window.confirm(t('spec.confirmArchive', { key: s.key })) && archive.mutate(s)
-              }
-            >
-              {t('spec.archive')}
-            </button>
-          )}
+          <MenuButton
+            className="ghost more-button"
+            align="end"
+            menuLabel={t('common.more')}
+            label={
+              <>
+                {t('common.more')} <span aria-hidden="true">▾</span>
+              </>
+            }
+            items={[
+              {
+                key: 'history-spec',
+                to: historyPath(key, 'spec', specObjectId(key, s.key)),
+                label: t('history.spec'),
+              },
+              {
+                key: 'history-revision',
+                to: historyPath(key, 'spec_revision', revisionObjectId(key, s.key, r.number)),
+                label: t('history.revision', { n: r.number }),
+              },
+              ...(isMaintainer(role) && !s.archived
+                ? [
+                    {
+                      key: 'archive',
+                      danger: true,
+                      disabled: busy,
+                      label: t('spec.archive'),
+                      onSelect: () =>
+                        window.confirm(t('spec.confirmArchive', { key: s.key })) &&
+                        archive.mutate(s),
+                    },
+                  ]
+                : []),
+            ]}
+          />
         </div>
         {actionError instanceof ApiError && actionError.status === 412 ? (
           <div className="alert warn" role="alert">

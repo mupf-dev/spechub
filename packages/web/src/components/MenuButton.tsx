@@ -4,12 +4,16 @@ import { Link } from 'react-router';
 export type MenuItem = {
   key: string;
   label: ReactNode;
-  to: string;
+  /** Link target; items without `to` are actions (`onSelect`). */
+  to?: string;
+  onSelect?: () => void;
   current?: boolean;
+  disabled?: boolean;
+  danger?: boolean;
 };
 
 /**
- * Button with a menu of links (menu button pattern): Enter/Space/↓ opens and focuses the
+ * Button with a menu of links or actions (menu button pattern): Enter/Space/↓ opens and focuses the
  * first item, ↑/↓/Home/End move, Esc closes and returns focus, Tab or a click outside closes.
  */
 export function MenuButton({
@@ -95,19 +99,37 @@ export function MenuButton({
           className="menu"
           onKeyDown={onMenuKey}
         >
-          {items.map((it) => (
-            <Link
-              key={it.key}
-              to={it.to}
-              role="menuitem"
-              tabIndex={-1}
-              aria-current={it.current ? 'true' : undefined}
-              className="menu-item"
-              onClick={() => setOpen(false)}
-            >
-              {it.label}
-            </Link>
-          ))}
+          {items.map((it) =>
+            it.to !== undefined ? (
+              <Link
+                key={it.key}
+                to={it.to}
+                role="menuitem"
+                tabIndex={-1}
+                aria-current={it.current ? 'true' : undefined}
+                className="menu-item"
+                onClick={() => setOpen(false)}
+              >
+                {it.label}
+              </Link>
+            ) : (
+              <button
+                key={it.key}
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                disabled={it.disabled}
+                className={`menu-item${it.danger ? ' danger' : ''}`}
+                onClick={() => {
+                  setOpen(false);
+                  button.current?.focus();
+                  it.onSelect?.();
+                }}
+              >
+                {it.label}
+              </button>
+            ),
+          )}
         </div>
       )}
     </div>

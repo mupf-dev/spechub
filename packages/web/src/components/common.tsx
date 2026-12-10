@@ -56,14 +56,26 @@ export const decisionStatusLabel = (s: DecisionStatus) => t(`decisionStatus.${s}
 export const scopeLabel = (s: DecisionScope) => t(`scope.${s}` as const);
 export const coverageLabel = (s: CoverageStatus) => t(`coverage.${s}` as const);
 
+const DECISION_LOOK: Record<DecisionStatus, { st: string; glyph: string }> = {
+  accepted: { st: 'st-approved', glyph: '✓' },
+  proposed: { st: 'st-draft', glyph: '◌' },
+  superseded: { st: 'st-draft', glyph: '→' },
+  rejected: { st: 'st-removed', glyph: '✕' },
+};
+
+/** Decision status as pill: text + glyph + tint (never colour only). */
 export function DecisionStatusBadge({ status }: { status: DecisionStatus }) {
-  const st = {
-    accepted: 'st-approved',
-    proposed: 'st-draft',
-    superseded: 'st-draft',
-    rejected: 'st-removed',
-  }[status];
-  return <span className={`badge dstatus-${status} ${st}`}>{decisionStatusLabel(status)}</span>;
+  const look = DECISION_LOOK[status] ?? { st: '', glyph: '' };
+  return (
+    <span className={`badge dstatus-${status} ${look.st}`}>
+      {look.glyph && (
+        <span className="badge-glyph" aria-hidden="true">
+          {look.glyph}
+        </span>
+      )}
+      {decisionStatusLabel(status)}
+    </span>
+  );
 }
 
 /** Shows the problem as 412 conflict prompt with a reload button, otherwise as error box. */

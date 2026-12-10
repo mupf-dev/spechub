@@ -2934,3 +2934,311 @@ ul.lp-reqs .ref-wrap {
     padding-right: var(--space-4);
   }
 }
+
+/* ------------------------------------------------------------------ detail pages (design C) */
+/* Decision, plan and task pages: header with key pill and meta line, facts card, reading
+   card next to the Verknüpfungen panel, plan board with coloured status columns. */
+.detail-page {
+  display: grid;
+  gap: var(--space-4);
+}
+.detail-page > .toolbar,
+.detail-page > .alert,
+.detail-page > form,
+.detail-page > .page-head-c {
+  margin: 0;
+}
+.meta-row .scope-tag {
+  color: var(--fg-muted);
+}
+.meta-row .meta .ref-wrap {
+  vertical-align: baseline;
+}
+dl.meta.facts {
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  gap: var(--space-2) var(--space-6);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1);
+  align-items: center;
+}
+.more-button {
+  min-height: 38px;
+}
+.menu-item {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  min-height: 0;
+  justify-content: flex-start;
+  font: inherit;
+  font-size: var(--text-base);
+  text-align: left;
+  white-space: nowrap;
+}
+.menu-item.danger {
+  color: var(--st-removed-fg);
+}
+button.menu-item:hover:not(:disabled) {
+  background: var(--surface-2);
+  border: 0;
+}
+
+/* Reading card: one card holding all sections of a decision. */
+.reading-card {
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-2);
+  padding: var(--space-5) var(--space-8) var(--space-6);
+}
+.reading-card > .spec-section {
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+  margin: 0 0 var(--space-5);
+}
+.reading-card > .spec-section:last-child {
+  margin-bottom: 0;
+}
+.reading-card .requirement.option {
+  background: var(--surface-2);
+  box-shadow: none;
+  padding: var(--space-3) var(--space-4);
+  gap: var(--space-1);
+}
+.reading-card .option h3 {
+  margin: 0;
+  font-size: var(--text-base);
+}
+
+/* Plan: progress meter in the meta line and a calmer stale banner. */
+.progress-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.progress-track {
+  display: inline-block;
+  width: 90px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--st-done-solid);
+}
+.alert.stale-banner {
+  position: relative;
+  border: 1px solid var(--st-stale-solid);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4) var(--space-5) var(--space-4) calc(var(--space-5) + 36px);
+  background: var(--st-stale-bg);
+  color: var(--fg);
+}
+.alert.stale-banner::before {
+  content: '!';
+  position: absolute;
+  left: var(--space-5);
+  top: var(--space-4);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--st-stale-solid);
+  color: var(--surface);
+  font: 800 14px/1 var(--font-sans);
+}
+.alert.stale-banner strong {
+  color: var(--st-stale-fg);
+}
+.stale-banner p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.stale-banner .actions {
+  margin-top: var(--space-2);
+}
+
+/* Task board: rounded columns, status dot + count, cards with a coloured top edge. */
+.tcol-todo,
+.tcard-todo {
+  --st-solid: var(--st-todo-solid);
+}
+.tcol-in_progress,
+.tcard-in_progress {
+  --st-solid: var(--st-progress-solid);
+}
+.tcol-blocked,
+.tcard-blocked {
+  --st-solid: var(--st-blocked-solid);
+}
+.tcol-in_review,
+.tcard-in_review {
+  --st-solid: var(--st-review-solid);
+}
+.tcol-done,
+.tcard-done {
+  --st-solid: var(--st-done-solid);
+}
+.board {
+  gap: var(--space-4);
+}
+.board-col {
+  background: var(--surface-2);
+  border: 0;
+  border-radius: var(--radius-lg);
+  padding: var(--space-3);
+  min-height: 12rem;
+}
+.board-col h3.col-head,
+.board-list h3.col-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0 var(--space-1);
+  font-size: var(--text-base);
+  color: var(--fg);
+}
+.col-mark {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--st-solid);
+  flex: none;
+}
+.col-count {
+  margin-left: auto;
+  min-width: 1.6em;
+  padding: 0 8px;
+  text-align: center;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  background: var(--surface);
+  border-radius: var(--radius-pill);
+}
+.board ul.plain li,
+.board-list ul.plain li {
+  margin: 0 0 var(--space-3);
+}
+.task-card,
+.tcol-done .task-card,
+.tcol-blocked .task-card,
+.task-card.is-stale {
+  position: relative;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+}
+.task-card::before {
+  content: '';
+  position: absolute;
+  left: var(--space-3);
+  right: var(--space-3);
+  top: 0;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--st-solid);
+}
+.task-card:focus-within {
+  box-shadow: var(--focus-ring), var(--shadow-2);
+}
+.task-card-link:focus-visible {
+  outline: none;
+}
+.task-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+.task-card-head .badge {
+  margin: 0;
+  min-height: 18px;
+  font-size: 10.5px;
+}
+.task-card-head code {
+  background: none;
+  padding: 0;
+  font-weight: var(--weight-semibold);
+}
+.task-card-title {
+  font-size: var(--text-base);
+  line-height: var(--lh-base);
+  font-weight: var(--weight-semibold);
+}
+.task-card-meta .ref {
+  min-height: 22px;
+  font-size: var(--text-xs);
+}
+.badge.ev-count {
+  --st-fg: var(--st-evidenced-fg);
+  --st-bg: var(--st-evidenced-bg);
+  --st-solid: var(--st-evidenced-solid);
+}
+
+/* Task page: Verknüpfungen panel in the side column. */
+.task-layout.links-closed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.task-links .lp-section > h3 {
+  margin-top: 0;
+}
+.links-panel .requirement {
+  padding: var(--space-3) var(--space-4);
+  margin: 0 0 var(--space-2);
+  background: var(--surface-2);
+  box-shadow: none;
+  gap: var(--space-2);
+}
+.links-panel .requirement h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-base);
+}
+.links-panel .criterion {
+  background: var(--surface);
+}
+.links-panel .criteria {
+  display: grid;
+  gap: var(--space-2);
+}
+@media (max-width: 1100px) {
+  .decision-layout.links-open,
+  .task-layout.links-open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .decision-layout .links-panel,
+  .task-layout .links-panel {
+    position: static;
+    max-height: none;
+  }
+}
+@media (max-width: 900px) {
+  .reading-card {
+    padding: var(--space-4);
+  }
+  dl.meta.facts {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
+  }
+  dl.meta.facts dd {
+    margin-bottom: var(--space-2);
+  }
+}

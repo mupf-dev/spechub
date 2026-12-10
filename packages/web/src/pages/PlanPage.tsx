@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { PlanView } from '../api/types';
 import { ConflictOrError, ErrorBox, Loading, Markdown } from '../components/common';
+import { Crumbs, PageTitle, ProgressMeter } from '../components/page';
 import { useShortcuts } from '../components/shortcuts';
 import { RefChip, TaskChips } from '../components/refs';
 import { StaleBadge, TaskBoard } from '../components/tasks';
@@ -130,40 +131,43 @@ export function PlanPage() {
   const target = v.latestApprovedRevision;
 
   return (
-    <section>
-      <nav className="crumbs" aria-label={t('nav.breadcrumb')}>
-        <Link to="/projects">{t('nav.projects')}</Link> /{' '}
-        <Link to={`/projects/${encodeURIComponent(key)}`}>{key}</Link> /{' '}
-        <Link to={plansTabPath(key)}>{t('project.tab.plans')}</Link> / <code>{v.key}</code>
-      </nav>
-      <header className="spec-head">
-        <h1>
-          <code>{v.key}</code> {v.title} {v.stale && <StaleBadge since={v.staleSince} />}
-        </h1>
-        <dl className="meta">
-          <dt>{t('plan.spec')}</dt>
-          <dd>
+    <section className="detail-page">
+      <header className="page-head-c">
+        <Crumbs
+          items={[
+            { label: t('nav.projects'), to: '/projects' },
+            { label: key, to: `/projects/${encodeURIComponent(key)}` },
+            { label: t('project.tab.plans'), to: plansTabPath(key) },
+            { label: v.key },
+          ]}
+        />
+        <PageTitle objKey={v.key}>{v.title}</PageTitle>
+        <div className="meta-row">
+          {v.stale && <StaleBadge since={v.staleSince} />}
+          <span className="meta">
+            {t('plan.spec')}{' '}
             <Link to={specPath(key, v.spec)}>
               <code>{v.spec}</code>
-            </Link>
-          </dd>
-          <dt>{t('plan.revision')}</dt>
-          <dd>
+            </Link>{' '}
             <Link to={`${specPath(key, v.spec)}?revision=${v.revision}`}>r{v.revision}</Link>
             {target !== null && target !== v.revision && (
-              <span className="muted"> ({t('plans.latest', { n: target })})</span>
+              <span> · {t('plans.latest', { n: target })}</span>
             )}
-          </dd>
-          <dt>{t('projects.created')}</dt>
-          <dd>{formatDate(v.createdAt)}</dd>
-          <dt>{t('plans.tasks')}</dt>
-          <dd>
-            {t('plans.taskCounts', {
-              done: v.tasks.filter((x) => x.status === 'done').length,
-              total: v.tasks.length,
-            })}
-          </dd>
-        </dl>
+          </span>
+          <span className="dot" aria-hidden="true">
+            ·
+          </span>
+          <span className="meta">
+            {t('projects.created')} {formatDate(v.createdAt)}
+          </span>
+          <span className="dot" aria-hidden="true">
+            ·
+          </span>
+          <ProgressMeter
+            done={v.tasks.filter((x) => x.status === 'done').length}
+            total={v.tasks.length}
+          />
+        </div>
       </header>
 
       {(v.stale || behind) && target !== null && (

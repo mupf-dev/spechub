@@ -1005,4 +1005,8 @@ export const en: Catalogue = {
   'spec.strip.noTask': 'no task',
   'links.eyebrow': 'Links',
   'links.hintNext': 'next / previous requirement',
+  // Design C slice 2: page headers.
+  'common.more': 'More',
+  'decision.decidedOn': 'decided on {date}',
+  'decision.dated': 'dated {date}',
 };
