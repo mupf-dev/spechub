@@ -47,7 +47,8 @@ import type {
   MandateView,
   CommentThreadView,
   CommentView,
-  MyReviewItem,
+  InboxCount,
+  InboxView,
   QuestionFilter,
   QuestionView,
   ReviewView,
@@ -429,8 +430,8 @@ export const api = {
       method: 'POST',
       body: { reviewers },
     }),
-  myReviews: async () =>
-    items(await request<Page<MyReviewItem> | MyReviewItem[]>('/api/v1/me/reviews')),
+  inbox: () => request<InboxView>('/api/v1/me/inbox'),
+  inboxCount: () => request<InboxCount>('/api/v1/me/inbox/count'),
 
   comments: async (key: string, spec: string, n: number, includeResolved: boolean) =>
     items(

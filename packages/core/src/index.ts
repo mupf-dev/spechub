@@ -21,6 +21,7 @@ export * from './services/trace.ts';
 export * from './services/search.ts';
 export * from './services/external-refs.ts';
 export * from './services/reviews.ts';
+export * from './services/inbox.ts';
 export * from './services/comments.ts';
 export * from './services/questions.ts';
 export * from './services/audit-log.ts';

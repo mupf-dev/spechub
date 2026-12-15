@@ -7,6 +7,7 @@ import { ErrorBox, Loading, roleLabel } from '../components/common';
 import { useShortcuts } from '../components/shortcuts';
 import { formatDate, t } from '../i18n';
 import { initials } from '../lib/shell';
+import { inboxCountQuery } from './InboxPage';
 
 export function ProjectsPage() {
   const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects });
@@ -64,6 +65,9 @@ function ProjectCard({ p }: { p: ProjectView }) {
     queryFn: () => api.plans(p.key, {}),
     staleTime: 30_000,
   });
+  // Shared with the sidebar badge: one request for all cards.
+  const inbox = useQuery(inboxCountQuery);
+  const todo = inbox.data?.byProject[p.key] ?? 0;
   const path = `/projects/${encodeURIComponent(p.key)}`;
   const stale = plans.data?.filter((x) => x.stale).length ?? 0;
   const stat = (n: number | undefined, label: string) => (
@@ -92,6 +96,11 @@ function ProjectCard({ p }: { p: ProjectView }) {
         {stat(specs.data?.items.length, t('project.tab.specs'))}
         {stat(decisions.data?.items.length, t('project.tab.decisions'))}
         {stat(plans.data?.length, t('project.tab.plans'))}
+        {todo > 0 && (
+          <Link to="/inbox" className="badge status-in_review pc-todo">
+            {t('inbox.projectCount', { n: todo })}
+          </Link>
+        )}
         {stale > 0 && (
           <span className="badge st-stale">
             <span className="badge-glyph" aria-hidden="true">

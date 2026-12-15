@@ -90,6 +90,9 @@ describe('OpenAPI (AC-1.19.2)', () => {
     ['post', '/api/v1/projects/{key}/specs/{spec}/revisions/{n}/review'],
     ['get', '/api/v1/projects/{key}/specs/{spec}/revisions/{n}/review'],
     ['get', '/api/v1/me/reviews'],
+    // REQ-1.31 inbox
+    ['get', '/api/v1/me/inbox'],
+    ['get', '/api/v1/me/inbox/count'],
     ['get', '/api/v1/projects/{key}/specs/{spec}/revisions/{n}/comments'],
     ['post', '/api/v1/projects/{key}/specs/{spec}/revisions/{n}/comments'],
     ['patch', '/api/v1/projects/{key}/comments/{id}'],
