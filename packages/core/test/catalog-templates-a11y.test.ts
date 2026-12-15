@@ -136,6 +136,28 @@ describe('catalog template WCAG22', () => {
   });
 });
 
+describe('catalog template OWASPSCP', () => {
+  it('has 14 sections and 218 practices', () => {
+    const doc = expectTemplate('OWASPSCP', /CC BY-SA 4\.0/);
+    expect(doc.groups.map((g) => g.id)).toEqual(
+      Array.from({ length: 14 }, (_, i) => `SCP.2.${i + 1}`),
+    );
+    expect(doc.groups[0]!.title).toBe('Input validation');
+    expect(doc.groups[13]!.title).toBe('General coding practices');
+    expect([...walkControls(doc)]).toHaveLength(218);
+    expect(find(doc, 'SCP.2.1.1')).toMatchObject({
+      label: '2.1.1',
+      statement: 'Conduct all input validation on a trusted system (server side not client side)',
+    });
+    // Wrapped lines are joined, Markdown quote escapes removed, long titles shortened.
+    const cookie = find(doc, 'SCP.2.4.20')!;
+    expect(cookie.statement).toBe(
+      "Set cookies with the HttpOnly attribute, unless you specifically require client-side scripts within your application to read or set a cookie's value",
+    );
+    expect(cookie.title).toMatch(/^Set cookies with the HttpOnly attribute.* …$/);
+  });
+});
+
 const officialWork = /§ 5 Abs\. 1\s+UrhG/;
 
 describe('catalog templates BFSG, BFSGV, BITV20 (gesetze-im-internet.de)', () => {

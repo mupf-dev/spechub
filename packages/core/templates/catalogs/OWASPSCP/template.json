@@ -1,0 +1,15 @@
+{
+  "key": "OWASPSCP",
+  "title": "OWASP Secure Coding Practices Quick Reference Guide",
+  "description": "Checklist of the OWASP Secure Coding Practices Quick Reference Guide (latest stable English version): the 14 sections (input validation to general coding practices) as groups and all 218 practices as controls with their text.",
+  "language": "en",
+  "source": {
+    "publisher": "Open Worldwide Application Security Project (OWASP)",
+    "url": "https://owasp.org/www-project-secure-coding-practices-quick-reference-guide/stable-en/02-checklist/05-checklist",
+    "edition": "Stable (February 2023 onwards), stable-en, commit a643255 (2024-05-22)",
+    "publishedAt": "2024-05-22",
+    "licence": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)",
+    "attribution": "„Secure Coding Practices – Quick Reference Guide“ (Stable, stable-en) by the Open Worldwide Application Security Project (OWASP), editor Keith Turpin, https://owasp.org/www-project-secure-coding-practices-quick-reference-guide/, licensed under CC BY-SA 4.0. Adapted by SpecHub: checklist converted to OSCAL (layout only, wording unchanged, practice numbers and shortened titles added); adaptations must be shared under CC BY-SA 4.0.",
+    "textRestricted": false
+  }
+}
