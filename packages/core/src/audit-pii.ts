@@ -1,7 +1,7 @@
 import type { Kysely, Transaction } from 'kysely';
 import type { Database } from './db/types.ts';
 import {
-  decryptToken,
+  revealToken,
   encryptPersonal,
   ensurePersonKeys,
   erasedToken,
@@ -209,8 +209,15 @@ function tokensIn(v: unknown, out: Set<string>) {
   else if (isObj(v)) for (const x of Object.values(v)) tokensIn(x, out);
 }
 
+/**
+ * In `before`/`after` an erased (or unreadable) value becomes `{ erased: true, label }` (or
+ * `{ unreadable: true, label }`), a neutral marker the UI translates.
+ */
 function reveal(v: unknown, keys: Map<string, PersonKeyState>): unknown {
-  if (isEnvelope(v)) return decryptToken(v.$pii, keys);
+  if (isEnvelope(v)) {
+    const r = revealToken(v.$pii, keys);
+    return 'value' in r ? r.value : r;
+  }
   if (Array.isArray(v)) return v.map((x) => reveal(x, keys));
   if (isObj(v)) {
     const out: Obj = {};
@@ -233,20 +240,31 @@ export function personsOf(rows: StoredFields[]): Set<string> {
   return ids;
 }
 
+/** A revealed row: `actor_erased` marks an actor label that is a placeholder. */
+export type Revealed<T> = T & { actor_erased?: 'erased' | 'unreadable' };
+
 /**
  * Decrypts the personal fields of stored audit rows for reading (AC-1.38.2); erased persons
- * read as "Gelöschte Person (#…)" (AC-1.38.1). Returns new row objects.
+ * read as "Erased person (#…)" markers (AC-1.38.1). Returns new row objects.
  */
-export async function revealAuditRows<T extends StoredFields>(db: AnyDb, rows: T[]): Promise<T[]> {
+export async function revealAuditRows<T extends StoredFields>(
+  db: AnyDb,
+  rows: T[],
+): Promise<Revealed<T>[]> {
   const ids = personsOf(rows);
   if (!ids.size) return rows;
   const keys = await loadPersonKeys(db, ids);
-  return rows.map((r) => ({
-    ...r,
-    actor_label: isPiiToken(r.actor_label) ? decryptToken(r.actor_label, keys) : r.actor_label,
-    before: reveal(r.before, keys),
-    after: reveal(r.after, keys),
-  }));
+  return rows.map((r) => {
+    const actor = isPiiToken(r.actor_label) ? revealToken(r.actor_label, keys) : null;
+    return {
+      ...r,
+      actor_label: actor === null ? r.actor_label : 'value' in actor ? actor.value : actor.label,
+      ...(actor &&
+        !('value' in actor) && { actor_erased: 'erased' in actor ? 'erased' : 'unreadable' }),
+      before: reveal(r.before, keys),
+      after: reveal(r.after, keys),
+    };
+  });
 }
 
 /** Reveals with already loaded keys (used to recompute legacy hashes). */

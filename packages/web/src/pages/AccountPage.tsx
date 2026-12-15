@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import type { Me } from '../api/types';
 import { OwnApiKeys } from '../components/ApiKeys';
 import { ErrorBox, Loading } from '../components/common';
+import { MfaSettings } from '../components/MfaSettings';
 import { useToast } from '../components/toast';
 import { formatDate, t } from '../i18n';
 import {
@@ -15,7 +16,10 @@ import {
   validDisplayName,
 } from '../lib/accounts';
 
-/** "Konto" (ADR-25, REQ-1.37, REQ-1.38): display name, password, sessions, personal API keys. */
+/**
+ * "Konto" (ADR-25, REQ-1.33, REQ-1.37, REQ-1.38): display name, password, second factor,
+ * sessions, personal API keys.
+ */
 export function AccountPage({ me }: { me: Me }) {
   return (
     <section>
@@ -33,6 +37,7 @@ export function AccountPage({ me }: { me: Me }) {
       </dl>
       <DisplayNameForm me={me} />
       {me.hasPassword && <ChangePassword />}
+      <MfaSettings />
       <Sessions />
       <OwnApiKeys />
     </section>

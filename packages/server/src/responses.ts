@@ -527,6 +527,12 @@ export const auditEntryView = o({
     id: z.string().nullable(),
     label: z.string(),
     tokenId: z.string().nullable().describe('Agent token or personal API key used for the write'),
+    erased: z
+      .enum(['erased', 'unreadable'])
+      .optional()
+      .describe(
+        'REQ-1.38: label is a placeholder ("Erased person (#id8)" / "Unreadable (#id8)"); in before/after such values read { erased: true, label } or { unreadable: true, label }',
+      ),
   }),
   action: z.string(),
   objectType: z.string(),

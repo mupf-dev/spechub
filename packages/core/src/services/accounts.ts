@@ -49,6 +49,8 @@ export type AdminUserView = {
   lockedUntil: string | null;
   lastLoginAt: string | null;
   createdAt: string;
+  /** Has a second factor (TOTP or passkey, REQ-1.33). */
+  mfa: boolean;
 };
 
 /** A one-time link; `token` is returned exactly once and only its SHA-256 is stored. */
@@ -82,9 +84,6 @@ export const updateUserSchema = z
     email: emailSchema
       .optional()
       .describe('Correct the e-mail address of a local account (REQ-1.38); browser session only'),
-    currentPassword: passwordSchema
-      .optional()
-      .describe('Your own password: re-authentication for an e-mail change (local admins)'),
   })
   .refine(
     (v) => v.disabled !== undefined || v.isWorkspaceAdmin !== undefined || v.email !== undefined,
@@ -110,7 +109,7 @@ export function userMethod(issuer: string): UserMethod {
   return 'oidc';
 }
 
-export function adminUserView(u: UserRow): AdminUserView {
+export function adminUserView(u: UserRow, mfa = false): AdminUserView {
   const locked = u.locked_until && u.locked_until.getTime() > Date.now() ? u.locked_until : null;
   return {
     id: u.id,
@@ -124,7 +123,21 @@ export function adminUserView(u: UserRow): AdminUserView {
     lockedUntil: iso(locked),
     lastLoginAt: iso(u.last_login_at),
     createdAt: u.created_at.toISOString(),
+    mfa,
   };
+}
+
+/** Ids of the given users that have a second factor. */
+async function usersWithMfa(db: Db | Trx, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await db
+    .selectFrom('user_totp')
+    .select('user_id')
+    .where('user_id', 'in', ids)
+    .where('confirmed_at', 'is not', null)
+    .union(db.selectFrom('user_passkeys').select('user_id').where('user_id', 'in', ids))
+    .execute();
+  return new Set(rows.map((r) => r.user_id));
 }
 
 /** What the audit log keeps about a user: never the password hash or any token. */
@@ -423,6 +436,46 @@ export async function createAdminAccount(
 // Sign-in
 
 /**
+ * Counts a failed sign-in (wrong password or second factor); after MAX_FAILED_LOGINS the account
+ * is locked for LOCKOUT_MINUTES (audit `user.locked`). Returns true if this failure locked it.
+ */
+export async function registerFailedLogin(trx: Trx, userId: string): Promise<boolean> {
+  const row = await trx
+    .updateTable('users')
+    .set({ failed_logins: sql<number>`failed_logins + 1` })
+    .where('id', '=', userId)
+    .returning(['failed_logins'])
+    .executeTakeFirstOrThrow();
+  if (row.failed_logins >= MAX_FAILED_LOGINS) {
+    const until = new Date(Date.now() + LOCKOUT_MINUTES * 60_000);
+    await trx
+      .updateTable('users')
+      .set({ failed_logins: 0, locked_until: until })
+      .where('id', '=', userId)
+      .execute();
+    await auditUser(trx, SYSTEM, 'user.locked', userId, {
+      lockedUntil: until.toISOString(),
+      failedLogins: row.failed_logins,
+    });
+    return true;
+  }
+  return false;
+}
+
+/** A confirmed TOTP or at least one passkey (REQ-1.33). */
+export async function hasSecondFactor(db: Db | Trx, userId: string): Promise<boolean> {
+  const row = await db
+    .selectFrom('user_totp')
+    .select('user_id')
+    .where('user_id', '=', userId)
+    .where('confirmed_at', 'is not', null)
+    .unionAll(db.selectFrom('user_passkeys').select('user_id').where('user_id', '=', userId))
+    .limit(1)
+    .executeTakeFirst();
+  return !!row;
+}
+
+/**
  * Why a local sign-in failed, for the security event `auth.failed` (REQ-1.37); never shown to
  * the client. `lockedNow`: this failure locked the account (event `account.locked`).
  */
@@ -468,37 +521,20 @@ export async function loginLocal(
   if (user.locked_until && user.locked_until.getTime() > now)
     throw loginFailed({ reason: 'locked', userId: user.id });
   if (!ok) {
-    const lockedNow = await db.transaction().execute(async (trx) => {
-      const row = await trx
-        .updateTable('users')
-        .set({ failed_logins: sql<number>`failed_logins + 1` })
-        .where('id', '=', user.id)
-        .returning(['failed_logins'])
-        .executeTakeFirstOrThrow();
-      if (row.failed_logins >= MAX_FAILED_LOGINS) {
-        const until = new Date(now + LOCKOUT_MINUTES * 60_000);
-        await trx
-          .updateTable('users')
-          .set({ failed_logins: 0, locked_until: until })
-          .where('id', '=', user.id)
-          .execute();
-        await auditUser(trx, SYSTEM, 'user.locked', user.id, {
-          lockedUntil: until.toISOString(),
-          failedLogins: row.failed_logins,
-        });
-        return true;
-      }
-      return false;
-    });
+    const lockedNow = await db.transaction().execute((trx) => registerFailedLogin(trx, user.id));
     throw loginFailed({ reason: 'wrong_password', userId: user.id, lockedNow });
   }
   if (user.disabled_at) throw loginFailed({ reason: 'disabled', userId: user.id });
-  const signedIn = await db
-    .updateTable('users')
-    .set({ failed_logins: 0, locked_until: null, last_login_at: new Date(now) })
-    .where('id', '=', user.id)
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  // With a second factor the sign-in is not complete yet: the failure counter keeps counting
+  // until the factor is verified (REQ-1.33), so a known password cannot reset it.
+  const signedIn = (await hasSecondFactor(db, user.id))
+    ? user
+    : await db
+        .updateTable('users')
+        .set({ failed_logins: 0, locked_until: null, last_login_at: new Date(now) })
+        .where('id', '=', user.id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
   if (!needsRehash(user.password_hash)) return signedIn;
   // Upgrade the hash to the current parameters; skipped if the password changed meanwhile.
   const upgraded = await db
@@ -708,7 +744,11 @@ export async function listWorkspaceUsers(ctx: ServiceContext): Promise<AdminUser
     .orderBy('display_name')
     .orderBy('id')
     .execute();
-  return rows.map(adminUserView);
+  const mfa = await usersWithMfa(
+    ctx.db,
+    rows.map((r) => r.id),
+  );
+  return rows.map((r) => adminUserView(r, mfa.has(r.id)));
 }
 
 /**
@@ -811,7 +851,6 @@ export async function updateWorkspaceUser(
 ): Promise<AdminUserView> {
   const admin = requireWorkspaceAdmin(ctx);
   const data = parseInput(updateUserSchema, input);
-  if (data.email !== undefined) await reauthenticate(ctx.db, admin, data.currentPassword);
   return ctx.db.transaction().execute(async (trx) => {
     await lockAdmins(trx);
     const before = await workspaceUser(trx, admin, userId, true);
@@ -846,7 +885,10 @@ export async function updateWorkspaceUser(
         });
       }
     }
-    if (!disable && !enable && !grant && !revoke && !changeEmail) return adminUserView(before);
+    const mfa = await hasSecondFactor(trx, before.id);
+    if (!disable && !enable && !grant && !revoke && !changeEmail) {
+      return adminUserView(before, mfa);
+    }
     const after = await trx
       .updateTable('users')
       .set({
@@ -896,22 +938,8 @@ export async function updateWorkspaceUser(
         { email: before.email },
       );
     }
-    return adminUserView(after);
+    return adminUserView(after, mfa);
   });
-}
-
-/**
- * Re-authentication for sensitive admin changes: a local admin confirms with the own password;
- * OIDC and dev-login admins are confirmed by their browser session (checked by the route).
- */
-async function reauthenticate(db: Db, admin: HumanActor, password: string | undefined) {
-  const self = await loadSelf(db, admin);
-  if (self.issuer !== LOCAL_ISSUER || !self.password_hash) return;
-  if (!password || !(await verifyPassword(password, self.password_hash))) {
-    throw validation('Confirm the change with your current password.', {
-      issues: [{ path: 'currentPassword', message: 'wrong or missing password' }],
-    });
-  }
 }
 
 async function assertEmailChangeAllowed(trx: Trx, user: UserRow, email: string) {
@@ -1066,6 +1094,14 @@ export async function eraseWorkspaceUser(
     const ended = await endSessions(trx, u.id);
     await trx.deleteFrom('account_tokens').where('user_id', '=', u.id).execute();
     const keys = await revokeAllApiKeys(trx, u.id, admin.userId);
+    // Second factors (REQ-1.33) belong to the person as well.
+    const totp = await trx.deleteFrom('user_totp').where('user_id', '=', u.id).executeTakeFirst();
+    const passkeys = await trx
+      .deleteFrom('user_passkeys')
+      .where('user_id', '=', u.id)
+      .executeTakeFirst();
+    await trx.deleteFrom('user_recovery_codes').where('user_id', '=', u.id).execute();
+    await trx.deleteFrom('mfa_challenges').where('user_id', '=', u.id).execute();
     const mandates = await trx
       .updateTable('agent_mandates')
       .set({ revoked_at: new Date(), revoked_by: admin.userId })
@@ -1115,6 +1151,8 @@ export async function eraseWorkspaceUser(
         endedSessions: ended,
         revokedApiKeys: keys,
         revokedMandates: Number(mandates.numUpdatedRows),
+        removedTotp: Number(totp.numDeletedRows) > 0,
+        removedPasskeys: Number(passkeys.numDeletedRows),
       },
       ctx.requestId,
     );

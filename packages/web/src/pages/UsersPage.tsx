@@ -2,10 +2,12 @@ import { Fragment, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
-import type { AccountLinkView, AdminUserView, Me } from '../api/types';
+import type { AccountLinkView, AdminUserView, Me, MfaRequired } from '../api/types';
 import { UserApiKeys } from '../components/ApiKeys';
 import { ErrorBox, Loading } from '../components/common';
+import { personName } from '../components/audit';
 import { Dialog } from '../components/Dialog';
+import { useReauth } from '../components/SecondFactor';
 import { SecretOnceDialog } from '../components/SecretOnce';
 import { useToast } from '../components/toast';
 import { formatDate, t } from '../i18n';
@@ -15,8 +17,9 @@ type ShownLink = { title: string; link: AccountLinkView };
 
 /**
  * "Benutzer" (ADR-25, workspace admins): all users with sign-in method and state; invite with a
- * one-time link, disable/enable, password reset link, workspace admin rights; correct the
- * e-mail of local accounts and erase the personal data of disabled users (REQ-1.38).
+ * one-time link, disable/enable, password reset link, workspace admin rights; the second-factor
+ * requirement and resetting a user's second factor (REQ-1.33); correct the e-mail of local
+ * accounts and erase the personal data of disabled users (REQ-1.38).
  */
 export function UsersPage({ me }: { me: Me }) {
   const users = useQuery({
@@ -41,6 +44,7 @@ export function UsersPage({ me }: { me: Me }) {
       </nav>
       <h1>{t('users.title')}</h1>
       <p className="muted">{t('users.intro')}</p>
+      <MfaRequirement />
       <InviteForm
         onInvited={(name, link) => setShown({ title: t('users.inviteLinkTitle', { name }), link })}
       />
@@ -88,6 +92,46 @@ function EndAllSessions() {
       >
         {t('users.endAll')}
       </button>
+    </section>
+  );
+}
+
+const MFA_MODES: MfaRequired[] = ['off', 'admins', 'all'];
+
+/** Workspace setting: who must use a second factor (REQ-1.33, audited). */
+function MfaRequirement() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const settings = useQuery({ queryKey: ['workspaceSettings'], queryFn: api.workspaceSettings });
+  const save = useMutation({
+    mutationFn: (mode: MfaRequired) =>
+      api.updateWorkspaceSettings({ mfaRequired: mode }, settings.data!.version),
+    onSuccess: (s) => {
+      qc.setQueryData(['workspaceSettings'], s);
+      toast(t('mfa.setting.saved'));
+    },
+  });
+  return (
+    <section aria-labelledby="mfa-setting-title">
+      <h2 id="mfa-setting-title">{t('mfa.setting.title')}</h2>
+      <p className="muted">{t('mfa.setting.lead')}</p>
+      <ErrorBox error={settings.error ?? save.error} />
+      {settings.data && (
+        <label className="inline">
+          {t('mfa.setting.label')}{' '}
+          <select
+            value={settings.data.mfaRequired}
+            disabled={save.isPending}
+            onChange={(e) => save.mutate(e.target.value as MfaRequired)}
+          >
+            {MFA_MODES.map((m) => (
+              <option key={m} value={m}>
+                {t(`mfa.setting.${m}` as const)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
     </section>
   );
 }
@@ -156,6 +200,14 @@ function UserTable({
   const [keysOf, setKeysOf] = useState<string | null>(null);
   const [eraseOf, setEraseOf] = useState<AdminUserView | null>(null);
   const [emailOf, setEmailOf] = useState<AdminUserView | null>(null);
+  const { guard, dialog } = useReauth();
+  const resetMfa = useMutation({
+    mutationFn: (u: AdminUserView) => guard(() => api.resetUserMfa(u.id)),
+    onSuccess: (_r, u) => {
+      toast(t('mfa.admin.resetDone', { name: u.displayName }));
+      void refresh();
+    },
+  });
   const endSessions = useMutation({
     mutationFn: (u: AdminUserView) => api.endUserSessions(u.id),
     onSuccess: (r, u) =>
@@ -170,7 +222,8 @@ function UserTable({
   });
   return (
     <>
-      <ErrorBox error={update.error ?? reset.error ?? endSessions.error} />
+      {dialog}
+      <ErrorBox error={update.error ?? reset.error ?? resetMfa.error ?? endSessions.error} />
       {eraseOf && (
         <EraseDialog
           user={eraseOf}
@@ -184,7 +237,6 @@ function UserTable({
       )}
       {emailOf && (
         <EmailDialog
-          me={me}
           user={emailOf}
           onClose={() => setEmailOf(null)}
           onDone={(u) => {
@@ -213,9 +265,15 @@ function UserTable({
               <Fragment key={u.id}>
                 <tr className={u.disabled ? 'archived' : undefined}>
                   <td>
-                    {u.displayName}
+                    {personName(u.displayName)}
                     {u.isWorkspaceAdmin && (
                       <span className="badge status-approved"> {t('users.admin')}</span>
+                    )}
+                    {u.mfa && (
+                      <span className="badge" title={t('mfa.admin.hasFactor')}>
+                        {' '}
+                        {t('mfa.admin.badge')}
+                      </span>
                     )}
                   </td>
                   <td>{u.email ?? '–'}</td>
@@ -262,6 +320,19 @@ function UserTable({
                         }
                       >
                         {u.isWorkspaceAdmin ? t('users.revokeAdmin') : t('users.makeAdmin')}
+                      </button>
+                    )}{' '}
+                    {u.mfa && !self && !u.erased && (
+                      <button
+                        type="button"
+                        className="small"
+                        disabled={resetMfa.isPending}
+                        onClick={() =>
+                          window.confirm(t('mfa.admin.confirmReset', { name: u.displayName })) &&
+                          resetMfa.mutate(u)
+                        }
+                      >
+                        {t('mfa.admin.reset')}
                       </button>
                     )}{' '}
                     {!self && !u.erased && (
@@ -336,8 +407,10 @@ function EraseDialog({
   onDone: (u: AdminUserView) => void;
 }) {
   const [typed, setTyped] = useState('');
+  // Erasure needs a recent re-authentication (REQ-1.33); the guard asks for it and retries.
+  const { guard, dialog } = useReauth();
   const erase = useMutation({
-    mutationFn: () => api.eraseUser(user.id, typed.trim()),
+    mutationFn: () => guard(() => api.eraseUser(user.id, typed.trim())),
     onSuccess: onDone,
   });
   const ok = eraseConfirmed(user, typed);
@@ -372,30 +445,25 @@ function EraseDialog({
           </button>
         </div>
       </form>
+      {dialog}
     </Dialog>
   );
 }
 
-/** Correction of the e-mail of a local account (REQ-1.38); local admins re-authenticate. */
+/** Correction of the e-mail of a local account (REQ-1.38) after a recent re-authentication. */
 function EmailDialog({
-  me,
   user,
   onClose,
   onDone,
 }: {
-  me: Me;
   user: AdminUserView;
   onClose: () => void;
   onDone: (u: AdminUserView) => void;
 }) {
   const [email, setEmail] = useState(user.email ?? '');
-  const [password, setPassword] = useState('');
+  const { guard, dialog } = useReauth();
   const save = useMutation({
-    mutationFn: () =>
-      api.updateUser(user.id, {
-        email: email.trim(),
-        ...(me.hasPassword && { currentPassword: password }),
-      }),
+    mutationFn: () => guard(() => api.updateUser(user.id, { email: email.trim() })),
     onSuccess: onDone,
   });
   return (
@@ -411,18 +479,6 @@ function EmailDialog({
           {t('auth.email')}
           <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </label>
-        {me.hasPassword && (
-          <label>
-            {t('users.yourPassword')}
-            <input
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
-        )}
         <ErrorBox error={save.error} />
         <div className="actions">
           <button type="button" onClick={onClose}>
@@ -437,6 +493,7 @@ function EmailDialog({
           </button>
         </div>
       </form>
+      {dialog}
     </Dialog>
   );
 }

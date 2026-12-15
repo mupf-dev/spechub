@@ -5,6 +5,7 @@ import type { ApiKeyView } from '../api/types';
 import { formatDate, t } from '../i18n';
 import { API_KEY_MAX_DAYS, sortApiKeys, validApiKeyDays } from '../lib/accounts';
 import { ErrorBox, Loading } from './common';
+import { useReauth } from './SecondFactor';
 import { SecretOnceDialog } from './SecretOnce';
 
 /** Table of personal API keys with a revoke button (own keys or, for admins, a user's keys). */
@@ -77,8 +78,10 @@ export function OwnApiKeys() {
   const [days, setDays] = useState(90);
   const [created, setCreated] = useState<{ name: string; key: string } | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ['apiKeys'] });
+  // AC-1.33.2: creating a key asks for a re-authentication if the last one is older than 5 min.
+  const { guard, dialog } = useReauth();
   const create = useMutation({
-    mutationFn: () => api.createApiKey(name.trim(), days),
+    mutationFn: () => guard(() => api.createApiKey(name.trim(), days)),
     onSuccess: (k) => {
       setCreated({ name: k.name, key: k.key });
       setName('');
@@ -97,6 +100,7 @@ export function OwnApiKeys() {
     <section aria-labelledby="apikeys-title">
       <h2 id="apikeys-title">{t('apiKeys.title')}</h2>
       <p className="muted">{t('apiKeys.lead')}</p>
+      {dialog}
       <form className="form narrow" onSubmit={submit}>
         <label>
           {t('apiKeys.name')}

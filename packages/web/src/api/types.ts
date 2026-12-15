@@ -63,6 +63,8 @@ export type AdminUserView = {
   lockedUntil: string | null;
   lastLoginAt: string | null;
   createdAt: string;
+  /** Has a second factor (REQ-1.33). */
+  mfa: boolean;
 };
 /** Personal API key (ADR-25); the plaintext `key` only in the create response. */
 export type ApiKeyView = {
@@ -675,6 +677,8 @@ export type AuditActor = {
   id: string | null;
   label: string;
   tokenId: string | null;
+  /** REQ-1.38: the label is a placeholder (person erased or key unreadable). */
+  erased?: 'erased' | 'unreadable';
 };
 export type AuditEntryView = {
   id: string;
@@ -925,3 +929,35 @@ export type ContextBundle = {
     generatedAt: string;
   };
 };
+
+// Second factor (REQ-1.33, docs/contracts/accounts.md)
+export type MfaRequired = 'off' | 'admins' | 'all';
+export type SecondFactorMethod = 'totp' | 'passkey' | 'recovery';
+/** 202 answer of a password sign-in: the second step follows (no session yet). */
+export type SecondFactorStep = {
+  next: 'verify' | 'enrol';
+  methods: SecondFactorMethod[];
+  expiresAt: string;
+};
+export type TotpEnrolment = { secret: string; uri: string };
+export type PasskeyView = {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  deviceType: 'singleDevice' | 'multiDevice';
+  backedUp: boolean;
+};
+export type MfaStatus = {
+  required: boolean;
+  workspaceSetting: MfaRequired;
+  available: boolean;
+  totp: { enabled: boolean; confirmedAt: string | null };
+  passkeys: PasskeyView[];
+  recoveryCodes: { remaining: number; createdAt: string | null };
+  authenticatedAt: string | null;
+  reauthUntil: string | null;
+};
+export type ReauthView = { authenticatedAt: string; reauthUntil: string };
+/** Recovery codes are returned once when the first factor is set up (else null). */
+export type RecoveryCodes = { recoveryCodes: string[] | null };

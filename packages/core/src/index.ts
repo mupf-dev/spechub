@@ -22,6 +22,8 @@ export * from './context.ts';
 export * from './services/users.ts';
 export * from './services/accounts.ts';
 export * from './services/api-keys.ts';
+export * from './services/mfa.ts';
+export * from './totp.ts';
 export * from './services/sessions.ts';
 export * from './passwords.ts';
 export * from './services/projects.ts';

@@ -1,5 +1,6 @@
 import {
   accountTokenSchema,
+  beginSecondFactor,
   completeSetup,
   createSession,
   deleteSession,
@@ -10,6 +11,7 @@ import {
   resolveUserApiKey,
   localLoginSchema,
   loginLocal,
+  oidcAuthStrengthIssue,
   setPasswordSchema,
   setPasswordWithToken,
   setupAdminSchema,
@@ -28,6 +30,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import * as oidc from 'openid-client';
 import { z } from 'zod';
 import { problem, sendProblem } from './problem.ts';
+import { clearMfaCookie, secondFactorStepView, sendSecondFactorStep } from './mfa-cookie.ts';
 import { actorRef, pathOf, securityEvent } from './security-events.ts';
 
 /** Session cookie over http; also still read on https during the transition to the prefix. */
@@ -175,7 +178,7 @@ export function registerAuthHook(
   });
 }
 
-function setSessionCookie(
+export function setSessionCookie(
   reply: FastifyReply,
   config: Config,
   token: string,
@@ -194,7 +197,7 @@ function setSessionCookie(
   }
 }
 
-async function userView(db: Db, userId: string) {
+export async function userView(db: Db, userId: string) {
   const u = await db
     .selectFrom('users')
     .select(['id', 'display_name', 'email', 'is_workspace_admin', 'issuer', 'password_hash'])
@@ -211,7 +214,7 @@ async function userView(db: Db, userId: string) {
   };
 }
 
-const meSchema = z.object({
+export const meSchema = z.object({
   id: z.string(),
   displayName: z.string(),
   email: z.string().nullable(),
@@ -233,7 +236,7 @@ function assertEnabled(req: FastifyRequest, user: UserRow, method: 'oidc' | 'dev
 const emptyBody = z.object({}).optional();
 
 /** The browser's User-Agent for the session list (REQ-1.37). */
-const userAgentOf = (req: FastifyRequest) => ({
+export const userAgentOf = (req: FastifyRequest) => ({
   userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
 });
 
@@ -315,7 +318,11 @@ export function registerAuthRoutes(
   const localOnly = async () => {
     if (!config.localEnabled) throw new DomainError('NOT_FOUND', 'Local sign-in is disabled.');
   };
+  // A local sign-in continues with the second factor or its forced enrolment (REQ-1.33).
   const startSession = async (req: FastifyRequest, reply: FastifyReply, user: UserRow) => {
+    const step = await beginSecondFactor(db, user);
+    if (step) return sendSecondFactorStep(reply, config, step);
+    clearMfaCookie(reply, config);
     const s = await createSession(db, user.id, config.SESSION_TTL_HOURS, userAgentOf(req));
     setSessionCookie(reply, config, s.token, s.expiresAt);
     return userView(db, user.id);
@@ -328,7 +335,7 @@ export function registerAuthRoutes(
         tags,
         summary: 'Sign in with e-mail and password (AUTH_METHODS contains local)',
         body: localLoginSchema,
-        response: { 200: meSchema },
+        response: { 200: meSchema, 202: secondFactorStepView },
       },
       preValidation: localOnly,
     },
@@ -362,7 +369,7 @@ export function registerAuthRoutes(
         tags,
         summary: 'Create the first workspace admin with the one-time setup token from the log',
         body: setupAdminSchema,
-        response: { 200: meSchema },
+        response: { 200: meSchema, 202: secondFactorStepView },
       },
       preValidation: localOnly,
     },
@@ -412,7 +419,7 @@ export function registerAuthRoutes(
         tags,
         summary: 'Set the password with an invitation or reset link (single use) and sign in',
         body: setPasswordSchema,
-        response: { 200: meSchema },
+        response: { 200: meSchema, 202: secondFactorStepView },
       },
       preValidation: localOnly,
     },
@@ -488,8 +495,24 @@ export function registerAuthRoutes(
 
   r.get(
     '/auth/login',
-    { schema: { tags, summary: 'Start the OIDC sign-in (redirect)' } },
-    async (_req, reply) => {
+    {
+      schema: {
+        tags,
+        summary: 'Start the OIDC sign-in (redirect)',
+        querystring: z.object({
+          reauth: z
+            .enum(['1'])
+            .optional()
+            .describe('Force a new authentication at the provider (re-authentication, REQ-1.33)'),
+          returnTo: z
+            .string()
+            .regex(/^\/(?!\/)[A-Za-z0-9/_-]{0,200}$/)
+            .optional()
+            .describe('Relative path to return to after the sign-in'),
+        }),
+      },
+    },
+    async (req, reply) => {
       if (!getOidc) throw new DomainError('NOT_FOUND', 'OIDC sign-in is not configured.');
       const client = await getOidc();
       const verifier = oidc.randomPKCECodeVerifier();
@@ -502,8 +525,13 @@ export function registerAuthRoutes(
         code_challenge_method: 'S256',
         state,
         nonce,
+        ...(req.query.reauth && { prompt: 'login' }),
+        ...(config.OIDC_REQUIRED_ACR.length > 0 && {
+          acr_values: config.OIDC_REQUIRED_ACR.join(' '),
+        }),
       });
-      reply.setCookie(OIDC_COOKIE, JSON.stringify({ verifier, state, nonce }), {
+      const returnTo = req.query.returnTo;
+      reply.setCookie(OIDC_COOKIE, JSON.stringify({ verifier, state, nonce, returnTo }), {
         path: '/auth/callback',
         httpOnly: true,
         sameSite: 'lax',
@@ -545,6 +573,7 @@ export function registerAuthRoutes(
         verifier: string;
         state: string;
         nonce: string;
+        returnTo?: string;
       };
       const client = await getOidc();
       let claims: oidc.IDToken | undefined;
@@ -576,6 +605,24 @@ export function registerAuthRoutes(
       }
       if (!claims)
         throw new DomainError('UNAUTHENTICATED', 'The identity provider returned no ID token.');
+      // Required authentication strength (OIDC_REQUIRED_AMR / OIDC_REQUIRED_ACR, REQ-1.33).
+      const weak = oidcAuthStrengthIssue(claims as { amr?: unknown; acr?: unknown }, {
+        amr: config.OIDC_REQUIRED_AMR,
+        acr: config.OIDC_REQUIRED_ACR,
+      });
+      if (weak) {
+        req.log.warn(
+          { event: 'auth.oidc_strength_rejected', claim: weak, amr: claims.amr, acr: claims.acr },
+          'oidc login rejected: authentication strength',
+        );
+        throw new DomainError(
+          'UNAUTHENTICATED',
+          'The identity provider did not confirm the required authentication strength.',
+          {
+            hint: 'Sign in again with multi-factor authentication at your identity provider, or ask the operator which methods are required.',
+          },
+        );
+      }
       const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
       const upn = str(claims.preferred_username);
       const email = str(claims.email) ?? (upn?.includes('@') ? upn : null);
@@ -588,10 +635,18 @@ export function registerAuthRoutes(
         bootstrapAdminEmail: config.BOOTSTRAP_ADMIN_EMAIL,
       });
       assertEnabled(req, user, 'oidc');
+      // A new sign-in replaces the previous session of this browser (re-authentication).
+      const previous = req.cookies[SESSION_COOKIE];
+      if (previous) await deleteSession(db, previous);
       const s = await createSession(db, user.id, config.SESSION_TTL_HOURS, userAgentOf(req));
       setSessionCookie(reply, config, s.token, s.expiresAt);
       req.log.info({ userId: user.id }, 'oidc login');
-      return reply.redirect('/', 302);
+      const back =
+        typeof pending.returnTo === 'string' &&
+        /^\/(?!\/)[A-Za-z0-9/_-]{0,200}$/.test(pending.returnTo)
+          ? pending.returnTo
+          : '/';
+      return reply.redirect(back, 302);
     },
   );
 }

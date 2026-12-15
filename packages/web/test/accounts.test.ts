@@ -15,6 +15,7 @@ import {
   validApiKeyDays,
   validDisplayName,
 } from '../src/lib/accounts';
+import { localizePersons, personMarker } from '../src/lib/persons';
 
 const user = (o: Partial<AdminUserView>): AdminUserView => ({
   id: o.id ?? 'u',
@@ -27,6 +28,7 @@ const user = (o: Partial<AdminUserView>): AdminUserView => ({
   lockedUntil: null,
   lastLoginAt: null,
   createdAt: '2026-12-01T00:00:00Z',
+  mfa: false,
   ...o,
 });
 
@@ -152,5 +154,31 @@ describe('personal data (REQ-1.38)', () => {
       { kind: 'imprint', url: 'https://x.test/imprint' },
     ]);
     expect(legalLinks({ privacyUrl: 'javascript:alert(1)' })).toEqual([]);
+  });
+});
+
+describe('erased person markers (REQ-1.38)', () => {
+  it('recognises placeholder strings and marker objects only', () => {
+    expect(personMarker('Erased person (#1a2b3c4d)')).toEqual({ kind: 'erased', id: '1a2b3c4d' });
+    expect(personMarker({ unreadable: true, label: 'Unreadable (#00ff00aa)' })).toEqual({
+      kind: 'unreadable',
+      id: '00ff00aa',
+    });
+    expect(personMarker('Erased person')).toBeNull();
+    expect(personMarker({ erased: true, label: 'x', extra: 1 })).toBeNull();
+    expect(personMarker(null)).toBeNull();
+  });
+
+  it('translates markers anywhere in audit documents', () => {
+    const doc = {
+      displayName: { erased: true, label: 'Erased person (#1a2b3c4d)' },
+      approvedBy: ['Ada', 'Erased person (#1a2b3c4d)'],
+      method: 'local',
+    };
+    expect(localizePersons(doc, (m) => `X-${m.id}`)).toEqual({
+      displayName: 'X-1a2b3c4d',
+      approvedBy: ['Ada', 'X-1a2b3c4d'],
+      method: 'local',
+    });
   });
 });

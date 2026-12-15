@@ -10,6 +10,7 @@ import fastifySwagger from '@fastify/swagger';
 import {
   configureIntegrations,
   configurePersonalData,
+  configureMfa,
   configurePasswordPolicy,
   DomainError,
   isReady,
@@ -32,6 +33,7 @@ import {
 import { problem, sendProblem, toProblem } from './problem.ts';
 import { problemResponse } from './responses.ts';
 import { registerAccountRoutes } from './routes-accounts.ts';
+import { registerMfaRoutes } from './routes-mfa.ts';
 import { registerSessionRoutes } from './routes-sessions.ts';
 import { actorRef, pathOf, securityEvent } from './security-events.ts';
 import { rateLimited, registerApiRateLimits } from './rate-limits.ts';
@@ -184,6 +186,11 @@ export async function buildApp(
     allowPrivate: config.WEBHOOK_ALLOW_PRIVATE,
     outboundAllowedHosts: config.OUTBOUND_ALLOWED_HOSTS,
   });
+  // TOTP secrets at rest: MFA_SECRET_KEY, else derived from SESSION_SECRET (REQ-1.33).
+  configureMfa({
+    secretKey: config.MFA_SECRET_KEY ?? config.SESSION_SECRET,
+    publicUrl: config.PUBLIC_URL,
+  });
   // Password policy (REQ-1.34): context words and the optional breach check (fails open).
   configurePasswordPolicy({
     contextWords: config.PASSWORD_CONTEXT_WORDS,
@@ -322,6 +329,7 @@ export async function buildApp(
   });
   registerApiRoutes(app, db);
   registerAccountRoutes(app, config, db);
+  registerMfaRoutes(app, config, db);
   registerSessionRoutes(app, db);
 
   // Static web UI with SPA fallback. API/auth paths never fall back to index.html.

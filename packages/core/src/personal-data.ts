@@ -141,28 +141,42 @@ export function tokenPerson(token: string): string | null {
   return token.slice(PII_TOKEN_PREFIX.length).split('.')[0] || null;
 }
 
-/** Placeholder shown for an erased person (REQ-1.38). */
-export const erasedPersonLabel = (personId: string) =>
-  `Gelöschte Person (#${personId.slice(0, 8)})`;
+/**
+ * Neutral placeholder for an erased person (REQ-1.38); the web UI translates it. The same text
+ * replaces name columns of erased users.
+ */
+export const erasedPersonLabel = (personId: string) => `Erased person (#${personId.slice(0, 8)})`;
 /** Placeholder for a value whose person key cannot be unwrapped (wrong PERSONAL_DATA_KEY). */
-export const unreadablePersonLabel = (personId: string) =>
-  `Nicht lesbar (#${personId.slice(0, 8)})`;
+export const unreadablePersonLabel = (personId: string) => `Unreadable (#${personId.slice(0, 8)})`;
+
+/** What a personal value reads as: the clear text, or a marker for API consumers. */
+export type RevealedValue =
+  { value: string } | { erased: true; label: string } | { unreadable: true; label: string };
 
 /** A loaded person key, or why there is none. */
 export type PersonKeyState = { key: Buffer } | { erased: true } | { unreadable: true };
 
-/** Decrypts a token with the loaded key states; placeholders for erased/unreadable persons. */
-export function decryptToken(token: string, keys: Map<string, PersonKeyState>): string {
+/** Decrypts a token with the loaded key states into a value or an erased/unreadable marker. */
+export function revealToken(token: string, keys: Map<string, PersonKeyState>): RevealedValue {
   const [personId, iv, tag, ct] = token.slice(PII_TOKEN_PREFIX.length).split('.');
-  if (!personId) return token;
+  if (!personId) return { value: token };
   const state = keys.get(personId);
-  if (iv === '-' || !state || 'erased' in state) return erasedPersonLabel(personId);
-  if ('unreadable' in state || !tag || ct === undefined) return unreadablePersonLabel(personId);
-  try {
-    return open(state.key, iv!, tag, ct, personId).toString('utf8');
-  } catch {
-    return unreadablePersonLabel(personId);
+  if (iv === '-' || !state || 'erased' in state) {
+    return { erased: true, label: erasedPersonLabel(personId) };
   }
+  const unreadable = { unreadable: true as const, label: unreadablePersonLabel(personId) };
+  if ('unreadable' in state || !tag || ct === undefined) return unreadable;
+  try {
+    return { value: open(state.key, iv!, tag, ct, personId).toString('utf8') };
+  } catch {
+    return unreadable;
+  }
+}
+
+/** Decrypts a token to text; erased/unreadable persons yield their placeholder label. */
+export function decryptToken(token: string, keys: Map<string, PersonKeyState>): string {
+  const r = revealToken(token, keys);
+  return 'value' in r ? r.value : r.label;
 }
 
 type AnyDb = Kysely<Database> | Transaction<Database>;

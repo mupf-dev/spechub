@@ -79,9 +79,9 @@ describe('personal data crypto (ADR-26)', () => {
     expect(decryptToken(erasedToken(person), new Map([[person, { key }]]))).toBe(
       erasedPersonLabel(person),
     );
-    expect(erasedPersonLabel(person)).toBe(`Gelöschte Person (#${person.slice(0, 8)})`);
+    expect(erasedPersonLabel(person)).toBe(`Erased person (#${person.slice(0, 8)})`);
     expect(decryptToken(t, new Map([[person, { key: randomBytes(32) }]]))).toMatch(
-      /^Nicht lesbar \(#/,
+      /^Unreadable \(#/,
     );
   });
 
@@ -202,7 +202,29 @@ describe('REQ-1.38 correction, erasure and the audit log', () => {
     expect(before).toContain(name);
     expect(before).toContain(email);
 
+    // Second factors of the person are removed as well (REQ-1.33).
+    await db
+      .insertInto('user_totp')
+      .values({ user_id: id, secret_encrypted: 'v1.x.y.z', confirmed_at: new Date() })
+      .execute();
+    await db
+      .insertInto('user_recovery_codes')
+      .values({ user_id: id, code_hash: randomBytes(32).toString('hex') })
+      .execute();
     const { entries } = await auditOf(() => eraseWorkspaceUser(ctx(admin), id, { confirm: name }));
+    expect(entries[0]!.after).toMatchObject({ erased: true, removedTotp: true });
+    for (const table of ['user_totp', 'user_recovery_codes'] as const) {
+      const left = await db.selectFrom(table).select('user_id').where('user_id', '=', id).execute();
+      expect(left, table).toEqual([]);
+    }
+    // API marker: erased values read { erased: true, label } (translated by the UI).
+    const invitedEntry = (
+      await listAudit(ctx(admin), null, { objectId: id, action: 'user.invited' }, { limit: 5 })
+    ).items[0]!;
+    expect(invitedEntry.after).toMatchObject({
+      displayName: { erased: true, label: `Erased person (#${id.slice(0, 8)})` },
+      email: { erased: true, label: `Erased person (#${id.slice(0, 8)})` },
+    });
     expect(entries.map((e) => e.action)).toEqual(['user.erased']);
     expect(JSON.stringify(entries)).not.toContain(name);
 
@@ -217,7 +239,7 @@ describe('REQ-1.38 correction, erasure and the audit log', () => {
       const out = await text(exportAudit(ctx(admin), null, { objectId: id }, format));
       expect(out).not.toContain(name);
       expect(out).not.toContain(email);
-      expect(out).toContain(`Gelöschte Person (#${id.slice(0, 8)})`);
+      expect(out).toContain(`Erased person (#${id.slice(0, 8)})`);
     }
     // The admin's own label stays readable.
     const after = JSON.parse(await text(exportAudit(ctx(admin), null, { objectId: id }, 'json')));

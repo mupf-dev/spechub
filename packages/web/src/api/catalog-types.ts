@@ -22,12 +22,14 @@ export type WorkspaceSettingsView = {
   catalogApprovalMode: CatalogApprovalMode;
   catalogRequiredApprovals: number;
   catalogChatDecisions: ChatDecisionsMode;
+  /** Second factor required for local accounts (REQ-1.33). */
+  mfaRequired: 'off' | 'admins' | 'all';
   version: number;
 };
 export type WorkspaceSettingsInput = Partial<
   Pick<
     WorkspaceSettingsView,
-    'catalogApprovalMode' | 'catalogRequiredApprovals' | 'catalogChatDecisions'
+    'catalogApprovalMode' | 'catalogRequiredApprovals' | 'catalogChatDecisions' | 'mfaRequired'
   >
 >;
 

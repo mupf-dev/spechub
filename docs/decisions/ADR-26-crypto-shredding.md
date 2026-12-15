@@ -73,7 +73,7 @@ entries would break both. Keeping clear text forever contradicts Art. 17.
   `node packages/server/src/cli.ts rotate-personal-data-key` (re-wraps every person key), then
   remove the old value. Only the small person keys are re-wrapped; audit entries are untouched.
 - **Loss:** without `PERSONAL_DATA_KEY` personal fields of the audit log read as
-  "Nicht lesbar (#…)"; the chain still verifies. Back the key up outside the database backup
+  "Unreadable (#…)" (UI: "Nicht lesbar"); the chain still verifies. Back the key up outside the database backup
   (a database dump plus the key is what an attacker needs; the dump alone shows ciphertext).
 
 **Entry format 2.**
@@ -93,17 +93,19 @@ entries would break both. Keeping clear text forever contradicts Art. 17.
 - Values of a person that is already erased are written as `pii1.<id>.-` (no ciphertext); a new
   key is never created for an erased person.
 - Reading (UI, REST list, history, CSV/JSON export, catalog history) decrypts with the person
-  keys of the page (AC-1.38.2); without a key the value reads "Gelöschte Person (#<first 8
-  characters of the id>)" (AC-1.38.1).
+  keys of the page (AC-1.38.2); without a key the value reads as the neutral marker
+  `{ "erased": true, "label": "Erased person (#<first 8 characters of the id>)" }` (actor:
+  `actor.erased`), which the web UI translates ("Gelöschte Person (#…)") (AC-1.38.1).
 
 **Erasure.**
 
-`POST /api/v1/admin/users/{id}/erase` (workspace admin, browser session, user must be disabled,
-not oneself, body `confirm` = the exact display name): replaces display name and e-mail of the
+`POST /api/v1/admin/users/{id}/erase` (workspace admin, browser session with a recent
+re-authentication per REQ-1.33, user must be disabled, not oneself, body `confirm` = the exact
+display name): replaces display name and e-mail of the
 user row by the placeholder and `null`, replaces the login subject (local: `erased:<id>`;
 OIDC/dev: `erased:<sha256(issuer, subject)>`, which blocks a new sign-in of the same identity
-without revealing it), ends sessions, deletes one-time links, revokes API keys and agent
-mandates, replaces the person's name in label columns of other tables (authors, deciders,
+without revealing it), ends sessions, deletes one-time links and second factors (TOTP,
+passkeys, recovery codes), revokes API keys and agent mandates, replaces the person's name in label columns of other tables (authors, deciders,
 requesters, approver lists, outbox payloads), writes `user.erased` (no clear text; counts only)
 and finally deletes the wrapped person key (tombstone row with `erased_at`). Irreversible.
 Approved revisions stay frozen except for `author_label` and `approved_by` (the frozen-revision
@@ -144,8 +146,8 @@ old version or `select hash from audit_log order by id desc limit 1`) and compar
 
 - Users correct their display name (`PATCH /api/v1/me`); a corrected name is no longer
   overwritten by OIDC sign-ins. Workspace admins correct the e-mail of local accounts
-  (`PATCH /api/v1/admin/users/{id}` with `email`, browser session; local admins confirm with
-  their password). Both are audited (`user.display_name_changed`, `user.email_changed`), the
+  (`PATCH /api/v1/admin/users/{id}` with `email`, browser session with a recent
+  re-authentication per REQ-1.33). Both are audited (`user.display_name_changed`, `user.email_changed`), the
   old and new values encrypted with the person's key.
 - A daily job (in the app process, advisory lock) deletes technical data after configurable
   periods: ended sessions (`RETENTION_SESSIONS_DAYS`, default 7), finished deliveries and
@@ -162,7 +164,7 @@ old version or `select hash from audit_log order by id desc limit 1`) and compar
   extra query is small compared with the entry itself.
 - Not covered: free text written by people (spec content, comments, chat quotes, decision
   documents) and copies outside SpecHub (webhook receivers, exports, backups). Erasure there is
-  an organisational process; backups age out with their rotation. Name-only label columns
+  a manual, organisational process (accepted by the decider, see docs/security.md); backups age out with their rotation. Name-only label columns
   without a person id (`catalogs.created_by_label`, `control_applicability.updated_by_label`,
   `applicability_proposals.decided_by_label`) are replaced where they equal the old display
   name.

@@ -4,7 +4,9 @@ import { api } from '../api/client';
 import { ErrorBox, Loading } from '../components/common';
 import { Icon } from '../components/icons';
 import { LegalLinks } from '../components/LegalLinks';
+import { SecondFactorStepForm } from '../components/SecondFactor';
 import { t } from '../i18n';
+import { isSecondFactorStep } from '../lib/mfa';
 
 export function LoginPage() {
   const config = useQuery({ queryKey: ['authConfig'], queryFn: api.authConfig, retry: false });
@@ -13,6 +15,14 @@ export function LoginPage() {
   const oidc = config.data?.oidc ?? true;
   const local = config.data?.local ?? false;
   const devLogin = config.data?.devLogin ?? false;
+  // A sign-in waiting for its second factor (REQ-1.33), also after a reload or a password link.
+  const qc = useQueryClient();
+  const pending = useQuery({
+    queryKey: ['mfaPending'],
+    queryFn: api.mfaPending,
+    enabled: local,
+    retry: false,
+  });
 
   return (
     <main id="main" className="login">
@@ -22,7 +32,40 @@ export function LoginPage() {
       </h1>
       <p className="muted">{t('auth.intro')}</p>
       {config.isPending && <Loading />}
-      {local && <LocalLoginForm setupRequired={config.data?.setupRequired ?? false} />}
+      {pending.data ? (
+        <SecondFactorStepForm
+          step={pending.data}
+          onCancel={() => qc.removeQueries({ queryKey: ['mfaPending'] })}
+        />
+      ) : (
+        <SignInMethods
+          local={local}
+          oidc={oidc}
+          devLogin={devLogin}
+          setupRequired={config.data?.setupRequired ?? false}
+          noMethod={config.isSuccess && !oidc && !local && !devLogin}
+        />
+      )}
+    </main>
+  );
+}
+
+function SignInMethods({
+  local,
+  oidc,
+  devLogin,
+  setupRequired,
+  noMethod,
+}: {
+  local: boolean;
+  oidc: boolean;
+  devLogin: boolean;
+  setupRequired: boolean;
+  noMethod: boolean;
+}) {
+  return (
+    <>
+      {local && <LocalLoginForm setupRequired={setupRequired} />}
       {oidc && (
         <p>
           <a className={`button${local ? '' : ' primary'}`} href="/auth/login">
@@ -31,11 +74,9 @@ export function LoginPage() {
         </p>
       )}
       {devLogin && <DevLoginForm />}
-      {config.isSuccess && !oidc && !local && !devLogin && (
-        <p className="alert">{t('auth.noMethod')}</p>
-      )}
+      {noMethod && <p className="alert">{t('auth.noMethod')}</p>}
       <LegalLinks />
-    </main>
+    </>
   );
 }
 
@@ -46,7 +87,11 @@ function LocalLoginForm({ setupRequired }: { setupRequired: boolean }) {
   const [password, setPassword] = useState('');
   const login = useMutation({
     mutationFn: () => api.localLogin(email.trim(), password),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['me'] }),
+    onSuccess: (res) => {
+      setPassword('');
+      if (isSecondFactorStep(res)) qc.setQueryData(['mfaPending'], res);
+      else void qc.invalidateQueries({ queryKey: ['me'] });
+    },
     onError: () => setPassword(''),
   });
   const submit = (e: FormEvent) => {

@@ -1,4 +1,5 @@
 import {
+  assertRecentAuth,
   changeOwnPassword,
   createOwnApiKey,
   createTokenSchema,
@@ -44,6 +45,7 @@ export const adminUserView = z.object({
   lockedUntil: z.string().nullable(),
   lastLoginAt: z.string().nullable(),
   createdAt: z.string(),
+  mfa: z.boolean().describe('Has a second factor (TOTP or passkey)'),
 });
 
 const apiKeyView = z.object({
@@ -128,14 +130,17 @@ export function registerAccountRoutes(app: FastifyInstance, config: Config, db: 
       schema: {
         tags,
         summary:
-          'Disable or re-enable a user, grant or revoke workspace admin (the last admin stays), correct the e-mail of a local account (browser session; local admins confirm with currentPassword)',
+          'Disable or re-enable a user, grant or revoke workspace admin (the last admin stays), correct the e-mail of a local account (browser session, recent re-authentication)',
         params: userParams,
         body: updateUserSchema,
         response: { 200: adminUserView },
       },
     },
     async (req) => {
-      if (req.body.email !== undefined) sessionOnly(req);
+      // E-mail correction (REQ-1.38): browser session and a recent re-authentication (REQ-1.33).
+      if (req.body.email !== undefined) {
+        await assertRecentAuth(db, sessionOnly(req), 'correct an e-mail address');
+      }
       return updateWorkspaceUser(ctx(req), req.params.id, req.body);
     },
   );
@@ -145,14 +150,14 @@ export function registerAccountRoutes(app: FastifyInstance, config: Config, db: 
       schema: {
         tags,
         summary:
-          'Erase the personal data of a disabled user (crypto-shredding, irreversible; browser session; confirm with the exact display name)',
+          'Erase the personal data of a disabled user (crypto-shredding, irreversible; browser session, recent re-authentication; confirm with the exact display name)',
         params: userParams,
         body: eraseUserSchema,
         response: { 200: adminUserView },
       },
     },
     async (req) => {
-      sessionOnly(req);
+      await assertRecentAuth(db, sessionOnly(req), 'erase personal data');
       return eraseWorkspaceUser(ctx(req), req.params.id, req.body);
     },
   );
@@ -240,13 +245,14 @@ export function registerAccountRoutes(app: FastifyInstance, config: Config, db: 
       schema: {
         tags,
         summary:
-          'Create a personal API key (expiry max 365 days, browser session only); the key is returned once',
+          'Create a personal API key (expiry max 365 days, browser session only, re-authentication within 5 minutes); the key is returned once',
         body: createTokenSchema,
         response: { 201: createdApiKey },
       },
     },
     async (req, reply) => {
-      sessionOnly(req);
+      // AC-1.33.2: creating a key needs an authentication within the last 5 minutes.
+      await assertRecentAuth(db, sessionOnly(req), 'create an API key');
       reply.header('Cache-Control', 'no-store');
       return reply.code(201).send(await createOwnApiKey(ctx(req), req.body));
     },

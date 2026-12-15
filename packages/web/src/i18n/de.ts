@@ -1,4 +1,5 @@
 import { complianceDe } from './compliance.de';
+import { mfaDe } from './mfa.de';
 
 /** German UI catalogue (reference). Placeholders: `{name}`. */
 export const de = {
@@ -32,6 +33,8 @@ export const de = {
   'auth.email': 'E-Mail',
   'auth.name': 'Name',
   'auth.devSubmit': 'Anmelden',
+  'person.erased': 'Gelöschte Person (#{id})',
+  'person.unreadable': 'Nicht lesbar (#{id})',
   'legal.nav': 'Rechtliches',
   'legal.privacy': 'Datenschutzhinweise',
   'legal.imprint': 'Impressum',
@@ -1017,7 +1020,6 @@ export const de = {
   'users.erased.done': 'Personendaten gelöscht; angezeigt als {name}.',
   'users.editEmail': 'E-Mail korrigieren',
   'users.editEmailTitle': 'E-Mail von {name} korrigieren',
-  'users.yourPassword': 'Ihr Passwort (zur Bestätigung)',
   'users.enable': 'Aktivieren',
   'users.disable': 'Deaktivieren',
   'users.endSessions': 'Alle Sitzungen beenden',
@@ -1412,4 +1414,6 @@ export const de = {
   'settings.defaultReviewersPrune': 'Entfernen',
   // Phase 7 milestone 2: project compliance (separate block, see compliance.de.ts).
   ...complianceDe,
+  // Second factor (REQ-1.33, separate block, see mfa.de.ts).
+  ...mfaDe,
 } satisfies Record<string, string>;

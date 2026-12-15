@@ -174,6 +174,16 @@ describe('OpenAPI (AC-1.19.2)', () => {
     // Correction and erasure of personal data (REQ-1.38, ADR-26)
     ['patch', '/api/v1/me'],
     ['post', '/api/v1/admin/users/{id}/erase'],
+    // Second factor (REQ-1.33)
+    ['get', '/api/v1/me/mfa'],
+    ['post', '/api/v1/me/mfa/totp'],
+    ['post', '/api/v1/me/mfa/totp/confirm'],
+    ['delete', '/api/v1/me/mfa/totp'],
+    ['post', '/api/v1/me/mfa/passkeys/options'],
+    ['post', '/api/v1/me/mfa/passkeys'],
+    ['delete', '/api/v1/me/mfa/passkeys/{passkeyId}'],
+    ['post', '/api/v1/me/mfa/recovery-codes'],
+    ['post', '/api/v1/admin/users/{id}/mfa/reset'],
     // Session management (REQ-1.37)
     ['get', '/api/v1/me/sessions'],
     ['post', '/api/v1/me/sessions/{sessionId}/end'],

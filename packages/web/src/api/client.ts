@@ -1,3 +1,9 @@
+import type {
+  AuthenticationResponseJSON,
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+  RegistrationResponseJSON,
+} from '@simplewebauthn/browser';
 import { normalizeAgent } from '../lib/agents';
 import { auditQuery } from '../lib/audit';
 import type {
@@ -33,6 +39,12 @@ import type {
   ApiKeyView,
   SessionView,
   CreatedApiKey,
+  MfaStatus,
+  PasskeyView,
+  ReauthView,
+  RecoveryCodes,
+  SecondFactorStep,
+  TotpEnrolment,
   AgentInput,
   AgentScope,
   AgentTokenView,
@@ -184,14 +196,21 @@ export const api = {
   logout: () => request<unknown>('/auth/logout', { method: 'POST' }),
 
   // Local accounts and user management (ADR-25)
+  /** 200 = signed in; 202 = the second factor follows (REQ-1.33). */
   localLogin: (email: string, password: string) =>
-    request<Me>('/auth/local/login', { method: 'POST', body: { email, password } }),
+    request<Me | SecondFactorStep>('/auth/local/login', {
+      method: 'POST',
+      body: { email, password },
+    }),
   setupAdmin: (input: { token: string; email: string; displayName: string; password: string }) =>
-    request<Me>('/auth/setup', { method: 'POST', body: input }),
+    request<Me | SecondFactorStep>('/auth/setup', { method: 'POST', body: input }),
   linkInfo: (token: string) =>
     request<AccountLinkInfo>('/auth/link-info', { method: 'POST', body: { token } }),
   setPassword: (token: string, password: string) =>
-    request<Me>('/auth/password/set', { method: 'POST', body: { token, password } }),
+    request<Me | SecondFactorStep>('/auth/password/set', {
+      method: 'POST',
+      body: { token, password },
+    }),
   changePassword: (currentPassword: string, newPassword: string) =>
     request<{ endedSessions: number }>('/api/v1/me/password', {
       method: 'POST',
@@ -221,7 +240,6 @@ export const api = {
       disabled?: boolean;
       isWorkspaceAdmin?: boolean;
       email?: string;
-      currentPassword?: string;
     },
   ) => request<AdminUserView>(`/api/v1/admin/users/${enc(id)}`, { method: 'PATCH', body: input }),
   /** REQ-1.38: irreversible; `confirm` is the user's exact display name. */
@@ -249,6 +267,61 @@ export const api = {
     }),
   passwordLink: (id: string) =>
     request<AccountLinkView>(`/api/v1/admin/users/${enc(id)}/password-link`, { method: 'POST' }),
+
+  // Second factor (REQ-1.33): second sign-in step, forced enrolment, re-authentication
+  mfaPending: () => request<SecondFactorStep>('/auth/mfa'),
+  mfaTotp: (code: string) => request<Me>('/auth/mfa/totp', { method: 'POST', body: { code } }),
+  mfaRecovery: (code: string) =>
+    request<Me>('/auth/mfa/recovery', { method: 'POST', body: { code } }),
+  mfaPasskeyOptions: () =>
+    request<PublicKeyCredentialRequestOptionsJSON>('/auth/mfa/passkey/options', {
+      method: 'POST',
+    }),
+  mfaPasskey: (response: AuthenticationResponseJSON) =>
+    request<Me>('/auth/mfa/passkey', { method: 'POST', body: { response } }),
+  enrolTotp: () => request<TotpEnrolment>('/auth/mfa/enrol/totp', { method: 'POST' }),
+  enrolTotpConfirm: (code: string) =>
+    request<RecoveryCodes & { user: Me }>('/auth/mfa/enrol/totp/confirm', {
+      method: 'POST',
+      body: { code },
+    }),
+  enrolPasskeyOptions: () =>
+    request<PublicKeyCredentialCreationOptionsJSON>('/auth/mfa/enrol/passkey/options', {
+      method: 'POST',
+    }),
+  enrolPasskey: (name: string, response: RegistrationResponseJSON) =>
+    request<RecoveryCodes & { user: Me }>('/auth/mfa/enrol/passkey', {
+      method: 'POST',
+      body: { name, response },
+    }),
+  reauth: (input: { password?: string; code?: string }) =>
+    request<ReauthView>('/auth/reauth', { method: 'POST', body: input }),
+  reauthPasskeyOptions: () =>
+    request<PublicKeyCredentialRequestOptionsJSON>('/auth/reauth/passkey/options', {
+      method: 'POST',
+    }),
+  reauthPasskey: (response: AuthenticationResponseJSON) =>
+    request<ReauthView>('/auth/reauth/passkey', { method: 'POST', body: { response } }),
+  mfaStatus: () => request<MfaStatus>('/api/v1/me/mfa'),
+  startTotp: () => request<TotpEnrolment>('/api/v1/me/mfa/totp', { method: 'POST' }),
+  confirmTotp: (code: string) =>
+    request<RecoveryCodes>('/api/v1/me/mfa/totp/confirm', { method: 'POST', body: { code } }),
+  removeTotp: () => request<void>('/api/v1/me/mfa/totp', { method: 'DELETE' }),
+  passkeyOptions: () =>
+    request<PublicKeyCredentialCreationOptionsJSON>('/api/v1/me/mfa/passkeys/options', {
+      method: 'POST',
+    }),
+  addPasskey: (name: string, response: RegistrationResponseJSON) =>
+    request<RecoveryCodes & { passkey: PasskeyView }>('/api/v1/me/mfa/passkeys', {
+      method: 'POST',
+      body: { name, response },
+    }),
+  removePasskey: (id: string) =>
+    request<void>(`/api/v1/me/mfa/passkeys/${enc(id)}`, { method: 'DELETE' }),
+  newRecoveryCodes: () =>
+    request<{ recoveryCodes: string[] }>('/api/v1/me/mfa/recovery-codes', { method: 'POST' }),
+  resetUserMfa: (id: string) =>
+    request<void>(`/api/v1/admin/users/${enc(id)}/mfa/reset`, { method: 'POST' }),
 
   users: () => request<Page<UserView>>('/api/v1/users'),
 

@@ -1,5 +1,6 @@
 import type { Catalogue } from './index';
 import { complianceEn } from './compliance.en';
+import { mfaEn } from './mfa.en';
 
 /** English catalogue; typed against the German reference, so missing keys fail type checking. */
 export const en: Catalogue = {
@@ -33,6 +34,8 @@ export const en: Catalogue = {
   'auth.email': 'E-mail',
   'auth.name': 'Name',
   'auth.devSubmit': 'Sign in',
+  'person.erased': 'Erased person (#{id})',
+  'person.unreadable': 'Unreadable (#{id})',
   'legal.nav': 'Legal',
   'legal.privacy': 'Privacy notice',
   'legal.imprint': 'Imprint',
@@ -1004,7 +1007,6 @@ export const en: Catalogue = {
   'users.erased.done': 'Personal data erased; shown as {name}.',
   'users.editEmail': 'Correct e-mail',
   'users.editEmailTitle': 'Correct the e-mail of {name}',
-  'users.yourPassword': 'Your password (to confirm)',
   'users.enable': 'Enable',
   'users.disable': 'Disable',
   'users.endSessions': 'End all sessions',
@@ -1395,4 +1397,6 @@ export const en: Catalogue = {
   'settings.defaultReviewersPrune': 'Remove',
   // Phase 7 milestone 2: project compliance (separate block, see compliance.en.ts).
   ...complianceEn,
+  // Second factor (REQ-1.33, separate block, see mfa.en.ts).
+  ...mfaEn,
 };

@@ -95,11 +95,25 @@ describe('erasure over REST (AC-1.38.1)', () => {
       400,
       'VALIDATION_FAILED',
     );
+    // A recent re-authentication is required (REQ-1.33 step-up).
+    const setAuth = (at: Date) =>
+      db
+        .updateTable('sessions')
+        .set({ authenticated_at: at })
+        .where('user_id', '=', admin.id)
+        .execute();
+    await setAuth(new Date(Date.now() - 3_600_000));
+    expectProblem(
+      await call(app, admin, 'POST', url, { body: { confirm: 'PaulaPrivat' } }),
+      403,
+      'REAUTH_REQUIRED',
+    );
+    await setAuth(new Date());
     const erased = await call(app, admin, 'POST', url, { body: { confirm: 'PaulaPrivat' } });
     expect(erased.statusCode).toBe(200);
     expect(erased.json()).toMatchObject({
       id: paula.id,
-      displayName: `Gelöschte Person (#${paula.id.slice(0, 8)})`,
+      displayName: `Erased person (#${paula.id.slice(0, 8)})`,
       email: null,
       disabled: true,
       erased: true,
@@ -107,7 +121,7 @@ describe('erasure over REST (AC-1.38.1)', () => {
     const csv = await exportCsv();
     expect(csv).not.toContain('PaulaPrivat');
     expect(csv).not.toContain(paula.email);
-    expect(csv).toContain(`Gelöschte Person (#${paula.id.slice(0, 8)})`);
+    expect(csv).toContain(`Erased person (#${paula.id.slice(0, 8)})`);
     const v = await call(app, admin, 'GET', '/api/v1/audit/verify');
     expect(v.json()).toMatchObject({ ok: true, firstBrokenId: null, legacy: { entries: 0 } });
     // The erased session is gone.

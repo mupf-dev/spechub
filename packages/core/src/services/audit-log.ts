@@ -20,7 +20,14 @@ export type AuditEntryView = {
   id: string;
   at: string;
   projectKey: string | null;
-  actor: { kind: ActorKind; id: string | null; label: string; tokenId: string | null };
+  actor: {
+    kind: ActorKind;
+    id: string | null;
+    label: string;
+    tokenId: string | null;
+    /** REQ-1.38: the label is a placeholder (person erased, or key unreadable). */
+    erased?: 'erased' | 'unreadable';
+  };
   action: string;
   objectType: string;
   objectId: string;
@@ -31,7 +38,10 @@ export type AuditEntryView = {
 
 export type AuditPage = { items: AuditEntryView[]; nextCursor: string | null };
 
-type Row = AuditLogRow & { project_key: string | null };
+type Row = AuditLogRow & {
+  project_key: string | null;
+  actor_erased?: 'erased' | 'unreadable' | undefined;
+};
 type Eb = ExpressionBuilder<Database & { l: Database['audit_log'] }, 'l'>;
 
 const DEFAULT_LIMIT = 50;
@@ -58,6 +68,7 @@ export function toAuditEntryView(r: Row): AuditEntryView {
       id: r.actor_user_id ?? r.actor_agent_id,
       label: r.actor_label,
       tokenId: r.actor_token_id,
+      ...(r.actor_erased && { erased: r.actor_erased }),
     },
     action: r.action,
     objectType: r.object_type,

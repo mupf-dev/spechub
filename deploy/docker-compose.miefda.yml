@@ -20,6 +20,9 @@ x-env: &env
   SESSION_SECRET:
   MCP_PUBLIC_URL:
   WEBHOOK_SECRET_KEY:
+  MFA_SECRET_KEY:
+  OIDC_REQUIRED_AMR:
+  OIDC_REQUIRED_ACR:
   WEBHOOK_ALLOW_PRIVATE:
   OUTBOX_INTERVAL_MS:
   # Zoraxy is the only client of the app (network nginx_default): trust one proxy hop. Narrow it
