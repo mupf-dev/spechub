@@ -302,6 +302,32 @@ Given a project with one applicable, one not applicable and one deviating contro
 OSCAL export is generated, then it validates against the pinned OSCAL component schema and
 contains all three controls with their status.
 
+### REQ-2.18 [Must]
+
+A maintainer can review and decide many open mapping proposals at once (ADR-33): the
+Compliance tab lists them filtered by catalog, proposed status and proposer, with control,
+proposed status and the mapped requirements or justification, and accepts or rejects the
+selection (rejecting needs a reason). Each proposal is checked and applied like a single
+accept or reject, with the same permission, validation and audit entry; a proposal that
+fails is reported with its error and does not block the others, and the batch itself gets
+one audit entry. Accepted deviations still need their deviation approval. The inbox „Zu
+erledigen“ shows open proposals once per project and catalog with their count.
+
+#### AC-2.18.1
+
+Given an agent proposed an applicable, a not applicable and a deviating mapping and a fourth
+proposal was already decided, when a maintainer accepts all four in one request, then the
+three open ones are applied with one audit entry each plus one batch entry, the fourth is
+reported as failed with its error code and hint, and the deviation is proposed, not
+approved.
+
+#### AC-2.18.2
+
+Given open proposals in two catalogs, when a maintainer selects all proposals of one catalog
+with proposed status not applicable and rejects them with a reason, then exactly those are
+rejected with the reason, the other proposals stay open, and a contributor or agent calling
+the bulk accept or reject is refused.
+
 ## Constraints
 
 - Builds on SPEC-1; implemented after SPEC-1 acceptance (phase 7).
