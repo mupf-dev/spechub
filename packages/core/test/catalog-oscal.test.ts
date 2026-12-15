@@ -1,0 +1,561 @@
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { createRequire } from 'node:module';
+import { gunzipSync } from 'node:zlib';
+import { Ajv, type ValidateFunction } from 'ajv';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { HumanActor } from '../src/actor.ts';
+import { configureIntegrations } from '../src/integrations/secrets.ts';
+import {
+  catalogKeyFromTitle,
+  checkCatalogUpdate,
+  exportCatalog,
+  importCatalog,
+  installCatalogTemplate,
+  listCatalogTemplates,
+  previewCatalogImport,
+  removeCatalogUpdateSource,
+  runCatalogUpdateChecks,
+  setCatalogUpdateSource,
+} from '../src/services/catalog-oscal.ts';
+import {
+  approveCatalogRevision,
+  createCatalog,
+  createCatalogRevision,
+  diffCatalogRevisions,
+  getCatalog,
+  getCatalogRevision,
+  getControl,
+  submitCatalogRevision,
+} from '../src/services/catalogs.ts';
+import {
+  setWorkspaceRole,
+  updateWorkspaceSettings,
+  getWorkspaceSettings,
+} from '../src/services/workspace.ts';
+import { auditOf, ctx, db, expectCode, makeUser } from './helpers.ts';
+
+/** OSCAL import/export through the database, update sources and templates (REQ-2.7–2.9). */
+
+const require = createRequire(import.meta.url);
+const addFormats = require('ajv-formats') as (ajv: Ajv) => Ajv;
+
+const fixture = (name: string) => new URL(`./fixtures/oscal/${name}`, import.meta.url);
+const readText = (name: string): string => {
+  const raw = readFileSync(fixture(name));
+  return (name.endsWith('.gz') ? gunzipSync(raw) : raw).toString('utf8');
+};
+const readJson = (name: string): unknown => JSON.parse(readText(name));
+
+function validator(schema: string): ValidateFunction {
+  const ajv = new Ajv({ strict: false, allErrors: false });
+  addFormats(ajv);
+  return ajv.compile(readJson(schema) as object);
+}
+const validateCatalog = validator('oscal_catalog_schema.json');
+
+function expectSchemaValid(doc: unknown) {
+  const ok = validateCatalog(doc);
+  expect(ok ? [] : validateCatalog.errors?.slice(0, 5)).toEqual([]);
+}
+
+function normalise(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(normalise);
+  if (typeof v === 'object' && v !== null) {
+    return Object.fromEntries(
+      Object.keys(v)
+        .sort()
+        .map((k) => [k, normalise((v as Record<string, unknown>)[k])]),
+    );
+  }
+  return v;
+}
+
+/** Normalised catalog without the fields an export may change (AC-2.7.1). */
+function comparable(doc: unknown): unknown {
+  const copy = structuredClone(doc) as { catalog: Record<string, unknown> };
+  delete copy.catalog.uuid;
+  const meta = copy.catalog.metadata as Record<string, unknown>;
+  delete meta['last-modified'];
+  delete meta['oscal-version'];
+  return normalise(copy);
+}
+
+function firstDiff(a: unknown, b: unknown, path = '$'): string | undefined {
+  if (a === b) return undefined;
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') {
+    return `${path}: ${JSON.stringify(a)?.slice(0, 200)} != ${JSON.stringify(b)?.slice(0, 200)}`;
+  }
+  const ka = Object.keys(a);
+  const kb = Object.keys(b as object);
+  if (ka.join('\u0000') !== kb.join('\u0000')) return `${path}: keys ${ka} != ${kb}`;
+  for (const k of ka) {
+    const d = firstDiff(
+      (a as Record<string, unknown>)[k],
+      (b as Record<string, unknown>)[k],
+      `${path}.${k}`,
+    );
+    if (d) return d;
+  }
+  return undefined;
+}
+
+let admin: HumanActor;
+let cm: HumanActor;
+let cm2: HumanActor;
+let member: HumanActor;
+const catalogKey = () => `X${randomBytes(4).toString('hex').toUpperCase()}`;
+
+beforeAll(async () => {
+  admin = await makeUser('Wanda', { workspaceAdmin: true });
+  [cm, cm2, member] = await Promise.all([makeUser('Clara'), makeUser('Conny'), makeUser('Mia')]);
+  await setWorkspaceRole(ctx(admin), cm.userId, 'compliance_manager', true);
+  await setWorkspaceRole(ctx(admin), cm2.userId, 'compliance_manager', true);
+});
+
+beforeEach(async () => {
+  const cur = await getWorkspaceSettings(ctx(admin));
+  if (cur.catalogApprovalMode !== 'team' || cur.catalogChatDecisions === 'delegation') {
+    await updateWorkspaceSettings(
+      ctx(admin),
+      { catalogChatDecisions: 'confirm', catalogApprovalMode: 'team', catalogRequiredApprovals: 1 },
+      cur.version,
+    );
+  }
+});
+
+/** Submits revision n (author cm) and approves it as cm2. */
+async function approve(key: string, n: number) {
+  const r = await getCatalogRevision(ctx(cm), key, n, { content: false });
+  const s = await submitCatalogRevision(ctx(cm), key, n, r.version);
+  await approveCatalogRevision(ctx(cm2), key, n, s.version);
+}
+
+async function roundTrip(name: string) {
+  const source = readJson(name);
+  const key = catalogKey();
+  const started = Date.now();
+  const rev = await importCatalog(ctx(cm), { catalog: key, oscal: source });
+  const importMs = Date.now() - started;
+  const out = await exportCatalog(ctx(cm), key, rev.number, 'oscal');
+  const exported = JSON.parse(out.body) as { catalog: { metadata: Record<string, unknown> } };
+  return { source, key, rev, exported, importMs };
+}
+
+describe('OSCAL import and export through the database (REQ-2.7)', () => {
+  it('AC-2.7.1: the small catalog round-trips (IDs, titles, groups, statements, passthrough)', async () => {
+    const { source, rev, exported, key } = await roundTrip('small-catalog.json');
+    expect(rev).toMatchObject({ number: 1, status: 'draft', basedOn: null, groups: [] });
+    expect(firstDiff(comparable(exported), comparable(source))).toBeUndefined();
+    expect(exported.catalog.metadata['oscal-version']).toBe('1.2.3');
+    expectSchemaValid(exported);
+    // Group extra (props, parts) and control params are stored per item.
+    const full = await getCatalogRevision(ctx(cm), key, 1);
+    expect(full.groups.find((g) => g.id === 'org')!.extra).toHaveProperty('parts');
+    expect(full.oscalExtra).toHaveProperty('back-matter');
+  });
+
+  it('AC-2.7.1: NIST SP 800-53 round-trips, schema-valid, import < 30 s', async () => {
+    const { source, rev, exported, key, importMs } = await roundTrip(
+      'nist-sp800-53-rev5-catalog.json.gz',
+    );
+    expect(rev.counts).toEqual({ groups: 20, controls: 1196, withdrawn: 182 });
+    expect(importMs).toBeLessThan(30_000);
+    expect(firstDiff(comparable(exported), comparable(source))).toBeUndefined();
+    expectSchemaValid(exported);
+    const ac1 = await getControl(ctx(member), key, 'ac-1', { revision: 1 });
+    expect(ac1.control.label).toBe('AC-1');
+    expect(ac1.groups).toEqual([{ id: 'ac', title: 'Access Control' }]);
+  }, 120_000);
+
+  it('AC-2.7.1: BSI Grundschutz++ round-trips with alt-identifier and props', async () => {
+    const { source, rev, exported, key } = await roundTrip(
+      'bsi-grundschutzpp-resolved-catalog.json.gz',
+    );
+    expect(rev.counts).toMatchObject({ groups: 160, controls: 1001 });
+    expect(firstDiff(comparable(exported), comparable(source))).toBeUndefined();
+    expectSchemaValid(exported);
+    const c = await getControl(ctx(cm), key, 'GC.1.1', { revision: 1 });
+    expect(c.control.altId).toBeTruthy();
+    expect(c.control.props).toContainEqual(
+      expect.objectContaining({ name: 'sec_level', value: 'normal-SdT' }),
+    );
+  }, 120_000);
+
+  it('creates a catalog from the metadata, audits one catalog.imported, adds drafts to existing catalogs', async () => {
+    const source = readJson('small-catalog.json');
+    const preview = await previewCatalogImport(ctx(cm), { oscal: source });
+    expect(preview).toMatchObject({
+      title: 'SpecHub Small Test Catalog',
+      version: '1.0',
+      oscalVersion: '1.1.2',
+      exists: false,
+    });
+    expect(preview.suggestedKey).toMatch(/^SPECHUB\d*$/);
+    const key = catalogKey();
+    const { entries } = await auditOf(() =>
+      importCatalog(ctx(cm), {
+        catalog: key,
+        oscal: JSON.stringify(source),
+        source: { licence: 'CC0 1.0', publisher: 'SpecHub tests' },
+      }),
+    );
+    expect(entries.map((e) => [e.action, e.object_id, e.project_id])).toEqual([
+      ['catalog.imported', `CATALOG/${key}/r1`, null],
+    ]);
+    expect(entries[0]!.after).toMatchObject({ catalogCreated: true, oscal: { version: '1.0' } });
+    const cat = await getCatalog(ctx(member), key);
+    expect(cat).toMatchObject({
+      kind: 'external',
+      title: 'SpecHub Small Test Catalog',
+      source: {
+        edition: '1.0',
+        publishedAt: '2026-12-01T00:00:00Z',
+        licence: 'CC0 1.0',
+        publisher: 'SpecHub tests',
+      },
+    });
+    // Into the existing catalog: a new draft based on the approved revision.
+    await approve(key, 1);
+    const r2 = await importCatalog(ctx(cm), { catalog: key, oscal: source });
+    expect(r2).toMatchObject({ number: 2, status: 'draft', basedOn: 1 });
+    expect((await previewCatalogImport(ctx(cm), { catalog: key, oscal: source })).exists).toBe(
+      true,
+    );
+  });
+
+  it('only compliance managers import; invalid documents fail with a path', async () => {
+    const source = readJson('small-catalog.json');
+    await expectCode(importCatalog(ctx(member), { oscal: source }), 'FORBIDDEN');
+    await expectCode(previewCatalogImport(ctx(member), { oscal: source }), 'FORBIDDEN');
+    const v2 = structuredClone(source) as { catalog: { metadata: Record<string, unknown> } };
+    v2.catalog.metadata['oscal-version'] = '2.0.0';
+    await expect(importCatalog(ctx(cm), { oscal: v2 })).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: { issues: [{ path: '$.catalog.metadata.oscal-version' }] },
+    });
+    await expectCode(importCatalog(ctx(cm), { oscal: '{"profile":{}}' }), 'VALIDATION_FAILED');
+  });
+
+  it('derives keys from titles', () => {
+    expect(catalogKeyFromTitle('Anwenderkatalog Grundschutz++')).toBe('ANWENDERKA');
+    expect(catalogKeyFromTitle('NIST SP 800-53')).toBe('NIST');
+    expect(catalogKeyFromTitle('§ 1')).toBe('CATALOG');
+  });
+
+  it('exports with source and licence attribution, as Markdown, and guards text-restricted templates', async () => {
+    const key = catalogKey();
+    await importCatalog(ctx(cm), {
+      catalog: key,
+      oscal: readJson('small-catalog.json'),
+      source: {
+        licence: 'CC BY-SA 4.0',
+        attribution: 'Small catalog\nby SpecHub',
+        url: 'https://example.test/catalog.json',
+      },
+    });
+    const oscal = await exportCatalog(ctx(member), key, 'latest', 'oscal');
+    expect(oscal).toMatchObject({
+      filename: `${key}-r1.oscal.json`,
+      contentType: expect.stringContaining('application/json'),
+    });
+    const meta = (JSON.parse(oscal.body) as { catalog: { metadata: Record<string, unknown> } })
+      .catalog.metadata;
+    expect(meta.props).toEqual(
+      expect.arrayContaining([
+        { name: 'source-licence', ns: 'urn:spechub:oscal', value: 'CC BY-SA 4.0' },
+        { name: 'source-attribution', ns: 'urn:spechub:oscal', value: 'Small catalog by SpecHub' },
+      ]),
+    );
+    expect(meta.links).toContainEqual({ href: 'https://example.test/catalog.json', rel: 'source' });
+    expectSchemaValid(JSON.parse(oscal.body));
+    const md = await exportCatalog(ctx(member), key, 'latest', 'markdown');
+    expect(md.body).toMatch(/^# SpecHub Small Test Catalog/);
+    expect(md.body).toContain('> Licence: CC BY-SA 4.0');
+    expect(md.body).toContain('ID: `org-1`');
+    await expectCode(exportCatalog(ctx(member), key, 'approved', 'oscal'), 'NOT_FOUND');
+
+    // ADR-19: a text-restricted catalog (ISO skeleton) refuses licensed text as a template.
+    const iso = catalogKey();
+    await createCatalog(ctx(cm), {
+      key: iso,
+      title: 'Skeleton',
+      kind: 'external',
+      source: { licence: 'licensed', textRestricted: true },
+    });
+    await createCatalogRevision(ctx(cm), iso, {
+      document: {
+        groups: [{ id: 'A.5', title: 'Org', controls: [{ id: 'A.5.1', title: 'Policies' }] }],
+      },
+    });
+    expect((await exportCatalog(ctx(cm), iso, 1, 'oscal', { asTemplate: true })).body).toContain(
+      'A.5.1',
+    );
+    await createCatalogRevision(ctx(cm), iso, {
+      document: {
+        groups: [
+          {
+            id: 'A.5',
+            title: 'Org',
+            controls: [
+              { id: 'A.5.1', title: 'Policies', statement: 'Customer text from the standard' },
+            ],
+          },
+        ],
+      },
+    });
+    await expect(
+      exportCatalog(ctx(cm), iso, 2, 'oscal', { asTemplate: true }),
+    ).rejects.toMatchObject({ code: 'CONFLICT', details: { controls: ['A.5.1'] } });
+    expect((await exportCatalog(ctx(cm), iso, 2, 'oscal')).body).toContain('Customer text');
+  });
+});
+
+describe('catalog templates (REQ-2.9, ADR-19)', () => {
+  it('lists EU AI Act (en, de), BSI Grundschutz++ and NIST with source and licence; no ISO', async () => {
+    const list = await listCatalogTemplates(ctx(member));
+    expect(list.map((t) => t.key)).toEqual(['BSIGSPP', 'EUAIACT', 'EUAIACTDE', 'NIST80053']);
+    for (const t of list) {
+      expect(t.source.licence).not.toBe('');
+      expect(t.source.attribution).not.toBe('');
+      expect(t.source.url).toMatch(/^https?:\/\//);
+      expect(t.notice).toMatch(/licen[cs]e|Lizenz/i);
+      expect(t.source.textRestricted).toBe(false);
+    }
+    expect(list.find((t) => t.key === 'BSIGSPP')!.source.licence).toContain('CC BY-SA 4.0');
+    expect(list.find((t) => t.key === 'EUAIACT')!.source.licence).toContain('2011/833/EU');
+    expect(JSON.stringify(list)).not.toMatch(/ISO\/IEC 27001 skeleton/);
+  });
+
+  it('installs the EU AI Act as a draft with chapters, sections, articles and annexes', async () => {
+    const key = catalogKey();
+    const { entries } = await auditOf(() =>
+      installCatalogTemplate(ctx(cm), 'EUAIACT', { catalog: key }),
+    );
+    expect(entries.map((e) => e.action)).toEqual(['catalog.imported']);
+    expect(entries[0]!.after).toMatchObject({ template: 'EUAIACT', catalogCreated: true });
+    const cat = await getCatalog(ctx(member), key);
+    expect(cat.source).toMatchObject({
+      url: 'http://data.europa.eu/eli/reg/2024/1689/oj',
+      licence: expect.stringContaining('2011/833/EU'),
+    });
+    expect(cat.revisions).toEqual([
+      expect.objectContaining({
+        number: 1,
+        status: 'draft',
+        counts: { groups: 30, controls: 126, withdrawn: 0 },
+      }),
+    ]);
+    const art13 = await getControl(ctx(member), key, 'Art.13', { revision: 1 });
+    expect(art13.control).toMatchObject({
+      label: 'Article 13',
+      title: 'Transparency and provision of information to deployers',
+    });
+    expect(art13.control.statement).toContain('High-risk AI systems shall be designed');
+    expect(art13.groups.map((g) => g.id)).toEqual(['Ch.III', 'Ch.III.Sec.2']);
+    const art5 = await getControl(ctx(member), key, 'Art.5', { revision: 1 });
+    expect(art5.groups.map((g) => g.id)).toEqual(['Ch.II']);
+    const annex = await getControl(ctx(member), key, 'Annex.III', { revision: 1 });
+    expect(annex.control.statement).toContain('Biometrics');
+    // The export carries the attribution and validates.
+    const out = JSON.parse((await exportCatalog(ctx(member), key, 1, 'oscal')).body) as {
+      catalog: { metadata: { props: { name: string; value: string }[] } };
+    };
+    expect(out.catalog.metadata.props.map((p) => p.name)).toEqual(
+      expect.arrayContaining(['source-licence', 'source-attribution']),
+    );
+    expectSchemaValid(out);
+    // Installing again under the same key conflicts; members cannot install.
+    await expectCode(installCatalogTemplate(ctx(cm), 'EUAIACT', { catalog: key }), 'CONFLICT');
+    await expectCode(
+      installCatalogTemplate(ctx(member), 'EUAIACT', { catalog: catalogKey() }),
+      'FORBIDDEN',
+    );
+    await expectCode(installCatalogTemplate(ctx(cm), 'ISO27001'), 'NOT_FOUND');
+  });
+
+  it('installs the German AI Act and the BSI template', async () => {
+    const de = catalogKey();
+    await installCatalogTemplate(ctx(cm), 'EUAIACTDE', { catalog: de });
+    const art13 = await getControl(ctx(member), de, 'Art.13', { revision: 1 });
+    expect(art13.control.label).toBe('Artikel 13');
+    const bsi = catalogKey();
+    const rev = await installCatalogTemplate(ctx(cm), 'BSIGSPP', { catalog: bsi });
+    expect(rev.counts).toMatchObject({ controls: 1001 });
+    expect((await getCatalog(ctx(member), bsi)).source.licence).toContain('CC BY-SA 4.0');
+  }, 60_000);
+});
+
+describe('update sources (REQ-2.8)', () => {
+  let server: Server;
+  let body = '';
+  let status = 200;
+  let base = '';
+  const small = readJson('small-catalog.json') as {
+    catalog: { metadata: Record<string, unknown>; groups: { controls?: { title: string }[] }[] };
+  };
+
+  beforeAll(async () => {
+    server = createServer((_req, res) => {
+      res.statusCode = status;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(body);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    configureIntegrations({ allowPrivate: true });
+  });
+  afterAll(async () => {
+    configureIntegrations({});
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it('refuses private and non-https URLs unless private targets are allowed; compliance managers only', async () => {
+    const key = catalogKey();
+    await importCatalog(ctx(cm), { catalog: key, oscal: small });
+    configureIntegrations({});
+    try {
+      await expectCode(
+        setCatalogUpdateSource(ctx(cm), key, { url: `${base}/c.json` }),
+        'VALIDATION_FAILED',
+      );
+      await expectCode(
+        setCatalogUpdateSource(ctx(cm), key, { url: 'http://example.test/c.json' }),
+        'VALIDATION_FAILED',
+      );
+      const ok = await setCatalogUpdateSource(ctx(cm), key, {
+        url: 'https://example.test/c.json',
+        interval: 'daily',
+      });
+      expect(ok).toMatchObject({ kind: 'url', format: 'oscal-json', interval: 'daily' });
+    } finally {
+      configureIntegrations({ allowPrivate: true });
+    }
+    await expectCode(
+      setCatalogUpdateSource(ctx(member), key, { url: 'https://example.test/c.json' }),
+      'FORBIDDEN',
+    );
+    await expectCode(checkCatalogUpdate(ctx(member), key), 'FORBIDDEN');
+    await removeCatalogUpdateSource(ctx(cm), key);
+    expect((await getCatalog(ctx(cm), key)).updateSource).toBeNull();
+    await expectCode(removeCatalogUpdateSource(ctx(cm), key), 'NOT_FOUND');
+  });
+
+  it('AC-2.8.1: a new edition creates exactly one draft with the diff; the approved revision stays', async () => {
+    const key = catalogKey();
+    await importCatalog(ctx(cm), { catalog: key, oscal: small });
+    await approve(key, 1);
+    const { entries: setAudit } = await auditOf(() =>
+      setCatalogUpdateSource(ctx(cm), key, { url: `${base}/catalog.json`, interval: 'weekly' }),
+    );
+    expect(setAudit.map((e) => e.action)).toEqual(['catalog.update_source_set']);
+
+    // Same content as the approved revision: nothing to review.
+    body = JSON.stringify(small);
+    expect(await checkCatalogUpdate(ctx(cm), key)).toMatchObject({
+      changed: false,
+      status: 'unchanged content',
+    });
+    expect(await checkCatalogUpdate(ctx(cm), key)).toMatchObject({ status: 'unchanged' });
+
+    // The source publishes a new edition.
+    const next = structuredClone(small);
+    next.catalog.metadata.version = '2.0';
+    const first = next.catalog.groups[1]!.controls![0]!;
+    first.title = `${first.title} (revised)`;
+    body = JSON.stringify(next);
+    const { entries, error } = await auditOf(() => checkCatalogUpdate(ctx(cm), key));
+    expect(error).toBeUndefined();
+    expect(entries.map((e) => [e.action, e.object_id])).toEqual([
+      ['catalog.update_checked', `CATALOG/${key}/r2`],
+    ]);
+    const after = entries[0]!.after as Record<string, unknown>;
+    expect(after).toMatchObject({
+      changed: true,
+      revision: 2,
+      basedOn: 1,
+      version: '2.0',
+      summary: { changed: 1, added: 0, removed: 0 },
+      notifiedProjects: [],
+    });
+    const cat = await getCatalog(ctx(cm), key);
+    expect(cat.revisions.map((r) => [r.number, r.status, r.authorKind])).toEqual([
+      [1, 'approved', 'human'],
+      [2, 'draft', 'system'],
+    ]);
+    expect(cat.updateSource).toMatchObject({ lastStatus: 'draft revision 2 created' });
+    const diff = await diffCatalogRevisions(ctx(cm), key, 1, 2);
+    expect(diff.controls).toEqual([
+      expect.objectContaining({ change: 'changed', fields: ['title'] }),
+    ]);
+
+    // Checking again never creates a second draft (same or yet another edition).
+    expect(await checkCatalogUpdate(ctx(cm), key)).toMatchObject({ status: 'unchanged' });
+    next.catalog.metadata.version = '3.0';
+    body = JSON.stringify(next);
+    expect(await checkCatalogUpdate(ctx(cm), key)).toMatchObject({
+      changed: false,
+      status: expect.stringMatching(/^pending: update draft revision 2/),
+    });
+    expect((await getCatalog(ctx(cm), key)).revisions).toHaveLength(2);
+    expect((await getCatalogRevision(ctx(cm), key, 'approved', { content: false })).number).toBe(1);
+  });
+
+  it.todo(
+    'AC-2.8.1 event: catalog.update_available reaches every project subscribed to the catalog (needs subscriptions, milestone 2)',
+  );
+
+  it('records fetch and parse errors without creating a draft', async () => {
+    const key = catalogKey();
+    await importCatalog(ctx(cm), { catalog: key, oscal: small });
+    await setCatalogUpdateSource(ctx(cm), key, { url: `${base}/broken.json` });
+    status = 500;
+    expect(await checkCatalogUpdate(ctx(cm), key)).toMatchObject({
+      changed: false,
+      status: 'error: HTTP 500',
+    });
+    status = 200;
+    body = '{"catalog": {}}';
+    expect((await checkCatalogUpdate(ctx(cm), key)).status).toMatch(/^error: /);
+    const failing = await checkCatalogUpdate(ctx(cm), key, {
+      fetch: () => Promise.reject(new Error('connection refused')),
+    });
+    expect(failing.status).toBe('error: connection refused');
+    expect((await getCatalog(ctx(cm), key)).revisions).toHaveLength(1);
+  });
+
+  it('the scheduled run checks due sources only (injected now and fetch)', async () => {
+    const key = catalogKey();
+    await importCatalog(ctx(cm), { catalog: key, oscal: small });
+    await approve(key, 1);
+    await setCatalogUpdateSource(ctx(cm), key, {
+      url: 'https://example.test/x.json',
+      interval: 'weekly',
+    });
+    const next = structuredClone(small);
+    next.catalog.metadata.version = '9';
+    const fetched: string[] = [];
+    const fetch = (url: string) => {
+      fetched.push(url);
+      return Promise.resolve(Buffer.from(JSON.stringify(next)));
+    };
+    const t0 = new Date('2030-01-01T00:00:00Z');
+    const day = 24 * 3600_000;
+    const first = await runCatalogUpdateChecks(db, { now: t0, fetch });
+    expect(first.checked).toBeGreaterThanOrEqual(1);
+    expect(fetched).toContain('https://example.test/x.json');
+    const revs = (await getCatalog(ctx(cm), key)).revisions;
+    expect(revs.map((r) => [r.number, r.status, r.author])).toEqual([
+      [1, 'approved', 'Clara'],
+      [2, 'draft', 'SpecHub catalog update check'],
+    ]);
+    fetched.length = 0;
+    await runCatalogUpdateChecks(db, { now: new Date(t0.getTime() + day), fetch });
+    expect(fetched).not.toContain('https://example.test/x.json');
+    await runCatalogUpdateChecks(db, { now: new Date(t0.getTime() + 8 * day), fetch });
+    expect(fetched).toContain('https://example.test/x.json');
+    expect((await getCatalog(ctx(cm), key)).revisions).toHaveLength(2);
+  });
+});
