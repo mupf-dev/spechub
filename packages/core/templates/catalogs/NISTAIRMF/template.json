@@ -1,0 +1,15 @@
+{
+  "key": "NISTAIRMF",
+  "title": "NIST AI Risk Management Framework (AI RMF 1.0)",
+  "description": "NIST AI Risk Management Framework 1.0 (NIST AI 100-1) core with the AI RMF Playbook: 4 functions, 19 categories and 72 subcategories with the Playbook guidance (about, suggested actions, transparency and documentation questions), from the NIST Cybersecurity and Privacy Reference Tool (CPRT).",
+  "language": "en",
+  "source": {
+    "publisher": "National Institute of Standards and Technology (NIST), U.S. Department of Commerce",
+    "url": "https://doi.org/10.6028/NIST.AI.100-1",
+    "edition": "AI RMF 1.0 (NIST AI 100-1) with Playbook, CPRT AI_100_1_0_0 (dataset 1.1.0)",
+    "publishedAt": "2023-01-26",
+    "licence": "Public domain in the United States: work of the U.S. Government (17 U.S.C. § 105)",
+    "attribution": "Artificial Intelligence Risk Management Framework (AI RMF 1.0), NIST AI 100-1, and the NIST AI RMF Playbook, National Institute of Standards and Technology, U.S. Department of Commerce, https://doi.org/10.6028/NIST.AI.100-1; data from the NIST Cybersecurity and Privacy Reference Tool (CPRT).",
+    "textRestricted": false
+  }
+}
