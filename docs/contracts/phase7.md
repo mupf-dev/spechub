@@ -296,6 +296,26 @@ payload?: { overrideReason }, quote }`), confirmation/discard through the existi
   project follow with M2). Domain event `catalog.revision.approved` follows with
   subscriptions in M2.
 
+### Notes from the implementation of T-7.13 part 1 (agent D, MCP)
+
+- Catalog-level tools only so far: `list_controls` (`catalog` required, `revision?`,
+  `include_drafts?`, `group?` incl. sub-groups, `include_withdrawn?` default false,
+  `offset`/`limit` default 500) returns the groups and a control outline without text;
+  `get_control` (`catalog`, `control`, `revision?`, `include_drafts?`) returns the
+  `ControlView` (source with licence). Both default to the latest approved revision and mark
+  drafts `NOT APPROVED` like `get_spec`. `project` follows in part 2 (with A-M2).
+- `propose_catalog_change` requires `note`; its result is the revision summary without
+  content plus the diff against the base, and the first text names `request_review`.
+- `request_review` takes either `project` + `spec` (+ `reviewers`) or `catalog` (no project,
+  no reviewers); `project` and `spec` are therefore optional in the input schema.
+- `record_human_decision`: `project` is optional; action `catalog.approve` with target
+  `{ catalog, revision }` and no project calls `recordCatalogChatDecision`.
+- An approve attempt over MCP has no tool and stays `UNKNOWN_TOOL` (like `approve_spec`);
+  `approve_catalog*` hints at `request_review` with `{catalog, revision}` and, with catalog
+  scope `propose` and `catalogChatDecisions` ≠ `off`, at `record_human_decision`;
+  `approve_deviation*` names the humans who approve deviations. `HUMAN_APPROVAL_REQUIRED`
+  comes from the core/REST path.
+
 ## Test plan
 
 - Unit (core, no DB): `catalogEditsSchema`, catalog diff incl. `altId` rename, coverage status
