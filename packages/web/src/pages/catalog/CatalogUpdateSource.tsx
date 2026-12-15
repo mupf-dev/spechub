@@ -135,11 +135,12 @@ export function CatalogUpdateSource({ c }: { c: CatalogView }) {
       ) : (
         src && (
           <>
+            <p className="small update-url">
+              <span className="muted">{t('catalogUpdate.url')}</span>
+              <br />
+              <code className="break">{src.url}</code>
+            </p>
             <dl className="meta facts small">
-              <dt>{t('catalogUpdate.url')}</dt>
-              <dd>
-                <code className="break">{src.url}</code>
-              </dd>
               <dt>{t('catalogUpdate.interval')}</dt>
               <dd>{t(`catalog.interval.${src.interval}` as const)}</dd>
               <dt>{t('catalogUpdate.lastCheck')}</dt>

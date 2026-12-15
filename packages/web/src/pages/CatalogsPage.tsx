@@ -6,6 +6,7 @@ import type { CatalogKind, CatalogSummary } from '../api/catalog-types';
 import { ErrorBox, Loading } from '../components/common';
 import { useShortcuts } from '../components/shortcuts';
 import { formatDate, t } from '../i18n';
+import { licenceShort } from '../lib/catalog-io';
 import { catalogPath, validCatalogKey } from '../lib/catalogs';
 import { useCatalogAccess } from './catalog/access';
 import { CatalogImport } from './catalog/CatalogImport';
@@ -124,8 +125,11 @@ function CatalogCard({ c }: { c: CatalogSummary }) {
           <span className="badge st-review">{t('catalogs.openDrafts', { n: c.openDrafts })}</span>
         )}
         {c.source.licence && (
-          <span className="badge licence" title={t('catalog.source.licence')}>
-            {c.source.licence}
+          <span
+            className="badge licence"
+            title={`${t('catalog.source.licence')}: ${c.source.licence}`}
+          >
+            {licenceShort(c.source.licence)}
           </span>
         )}
         {c.source.textRestricted && (

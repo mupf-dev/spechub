@@ -16,6 +16,7 @@ import { MenuButton } from '../components/MenuButton';
 import { Crumbs, PageTitle } from '../components/page';
 import { formatDate, t } from '../i18n';
 import {
+  controlsWithText,
   exportConflictControls,
   exportFilename,
   openUpdateDraft,
@@ -187,7 +188,12 @@ export function CatalogPage() {
   const busy = transition.isPending || newDraft.isPending;
   const doExport = (format: CatalogExportFormat, asTemplate: boolean) =>
     exporter.mutate({ n: r.number, format, asTemplate });
-  const exportConflict = exportConflictControls(exporter.error);
+  // Server details may be withheld; the loaded revision tells which controls carry text.
+  const conflictIds = exporter.variables?.asTemplate
+    ? exportConflictControls(exporter.error)
+    : null;
+  const exportConflict =
+    conflictIds && conflictIds.length === 0 ? controlsWithText(r.controls) : conflictIds;
   const updateDraft = openUpdateDraft(c.revisions);
   const run = (action: Transition) => {
     if (action === 'reject' && !window.confirm(t('catalog.confirmReject', { n: r.number }))) return;

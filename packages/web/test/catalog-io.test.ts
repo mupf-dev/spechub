@@ -4,6 +4,7 @@ import { de } from '../src/i18n/de';
 import { en } from '../src/i18n/en';
 import {
   checkOscalFile,
+  controlsWithText,
   exportConflictControls,
   exportFilename,
   formatBytes,
@@ -108,6 +109,18 @@ describe('catalog export', () => {
     expect(exportFilename(null, 'GS', 3, 'markdown')).toBe('GS-r3.md');
     expect(exportFilename(null, 'GS', 3, 'oscal')).toBe('GS-r3.oscal.json');
     expect(exportFilename('X.json', 'GS', 3, 'oscal')).toBe('X.json');
+  });
+});
+
+describe('licensed text', () => {
+  it('lists the controls whose statement or guidance would leave with a template', () => {
+    expect(
+      controlsWithText([
+        { id: 'a', statement: ' ', guidance: '' },
+        { id: 'b', statement: 'Text', guidance: '' },
+        { id: 'c', statement: '', guidance: 'Hinweis' },
+      ]),
+    ).toEqual(['b', 'c']);
   });
 });
 
