@@ -135,3 +135,58 @@ describe('catalog template WCAG22', () => {
     expect(find(doc, 'SC.4.1.1')).toMatchObject({ withdrawn: true, statement: '' });
   });
 });
+
+const officialWork = /§ 5 Abs\. 1\s+UrhG/;
+
+describe('catalog templates BFSG, BFSGV, BITV20 (gesetze-im-internet.de)', () => {
+  it('BFSG: 10 divisions, 40 sections and 4 annexes', () => {
+    const doc = expectTemplate('BFSG', officialWork);
+    expect(doc.metadata.version).toBe(
+      'BGBl I 2021, 2970; Stand: Zuletzt geändert durch Art. 32 G v. 6.5.2024 I Nr. 149',
+    );
+    expect(doc.groups.map((g) => g.id)).toEqual([
+      ...Array.from({ length: 10 }, (_, i) => `Abschnitt.${i + 1}`),
+      'Anlagen',
+    ]);
+    expect([...walkControls(doc)]).toHaveLength(44);
+    const p3 = find(doc, 'Par.3');
+    expect(p3).toMatchObject({ label: '§ 3', title: 'Barrierefreiheit, Verordnungsermächtigung' });
+    expect(p3!.statement).toMatch(/^\(1\) Produkte, die ein Wirtschaftsakteur/);
+    expect(p3!.statement).toContain('- 1\\. die Gestaltung und Herstellung der Produkte');
+    expect(find(doc, 'Par.5a')!.label).toBe('§ 5a');
+    expect(find(doc, 'Anlage.1')!.statement).toContain('    - aa) Startseite (Home)');
+    expect(JSON.stringify(readCatalog('BFSG'))).not.toMatch(/Textnachweis|\(Fundstelle:/);
+  });
+
+  it('BFSGV: 22 sections as catalog-level controls', () => {
+    const doc = expectTemplate('BFSGV', officialWork);
+    expect(doc.groups).toEqual([]);
+    expect(doc.controls.map((c) => c.id)).toEqual(
+      Array.from({ length: 22 }, (_, i) => `Par.${i + 1}`),
+    );
+    const p6 = find(doc, 'Par.6');
+    expect(p6!.title).toBe(
+      'Anforderungen an Gestaltung von Benutzerschnittstelle und Funktionalität von Produkten',
+    );
+    expect(p6!.statement).toContain('- 9\\. das Auslösen fotosensitiver Anfälle vermeiden,');
+  });
+
+  it('BITV20: 11 sections, Anlage 1 repealed, Anlage 2 with the sign language rules', () => {
+    const doc = expectTemplate('BITV20', officialWork);
+    expect(doc.controls.map((c) => c.id)).toEqual([
+      'Par.1',
+      'Par.2',
+      'Par.2a',
+      ...Array.from({ length: 8 }, (_, i) => `Par.${i + 3}`),
+    ]);
+    expect(find(doc, 'Anlage.1')).toMatchObject({ withdrawn: true, statement: '' });
+    const a2 = find(doc, 'Anlage.2')!;
+    expect(a2.statement).toMatch(/^\*\*Teil 1\*\*/);
+    expect(a2.statement).toContain(
+      '![](https://www.gesetze-im-internet.de/normengrafiken/bgbl1_2011/j1843_0010.jpg)',
+    );
+    expect(find(doc, 'Par.3')!.statement).toContain(
+      'wahrnehmbar, bedienbar, verständlich und robust',
+    );
+  });
+});
