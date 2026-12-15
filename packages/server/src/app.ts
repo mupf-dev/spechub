@@ -7,7 +7,14 @@ import fastifyHelmet from '@fastify/helmet';
 import fastifyRateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import fastifySwagger from '@fastify/swagger';
-import { configureIntegrations, DomainError, isReady, type Config, type Db } from '@spechub/core';
+import {
+  configureIntegrations,
+  configureMfa,
+  DomainError,
+  isReady,
+  type Config,
+  type Db,
+} from '@spechub/core';
 import Fastify, {
   type FastifyInstance,
   type FastifyRequest,
@@ -23,6 +30,7 @@ import { registerAuthHook, registerAuthRoutes, type AuthResolver } from './auth.
 import { problem, sendProblem, toProblem } from './problem.ts';
 import { problemResponse } from './responses.ts';
 import { registerAccountRoutes } from './routes-accounts.ts';
+import { registerMfaRoutes } from './routes-mfa.ts';
 import { registerApiRoutes } from './routes.ts';
 import { grantSampleAccess } from './seed.ts';
 
@@ -177,6 +185,11 @@ export async function buildApp(
     secretKey: config.WEBHOOK_SECRET_KEY,
     allowPrivate: config.WEBHOOK_ALLOW_PRIVATE,
   });
+  // TOTP secrets at rest: MFA_SECRET_KEY, else derived from SESSION_SECRET (REQ-1.33).
+  configureMfa({
+    secretKey: config.MFA_SECRET_KEY ?? config.SESSION_SECRET,
+    publicUrl: config.PUBLIC_URL,
+  });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
@@ -294,6 +307,7 @@ export async function buildApp(
   });
   registerApiRoutes(app, db);
   registerAccountRoutes(app, config, db);
+  registerMfaRoutes(app, config, db);
 
   // Static web UI with SPA fallback. API/auth paths never fall back to index.html.
   const webDist = resolve(config.WEB_DIST ?? DEFAULT_WEB_DIST);

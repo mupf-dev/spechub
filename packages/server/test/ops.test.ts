@@ -171,6 +171,16 @@ describe('OpenAPI (AC-1.19.2)', () => {
     ['post', '/api/v1/me/api-keys/{keyId}/revoke'],
     ['get', '/api/v1/admin/users/{id}/api-keys'],
     ['post', '/api/v1/admin/users/{id}/api-keys/{keyId}/revoke'],
+    // Second factor (REQ-1.33)
+    ['get', '/api/v1/me/mfa'],
+    ['post', '/api/v1/me/mfa/totp'],
+    ['post', '/api/v1/me/mfa/totp/confirm'],
+    ['delete', '/api/v1/me/mfa/totp'],
+    ['post', '/api/v1/me/mfa/passkeys/options'],
+    ['post', '/api/v1/me/mfa/passkeys'],
+    ['delete', '/api/v1/me/mfa/passkeys/{passkeyId}'],
+    ['post', '/api/v1/me/mfa/recovery-codes'],
+    ['post', '/api/v1/admin/users/{id}/mfa/reset'],
     // Phase 7, catalogs (docs/contracts/phase7.md, milestone 1)
     ['get', '/api/v1/workspace/settings'],
     ['patch', '/api/v1/workspace/settings'],

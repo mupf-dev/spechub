@@ -13,7 +13,15 @@ class FakeIdp {
   private readonly keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
   private readonly codes = new Map<
     string,
-    { challenge: string; nonce: string; sub: string; email: string; name: string }
+    {
+      challenge: string;
+      nonce: string;
+      sub: string;
+      email: string;
+      name: string;
+      amr?: string[];
+      acr?: string;
+    }
   >();
   tokenRequests = 0;
 
@@ -69,6 +77,8 @@ class FakeIdp {
             nonce: entry.nonce,
             email: entry.email,
             name: entry.name,
+            ...(entry.amr && { amr: entry.amr }),
+            ...(entry.acr && { acr: entry.acr }),
           });
           send(200, {
             access_token: 'at',
@@ -86,7 +96,10 @@ class FakeIdp {
   }
 
   /** What the IdP does after the user authenticated: remember the request, hand out a code. */
-  authorize(authUrl: URL, user: { sub: string; email: string; name: string }): string {
+  authorize(
+    authUrl: URL,
+    user: { sub: string; email: string; name: string; amr?: string[]; acr?: string },
+  ): string {
     const code = randomBytes(12).toString('hex');
     this.codes.set(code, {
       challenge: authUrl.searchParams.get('code_challenge')!,
@@ -218,6 +231,79 @@ describe('OIDC sign-in (authorization code + PKCE)', () => {
       }),
       401,
       'UNAUTHENTICATED',
+    );
+  });
+});
+
+describe('OIDC authentication strength and re-authentication (REQ-1.33)', () => {
+  const idp = new FakeIdp();
+  let app: FastifyInstance;
+
+  beforeAll(async () => {
+    await idp.start();
+    ({ app } = await makeApp({
+      DEV_LOGIN: 'false',
+      PUBLIC_URL: 'http://spechub.test',
+      OIDC_ISSUER: idp.issuer,
+      OIDC_CLIENT_ID: idp.clientId,
+      OIDC_CLIENT_SECRET: 'secret',
+      OIDC_REQUIRED_AMR: 'mfa, hwk',
+      OIDC_REQUIRED_ACR: 'urn:example:loa:2',
+    }));
+  });
+  afterAll(async () => {
+    await app.close();
+    idp.server.close();
+  });
+
+  async function signIn(url: string, claims: { amr?: string[]; acr?: string }) {
+    const res = await app.inject({ method: 'GET', url });
+    const location = new URL(res.headers.location as string);
+    const cookie = ([] as string[])
+      .concat(res.headers['set-cookie'] ?? [])
+      .find((h) => h.startsWith('spechub_oidc='))!
+      .split(';')[0]!;
+    const sub = `strong-${randomBytes(4).toString('hex')}`;
+    const code = idp.authorize(location, {
+      sub,
+      email: `${sub}@example.test`,
+      name: 'Strong',
+      ...claims,
+    });
+    const cb = await app.inject({
+      method: 'GET',
+      url: `/auth/callback?code=${code}&state=${location.searchParams.get('state')}`,
+      headers: { cookie },
+    });
+    return { location, cb };
+  }
+
+  it('requests the acr values and rejects ID tokens without the required amr/acr', async () => {
+    const weak = await signIn('/auth/login', { amr: ['pwd'], acr: 'urn:example:loa:2' });
+    expect(weak.location.searchParams.get('acr_values')).toBe('urn:example:loa:2');
+    expect(weak.location.searchParams.get('prompt')).toBeNull();
+    expectProblem(weak.cb, 401, 'UNAUTHENTICATED');
+    expect(weak.cb.cookies.find((c) => c.name === 'spechub_session')).toBeUndefined();
+    const noAcr = await signIn('/auth/login', { amr: ['pwd', 'mfa'] });
+    expectProblem(noAcr.cb, 401, 'UNAUTHENTICATED');
+    const ok = await signIn('/auth/login', { amr: ['pwd', 'mfa'], acr: 'urn:example:loa:2' });
+    expect(ok.cb.statusCode).toBe(302);
+    expect(ok.cb.headers.location).toBe('/');
+  });
+
+  it('re-authentication forces a new sign-in at the provider and returns to the page', async () => {
+    const { location, cb } = await signIn('/auth/login?reauth=1&returnTo=/account', {
+      amr: ['hwk'],
+      acr: 'urn:example:loa:2',
+    });
+    expect(location.searchParams.get('prompt')).toBe('login');
+    expect(cb.statusCode).toBe(302);
+    expect(cb.headers.location).toBe('/account');
+    // Only relative paths of this app are accepted as return target.
+    expectProblem(
+      await app.inject({ method: 'GET', url: '/auth/login?returnTo=//evil.test/x' }),
+      400,
+      'VALIDATION_FAILED',
     );
   });
 });
