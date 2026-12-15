@@ -119,18 +119,93 @@ keys of disabled users → 401 (hint names Konto → API-Schlüssel). Disabling 
 their keys; re-enabling does not restore them. Audit entries written with a key carry its id in
 `actor_token_id` (`AuditEntryView.actor.tokenId`).
 
-| Endpoint                                              | Who                 | Result                     |
-| ----------------------------------------------------- | ------------------- | -------------------------- |
-| `GET /api/v1/me/api-keys`                             | human               | page of `ApiKeyView`       |
-| `POST /api/v1/me/api-keys`                            | human, session only | 201 `ApiKeyView & { key }` |
-| `POST /api/v1/me/api-keys/:keyId/revoke`              | owner               | `ApiKeyView`               |
-| `GET /api/v1/admin/users/:id/api-keys`                | workspace admin     | page of `ApiKeyView`       |
-| `POST /api/v1/admin/users/:id/api-keys/:keyId/revoke` | workspace admin     | `ApiKeyView`               |
+| Endpoint                                              | Who                                  | Result                     |
+| ----------------------------------------------------- | ------------------------------------ | -------------------------- |
+| `GET /api/v1/me/api-keys`                             | human                                | page of `ApiKeyView`       |
+| `POST /api/v1/me/api-keys`                            | human, session only, re-auth ≤ 5 min | 201 `ApiKeyView & { key }` |
+| `POST /api/v1/me/api-keys/:keyId/revoke`              | owner                                | `ApiKeyView`               |
+| `GET /api/v1/admin/users/:id/api-keys`                | workspace admin                      | page of `ApiKeyView`       |
+| `POST /api/v1/admin/users/:id/api-keys/:keyId/revoke` | workspace admin                      | `ApiKeyView`               |
 
 `ApiKeyView = { id, userId, name, prefix, createdAt, expiresAt, lastUsedAt, revokedAt, status }`
 (`active` | `expired` | `revoked`). A key cannot create keys, change the password or end
 sessions (`FORBIDDEN`). Audit: `user.api_key_created`, `user.api_key_revoked` (`object_type`
 `api_key`, `object_id` `<userId>/<keyId>`; name, prefix, expiry, revoked flag – never the key).
+
+## Second factor (REQ-1.33, ADR-34, migration `0014_mfa`)
+
+Local accounts only; OIDC users rely on the identity provider (`OIDC_REQUIRED_AMR` /
+`OIDC_REQUIRED_ACR`: the callback refuses ID tokens whose `amr` contains none of the listed values
+or whose `acr` is not listed; `acr_values` is sent when ACR values are configured).
+
+- **TOTP** (RFC 6238, node:crypto): SHA-1, 30 s, 6 digits, ±1 step; each step is accepted once
+  per user (`user_totp.last_used_step`). Secret: 20 random bytes, AES-256-GCM with the user id as
+  AAD, key = HKDF-SHA-256(`MFA_SECRET_KEY` or `SESSION_SECRET`). Enrolment: start → `{ secret, uri
+}` (otpauth URI, QR rendered client-side), confirm with a current code.
+- **Passkeys** (WebAuthn, `@simplewebauthn/server`): rp id = host of `PUBLIC_URL`, origin =
+  `PUBLIC_URL`, attestation `none`, user verification preferred, several named passkeys per user,
+  signature counter stored. Used as second factor only (no passwordless sign-in).
+- **Recovery codes**: 10 codes `xxxx-xxxx-xxxx-xxxx` (80 bits) issued with the first factor or on
+  request, shown once, stored as SHA-256, single use. Removing the last factor deletes them.
+- **Workspace setting** `mfaRequired` (`off` | `admins` | `all`) in `GET/PATCH
+/api/v1/workspace/settings` (workspace admin, `If-Match`, audit `workspace.settings_updated`).
+  `admins` means local accounts with workspace admin rights. The last factor cannot be removed
+  while the setting applies to the user (`INVALID_TRANSITION`).
+- **Sign-in**: `POST /auth/local/login`, `/auth/setup` and `/auth/password/set` answer **202**
+  `{ next: 'verify' | 'enrol', methods, expiresAt }` instead of 200 when the user has a factor
+  (`verify`) or the setting requires one the user lacks (`enrol`); no session cookie, only the
+  httpOnly cookie `spechub_mfa` (path `/auth`, random token stored as SHA-256, 10 minutes). So a
+  reset or invitation link never bypasses the factor. While a factor is pending the password does
+  not reset the failure counter; a wrong factor increments it (lockout after 10), 5 wrong factors
+  end the challenge.
+
+| Endpoint (`/auth`, rate limited per IP) | Body                   | Result                             |
+| --------------------------------------- | ---------------------- | ---------------------------------- |
+| `GET /auth/mfa`                         | –                      | pending step (404 if none)         |
+| `POST /auth/mfa/totp`                   | `{ code }`             | 200 me + session                   |
+| `POST /auth/mfa/recovery`               | `{ code }`             | 200 me + session                   |
+| `POST /auth/mfa/passkey/options`        | –                      | WebAuthn request options           |
+| `POST /auth/mfa/passkey`                | `{ response }`         | 200 me + session                   |
+| `POST /auth/mfa/enrol/totp`             | –                      | `{ secret, uri }`                  |
+| `POST /auth/mfa/enrol/totp/confirm`     | `{ code }`             | `{ user, recoveryCodes }` + sess.  |
+| `POST /auth/mfa/enrol/passkey/options`  | –                      | WebAuthn creation options          |
+| `POST /auth/mfa/enrol/passkey`          | `{ name, response }`   | `{ user, recoveryCodes }` + sess.  |
+| `POST /auth/reauth`                     | `{ password?, code? }` | `{ authenticatedAt, reauthUntil }` |
+| `POST /auth/reauth/passkey/options`     | –                      | WebAuthn request options           |
+| `POST /auth/reauth/passkey`             | `{ response }`         | `{ authenticatedAt, reauthUntil }` |
+
+- **Re-authentication**: `sessions.authenticated_at` is set at sign-in and by `/auth/reauth*`.
+  Creating a personal API key, every change below and the admin reset need it within the last 5
+  minutes, else `403 REAUTH_REQUIRED` (hint names `/auth/reauth`). Accounts with a factor
+  re-authenticate with it (TOTP code or passkey; the password alone is refused), accounts without
+  one with the password, dev-login users without a credential (development only), OIDC users via
+  `GET /auth/login?reauth=1&returnTo=/account` (`prompt=login`; the new session replaces the old).
+  Only browser sessions (not API keys) can re-authenticate or change factors.
+
+| Endpoint (`/api/v1`, tag `users`)                | Who                      | Result                                   |
+| ------------------------------------------------ | ------------------------ | ---------------------------------------- |
+| `GET /api/v1/me/mfa`                             | human                    | `MfaStatusView`                          |
+| `POST /api/v1/me/mfa/totp`                       | session, re-auth         | `{ secret, uri }`                        |
+| `POST /api/v1/me/mfa/totp/confirm` `{code}`      | session, re-auth         | `{ recoveryCodes: string[] \| null }`    |
+| `DELETE /api/v1/me/mfa/totp`                     | session, re-auth         | 204                                      |
+| `POST /api/v1/me/mfa/passkeys/options`           | session, re-auth         | WebAuthn creation options                |
+| `POST /api/v1/me/mfa/passkeys` `{name,response}` | session, re-auth         | 201 `{ passkey, recoveryCodes }`         |
+| `DELETE /api/v1/me/mfa/passkeys/:passkeyId`      | session, re-auth         | 204                                      |
+| `POST /api/v1/me/mfa/recovery-codes`             | session, re-auth         | `{ recoveryCodes }` (replaces old codes) |
+| `POST /api/v1/admin/users/:id/mfa/reset`         | workspace admin, re-auth | 204 (factors removed, sessions ended)    |
+
+`MfaStatusView = { required, workspaceSetting, available, totp: { enabled, confirmedAt },
+passkeys: PasskeyView[], recoveryCodes: { remaining, createdAt }, authenticatedAt, reauthUntil }`,
+`PasskeyView = { id, name, createdAt, lastUsedAt, deviceType, backedUp }`. `AdminUserView` gains
+`mfa` (has TOTP or a passkey). Responses with secrets or codes carry `Cache-Control: no-store`.
+
+Audit (`object_type` `user`): `user.mfa_totp_enabled`, `user.mfa_totp_removed`,
+`user.mfa_passkey_added`, `user.mfa_passkey_removed` (`{ passkeyId, name }`),
+`user.mfa_recovery_codes_generated` (`{ count }`), `user.mfa_recovery_code_used`
+(`{ remaining }`), `user.mfa_failed` (actor system, `{ method, step, attempts? }`),
+`user.mfa_reset` (`{ totp, passkeys, recoveryCodes, endedSessions }`) – never secrets, codes or
+challenges. Security events: `auth.failed` with method `totp`, `webauthn`, `recovery` (or `local`
+for a password re-authentication) and `account.locked`.
 
 ## Audit
 

@@ -9,6 +9,7 @@ import type {
   ApprovalMode,
   ChatDecisionsMode,
   Database,
+  MfaRequired,
   WorkspaceRole,
   WorkspaceRow,
 } from '../db/types.ts';
@@ -24,6 +25,8 @@ export type WorkspaceSettingsView = {
   catalogApprovalMode: ApprovalMode;
   catalogRequiredApprovals: number;
   catalogChatDecisions: ChatDecisionsMode;
+  /** Who must use a second factor (local accounts, REQ-1.33). */
+  mfaRequired: MfaRequired;
   version: number;
 };
 
@@ -99,6 +102,7 @@ function settingsView(ws: WorkspaceRow): WorkspaceSettingsView {
     catalogApprovalMode: ws.catalog_approval_mode,
     catalogRequiredApprovals: ws.catalog_required_approvals,
     catalogChatDecisions: ws.catalog_chat_decisions,
+    mfaRequired: ws.mfa_required,
     version: ws.version,
   };
 }
@@ -123,7 +127,10 @@ export async function getWorkspaceSettings(ctx: ServiceContext): Promise<Workspa
   return settingsView(await loadWorkspace(ctx.db, id));
 }
 
-/** Workspace admins change the catalog approval settings (audited `workspace.settings_updated`). */
+/**
+ * Workspace admins change the catalog approval settings and the second-factor requirement
+ * (audited `workspace.settings_updated`).
+ */
 export async function updateWorkspaceSettings(
   ctx: ServiceContext,
   input: WorkspaceSettingsInput,
@@ -170,6 +177,7 @@ export async function updateWorkspaceSettings(
         ...(data.catalogChatDecisions !== undefined && {
           catalog_chat_decisions: data.catalogChatDecisions,
         }),
+        ...(data.mfaRequired !== undefined && { mfa_required: data.mfaRequired }),
         version: before.version + 1,
       })
       .where('id', '=', before.id)

@@ -1,4 +1,5 @@
 import {
+  assertRecentAuth,
   changeOwnPassword,
   createOwnApiKey,
   createTokenSchema,
@@ -37,6 +38,7 @@ export const adminUserView = z.object({
   lockedUntil: z.string().nullable(),
   lastLoginAt: z.string().nullable(),
   createdAt: z.string(),
+  mfa: z.boolean().describe('Has a second factor (TOTP or passkey)'),
 });
 
 const apiKeyView = z.object({
@@ -197,13 +199,14 @@ export function registerAccountRoutes(app: FastifyInstance, config: Config, db: 
       schema: {
         tags,
         summary:
-          'Create a personal API key (expiry max 365 days, browser session only); the key is returned once',
+          'Create a personal API key (expiry max 365 days, browser session only, re-authentication within 5 minutes); the key is returned once',
         body: createTokenSchema,
         response: { 201: createdApiKey },
       },
     },
     async (req, reply) => {
-      sessionOnly(req);
+      // AC-1.33.2: creating a key needs an authentication within the last 5 minutes.
+      await assertRecentAuth(db, sessionOnly(req), 'create an API key');
       reply.header('Cache-Control', 'no-store');
       return reply.code(201).send(await createOwnApiKey(ctx(req), req.body));
     },

@@ -1,4 +1,5 @@
 import { complianceDe } from './compliance.de';
+import { mfaDe } from './mfa.de';
 
 /** German UI catalogue (reference). Placeholders: `{name}`. */
 export const de = {
@@ -1392,4 +1393,6 @@ export const de = {
   'settings.defaultReviewersPrune': 'Entfernen',
   // Phase 7 milestone 2: project compliance (separate block, see compliance.de.ts).
   ...complianceDe,
+  // Second factor (REQ-1.33, separate block, see mfa.de.ts).
+  ...mfaDe,
 } satisfies Record<string, string>;

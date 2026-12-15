@@ -337,6 +337,9 @@ export const workspaceSettingsView = o({
   catalogApprovalMode: z.enum(['team', 'solo']),
   catalogRequiredApprovals: z.number().int(),
   catalogChatDecisions: z.enum(['off', 'confirm', 'delegation']),
+  mfaRequired: z
+    .enum(['off', 'admins', 'all'])
+    .describe('Second factor required for local accounts (REQ-1.33)'),
   version: z.number().int(),
 });
 
@@ -437,7 +440,7 @@ export function registerCatalogRoutes(
       schema: {
         tags: ['workspace'],
         summary:
-          'Change catalog approval settings (workspace admin; If-Match). Delegation only with solo mode.',
+          'Change catalog approval settings and the second-factor requirement (workspace admin; If-Match). Delegation only with solo mode.',
         headers: ifMatchHeader,
         body: workspaceSettingsSchema,
         response: { 200: workspaceSettingsView },

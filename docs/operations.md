@@ -99,6 +99,9 @@ variables (never their values).
 | `OIDC_CLIENT_SECRET`          | –                                   | Client secret (confidential client). Secret: pass via the environment or a secret store, never commit it.                                                                                                                                                                                                                 |
 | `SESSION_SECRET`              | dev: random per process             | Signs the OIDC state cookie. Required in production, at least 32 characters (`openssl rand -hex 32`). Secret.                                                                                                                                                                                                             |
 | `OIDC_SCOPES`                 | `openid profile email`              | Requested scopes.                                                                                                                                                                                                                                                                                                         |
+| `OIDC_REQUIRED_AMR`           | –                                   | Comma list (REQ-1.33): the ID token's `amr` must contain at least one of these values, e.g. `mfa` (Entra ID: `mfa`; others: `hwk`, `otp`, …). Otherwise the sign-in is refused and `auth.oidc_strength_rejected` is logged.                                                                                               |
+| `OIDC_REQUIRED_ACR`           | –                                   | Comma list (REQ-1.33): the ID token's `acr` must be one of these values; also sent as `acr_values` in the authorization request.                                                                                                                                                                                          |
+| `MFA_SECRET_KEY`              | derived from `SESSION_SECRET`       | Encrypts TOTP secrets at rest (AES-256-GCM, key via HKDF, REQ-1.33). At least 32 characters. Recommended in production: without it, rotating `SESSION_SECRET` makes all authenticator apps unusable (users then sign in with a passkey or recovery code, or an admin resets their second factor). Secret.                 |
 | `BOOTSTRAP_ADMIN_EMAIL`       | –                                   | OIDC and dev login: the first user signing in with this e-mail becomes workspace admin (ADR-6). Local accounts use the setup link instead.                                                                                                                                                                                |
 | `SEED_SAMPLE_DATA`            | `false` (compose: `true`)           | Import `docs/specs` and `docs/decisions` as sample data on first start (see "Sample data").                                                                                                                                                                                                                               |
 | `MCP_PUBLIC_URL`              | –                                   | Public URL of the MCP endpoint as agents reach it, e.g. `https://mcp.spechub.example.com/mcp`. Shown in the UI ("connect agents"); its origin is also allowed as browser `Origin` on `/mcp`.                                                                                                                              |
@@ -197,6 +200,22 @@ method. The dev login is separate (`DEV_LOGIN`, development only).
   sessions), **Sitzungen** (REQ-1.37: active sessions with device, sign-in time and last
   activity; end single sessions or all others), personal API keys. Parallel sessions are allowed;
   each ends after `SESSION_TTL_HOURS` or `SESSION_IDLE_MINUTES` without activity.
+- **Second factor** (REQ-1.33, ADR-34): under **Konto → Zweiter Faktor** users set up an
+  authenticator app (TOTP, RFC 6238: SHA-1, 30 s, 6 digits; QR code or manual key) and/or passkeys
+  (WebAuthn; relying party id = host of `PUBLIC_URL`, origin = `PUBLIC_URL`, so `PUBLIC_URL` must
+  be the address users open). The first factor yields 10 recovery codes, shown once and stored
+  hashed. After the password the sign-in asks for the factor; no session exists before it. Wrong
+  codes count towards the lockout (10 failures → 15 minutes) and after 5 wrong codes the password
+  has to be entered again; every failure is in the audit log (`user.mfa_failed`) and logged as
+  security event `auth.failed`. On **Benutzer**, workspace admins set **Zweiter Faktor – Pflicht
+  für** (niemanden / Workspace-Admins / alle lokalen Konten; audited as
+  `workspace.settings_updated`): users without a factor must set one up right after the password
+  at their next sign-in (running sessions continue). A password reset link does not bypass the
+  factor. Lost device without recovery codes: a workspace admin uses **Zweiten Faktor
+  zurücksetzen** (removes all factors, ends the user's sessions, audited `user.mfa_reset`).
+  Creating an API key, changing factors and resetting another user's factor need a sign-in
+  within the last 5 minutes; otherwise SpecHub asks again (second factor, or the password for
+  accounts without one; OIDC users sign in again at the provider).
 - Links contain a secret: hand them over through a trusted channel. Their query strings and the
   `Referer` header are not written to the request log.
 - All user-management actions are in the audit log (`object_type` `user`, workspace level) without

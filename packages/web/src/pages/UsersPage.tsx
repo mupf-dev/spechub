@@ -2,9 +2,10 @@ import { Fragment, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
-import type { AccountLinkView, AdminUserView, Me } from '../api/types';
+import type { AccountLinkView, AdminUserView, Me, MfaRequired } from '../api/types';
 import { UserApiKeys } from '../components/ApiKeys';
 import { ErrorBox, Loading } from '../components/common';
+import { useReauth } from '../components/SecondFactor';
 import { SecretOnceDialog } from '../components/SecretOnce';
 import { useToast } from '../components/toast';
 import { formatDate, t } from '../i18n';
@@ -14,7 +15,8 @@ type ShownLink = { title: string; link: AccountLinkView };
 
 /**
  * "Benutzer" (ADR-25, workspace admins): all users with sign-in method and state; invite with a
- * one-time link, disable/enable, password reset link, workspace admin rights.
+ * one-time link, disable/enable, password reset link, workspace admin rights; the second-factor
+ * requirement and resetting a user's second factor (REQ-1.33).
  */
 export function UsersPage({ me }: { me: Me }) {
   const users = useQuery({
@@ -39,6 +41,7 @@ export function UsersPage({ me }: { me: Me }) {
       </nav>
       <h1>{t('users.title')}</h1>
       <p className="muted">{t('users.intro')}</p>
+      <MfaRequirement />
       <InviteForm
         onInvited={(name, link) => setShown({ title: t('users.inviteLinkTitle', { name }), link })}
       />
@@ -86,6 +89,46 @@ function EndAllSessions() {
       >
         {t('users.endAll')}
       </button>
+    </section>
+  );
+}
+
+const MFA_MODES: MfaRequired[] = ['off', 'admins', 'all'];
+
+/** Workspace setting: who must use a second factor (REQ-1.33, audited). */
+function MfaRequirement() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const settings = useQuery({ queryKey: ['workspaceSettings'], queryFn: api.workspaceSettings });
+  const save = useMutation({
+    mutationFn: (mode: MfaRequired) =>
+      api.updateWorkspaceSettings({ mfaRequired: mode }, settings.data!.version),
+    onSuccess: (s) => {
+      qc.setQueryData(['workspaceSettings'], s);
+      toast(t('mfa.setting.saved'));
+    },
+  });
+  return (
+    <section aria-labelledby="mfa-setting-title">
+      <h2 id="mfa-setting-title">{t('mfa.setting.title')}</h2>
+      <p className="muted">{t('mfa.setting.lead')}</p>
+      <ErrorBox error={settings.error ?? save.error} />
+      {settings.data && (
+        <label className="inline">
+          {t('mfa.setting.label')}{' '}
+          <select
+            value={settings.data.mfaRequired}
+            disabled={save.isPending}
+            onChange={(e) => save.mutate(e.target.value as MfaRequired)}
+          >
+            {MFA_MODES.map((m) => (
+              <option key={m} value={m}>
+                {t(`mfa.setting.${m}` as const)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
     </section>
   );
 }
@@ -152,6 +195,14 @@ function UserTable({
     },
   });
   const [keysOf, setKeysOf] = useState<string | null>(null);
+  const { guard, dialog } = useReauth();
+  const resetMfa = useMutation({
+    mutationFn: (u: AdminUserView) => guard(() => api.resetUserMfa(u.id)),
+    onSuccess: (_r, u) => {
+      toast(t('mfa.admin.resetDone', { name: u.displayName }));
+      void refresh();
+    },
+  });
   const endSessions = useMutation({
     mutationFn: (u: AdminUserView) => api.endUserSessions(u.id),
     onSuccess: (r, u) =>
@@ -166,7 +217,8 @@ function UserTable({
   });
   return (
     <>
-      <ErrorBox error={update.error ?? reset.error ?? endSessions.error} />
+      {dialog}
+      <ErrorBox error={update.error ?? reset.error ?? resetMfa.error ?? endSessions.error} />
       <table className="table">
         <thead>
           <tr>
@@ -189,6 +241,12 @@ function UserTable({
                     {u.displayName}
                     {u.isWorkspaceAdmin && (
                       <span className="badge status-approved"> {t('users.admin')}</span>
+                    )}
+                    {u.mfa && (
+                      <span className="badge" title={t('mfa.admin.hasFactor')}>
+                        {' '}
+                        {t('mfa.admin.badge')}
+                      </span>
                     )}
                   </td>
                   <td>{u.email ?? '–'}</td>
@@ -225,6 +283,19 @@ function UserTable({
                     >
                       {u.isWorkspaceAdmin ? t('users.revokeAdmin') : t('users.makeAdmin')}
                     </button>{' '}
+                    {u.mfa && !self && (
+                      <button
+                        type="button"
+                        className="small"
+                        disabled={resetMfa.isPending}
+                        onClick={() =>
+                          window.confirm(t('mfa.admin.confirmReset', { name: u.displayName })) &&
+                          resetMfa.mutate(u)
+                        }
+                      >
+                        {t('mfa.admin.reset')}
+                      </button>
+                    )}{' '}
                     {!self && (
                       <button
                         type="button"
