@@ -15,3 +15,5 @@ docs/design/*/*.html
 docs/design/*/tokens.css
 docs/design/*/contrast.md
 docs/design/fonts
+# Vendored OSCAL v1.2.3 schemas, byte-exact (SHA-256 in NOTICE.md).
+packages/core/test/fixtures/oscal/oscal_*_schema.json
