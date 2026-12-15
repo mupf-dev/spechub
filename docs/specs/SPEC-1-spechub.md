@@ -518,6 +518,33 @@ agents or settings, then they can change them in the web UI as well as via the A
 Given a revoked or expired personal API key, when it is used, then the request is rejected with
 401 and the audit log names the key id but not the key.
 
+### REQ-1.31 [Must]
+
+Every signed-in human has one inbox ("Zu erledigen") that lists everything waiting for them and
+that they are allowed to act on: spec revisions to review or approve, proposed decisions, tasks in
+review, pending chat decisions, open questions (blocking first), catalog revisions in review,
+applicability proposals, deviations to approve or that they own and that are due or overdue, and
+unresolved comment threads on their own revisions in review. Each item says why it waits and
+links to the place where it is handled. The inbox follows the permission rules of each action
+(roles, workspace admin, compliance manager, solo mode, deviation approval setting); the web UI
+shows its count in the sidebar. Agents have no inbox.
+
+#### AC-1.31.1
+
+Given a revision in review in a team-mode project, when a maintainer who has not approved it
+opens the inbox, then the revision is listed with the reason and a link to it; a reader of the
+project and its author (without author approval) do not see it.
+
+#### AC-1.31.2
+
+Given a proposed decision, a task in review and a blocking open question in a project, when a
+maintainer opens the inbox, then each is listed under its kind, the blocking question before
+non-blocking ones, and the inbox count includes them.
+
+#### AC-1.31.3
+
+Given an agent token, when it requests the inbox, then the request is rejected with 403 and a hint.
+
 ## Constraints
 
 - TypeScript throughout, single repository.
