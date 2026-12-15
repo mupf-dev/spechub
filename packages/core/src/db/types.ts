@@ -17,6 +17,9 @@ export type ChatDecisionsMode = 'off' | 'confirm' | 'delegation';
 export type ChatDecisionAction =
   'approve_revision' | 'accept_decision' | 'reject_decision' | 'resolve_thread' | 'answer_question';
 export type ChatDecisionStatus = 'pending' | 'confirmed' | 'discarded' | 'applied';
+/** Workspace-level chat decision actions (catalogs, REQ-2.15); stored without project. */
+export type CatalogChatDecisionAction = 'catalog.approve';
+export type AnyChatDecisionAction = ChatDecisionAction | CatalogChatDecisionAction;
 /** Chat origin stored with an approval or a decided decision (ADR-21). */
 export type ChatOriginJson = {
   chatDecisionId: string;
@@ -33,6 +36,7 @@ export type ChatDecisionTargetJson = {
   decision?: string;
   thread?: string;
   question?: string;
+  catalog?: string;
 };
 export type ChatDecisionPayloadJson = {
   overrideReason?: string;
@@ -45,6 +49,10 @@ export interface WorkspacesTable {
   id: Generated<string>;
   name: string;
   created_at: Timestamp;
+  catalog_approval_mode: Generated<ApprovalMode>;
+  catalog_required_approvals: Generated<number>;
+  catalog_chat_decisions: Generated<ChatDecisionsMode>;
+  version: Generated<number>;
 }
 
 export interface UsersTable {
@@ -303,11 +311,19 @@ export type OpenPointsJson = {
   blockingQuestions: { id: string }[];
 };
 
+/** Anchors of comments on catalog revisions (phase 7). */
+export type CatalogAnchorKind = 'catalog' | 'group' | 'control';
+
+/**
+ * Comment threads on a spec revision (project_id, revision_id, spec anchors) or, since phase 7,
+ * on a catalog revision (catalog_revision_id, catalog anchors, no project).
+ */
 export interface CommentThreadsTable {
   id: Generated<string>;
-  project_id: string;
-  revision_id: string;
-  anchor_kind: AnchorKind;
+  project_id: string | null;
+  revision_id: string | null;
+  catalog_revision_id: ColumnType<string | null, string | null | undefined, string | null>;
+  anchor_kind: AnchorKind | CatalogAnchorKind;
   anchor_key: string;
   resolved_at: NullableTimestamp;
   resolved_by_label: string | null;
@@ -522,10 +538,12 @@ export interface AdapterDeliveriesTable {
 
 export interface AgentMandatesTable {
   id: Generated<string>;
-  project_id: string;
+  /** Null for workspace-level (catalog) mandates. */
+  project_id: string | null;
+  workspace_id: string;
   user_id: string;
   agent_id: string;
-  actions: ColumnType<ChatDecisionAction[], ChatDecisionAction[], ChatDecisionAction[]>;
+  actions: ColumnType<AnyChatDecisionAction[], AnyChatDecisionAction[], AnyChatDecisionAction[]>;
   created_at: Timestamp;
   expires_at: Timestamp;
   revoked_at: NullableTimestamp;
@@ -534,19 +552,161 @@ export interface AgentMandatesTable {
 
 export interface ChatDecisionsTable {
   id: Generated<string>;
-  project_id: string;
+  /** Null for workspace-level (catalog) decisions. */
+  project_id: string | null;
+  workspace_id: string;
   user_id: string;
   agent_id: string;
   token_id: string;
   mandate_id: string | null;
   mode: 'confirm' | 'delegation';
-  action: ChatDecisionAction;
+  action: AnyChatDecisionAction;
   target: ColumnType<ChatDecisionTargetJson, string, string>;
   payload: ColumnType<ChatDecisionPayloadJson, string | undefined, string>;
   quote: string;
   status: Generated<ChatDecisionStatus>;
   created_at: Timestamp;
   decided_at: NullableTimestamp;
+}
+
+// Phase 7: compliance catalogs (SPEC-2, ADR-17, ADR-24)
+
+export type WorkspaceRole = 'compliance_manager';
+export type CatalogKind = 'external' | 'internal';
+
+/** Source and licence of a catalog (ADR-19). */
+export type CatalogSourceJson = {
+  publisher: string;
+  url: string | null;
+  edition: string;
+  publishedAt: string | null;
+  licence: string;
+  attribution: string;
+  textRestricted: boolean;
+};
+
+/** OSCAL-like property / link; unknown fields pass through (ADR-24). */
+export type CatalogPropJson = { name: string; value: string; [k: string]: unknown };
+export type CatalogLinkJson = { href: string; [k: string]: unknown };
+
+/** Revision metadata (ADR-24: title, version, published, last-modified, props, links). */
+export type CatalogMetadataJson = {
+  title?: string | undefined;
+  version?: string | undefined;
+  published?: string | null | undefined;
+  lastModified?: string | null | undefined;
+  oscalVersion?: string | undefined;
+  props?: CatalogPropJson[] | undefined;
+  links?: CatalogLinkJson[] | undefined;
+};
+
+export interface WorkspaceRolesTable {
+  workspace_id: string;
+  user_id: string;
+  role: WorkspaceRole;
+  granted_by: string | null;
+  granted_at: Timestamp;
+}
+
+export interface CatalogsTable {
+  id: Generated<string>;
+  workspace_id: string;
+  key: string;
+  title: string;
+  description: Generated<string>;
+  kind: CatalogKind;
+  source: ColumnType<CatalogSourceJson, string, string>;
+  revision_counter: Generated<number>;
+  version: Generated<number>;
+  created_by_label: string;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface CatalogRevisionsTable {
+  id: Generated<string>;
+  catalog_id: string;
+  number: number;
+  status: RevisionStatus;
+  based_on: number | null;
+  metadata: ColumnType<CatalogMetadataJson, string | undefined, string>;
+  /** Opaque catalog-level OSCAL fields (params, back matter, …; ADR-24). */
+  oscal_extra: ColumnType<unknown, string | null | undefined, string | null>;
+  note: string | null;
+  author_kind: ActorKind;
+  author_user_id: string | null;
+  author_agent_id: string | null;
+  author_label: string;
+  created_at: Timestamp;
+  submitted_at: NullableTimestamp;
+  decided_at: NullableTimestamp;
+  approved_at: NullableTimestamp;
+  approved_by: ColumnType<string[], string[] | undefined, string[]>;
+  version: Generated<number>;
+}
+
+export interface CatalogGroupsTable {
+  id: Generated<string>;
+  revision_id: string;
+  group_id: string;
+  parent_id: string | null;
+  class: string | null;
+  title: string;
+  position: number;
+  extra: ColumnType<unknown, string | null | undefined, string | null>;
+}
+
+export interface CatalogControlsTable {
+  id: Generated<string>;
+  revision_id: string;
+  control_id: string;
+  group_id: string | null;
+  parent_control_id: string | null;
+  label: string | null;
+  class: string | null;
+  title: string;
+  statement: string;
+  guidance: string;
+  props: ColumnType<CatalogPropJson[], string, string>;
+  links: ColumnType<CatalogLinkJson[], string, string>;
+  withdrawn: boolean;
+  alt_id: string | null;
+  position: number;
+  extra: ColumnType<unknown, string | null | undefined, string | null>;
+}
+
+export interface CatalogRevisionApprovalsTable {
+  revision_id: string;
+  user_id: string;
+  approved_at: Timestamp;
+  override: Generated<boolean>;
+  override_reason: string | null;
+  open_points: ColumnType<CatalogOpenPointsJson | null, string | null | undefined, string | null>;
+  via_chat: ColumnType<ChatOriginJson | null, string | null | undefined, string | null>;
+}
+
+export type CatalogOpenPointsJson = {
+  openComments: { id: string; anchor: { kind: CatalogAnchorKind; key: string } }[];
+};
+
+export interface AgentCatalogScopesTable {
+  agent_id: string;
+  catalog_id: string | null;
+  scope: AgentScopeValue;
+}
+
+export interface CatalogUpdateSourcesTable {
+  catalog_id: string;
+  kind: 'url';
+  url: string;
+  format: 'oscal-json';
+  check_interval: 'daily' | 'weekly';
+  last_checked_at: NullableTimestamp;
+  last_sha256: string | null;
+  last_status: string | null;
+  version: Generated<number>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
 }
 
 export interface Database {
@@ -586,6 +746,14 @@ export interface Database {
   adapter_deliveries: AdapterDeliveriesTable;
   agent_mandates: AgentMandatesTable;
   chat_decisions: ChatDecisionsTable;
+  workspace_roles: WorkspaceRolesTable;
+  catalogs: CatalogsTable;
+  catalog_revisions: CatalogRevisionsTable;
+  catalog_groups: CatalogGroupsTable;
+  catalog_controls: CatalogControlsTable;
+  catalog_revision_approvals: CatalogRevisionApprovalsTable;
+  agent_catalog_scopes: AgentCatalogScopesTable;
+  catalog_update_sources: CatalogUpdateSourcesTable;
 }
 
 export type ProjectRow = Selectable<ProjectsTable>;
@@ -610,3 +778,9 @@ export type WebhookDeliveryRow = Selectable<WebhookDeliveriesTable>;
 export type DomainEventRow = Selectable<DomainEventsTable>;
 export type AgentMandateRow = Selectable<AgentMandatesTable>;
 export type ChatDecisionRow = Selectable<ChatDecisionsTable>;
+export type WorkspaceRow = Selectable<WorkspacesTable>;
+export type CatalogRow = Selectable<CatalogsTable>;
+export type CatalogRevisionRow = Selectable<CatalogRevisionsTable>;
+export type CatalogGroupRow = Selectable<CatalogGroupsTable>;
+export type CatalogControlRow = Selectable<CatalogControlsTable>;
+export type CatalogUpdateSourceRow = Selectable<CatalogUpdateSourcesTable>;

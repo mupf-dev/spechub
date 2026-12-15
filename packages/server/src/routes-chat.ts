@@ -5,10 +5,15 @@ import {
   discardChatDecision,
   grantMandateSchema,
   grantMandate,
+  grantCatalogMandate,
+  grantCatalogMandateSchema,
   listChatDecisions,
   listMandates,
   recordChatDecision,
   recordChatDecisionSchema,
+  recordCatalogChatDecision,
+  recordCatalogChatDecisionSchema,
+  revokeCatalogMandate,
   revokeMandate,
   type BatchConfirmResult,
   type ChatDecisionView,
@@ -29,13 +34,14 @@ const action = z.enum([
   'reject_decision',
   'resolve_thread',
   'answer_question',
+  'catalog.approve',
 ]);
 const person = o({ userId: z.string(), displayName: z.string() });
 const agentRef = o({ id: z.string(), name: z.string() });
 
 export const chatDecisionView = o({
   id: z.string(),
-  project: z.string(),
+  project: z.string().nullable().describe('Null for workspace-level decisions (catalogs)'),
   human: person.describe('The human who decided'),
   agent: agentRef.describe('The agent that recorded it'),
   tokenId: z.string().describe('Token the agent used'),
@@ -47,6 +53,7 @@ export const chatDecisionView = o({
     decision: z.string().nullable(),
     thread: z.string().nullable(),
     question: z.string().nullable(),
+    catalog: z.string().nullable().describe('catalog.approve: catalog key'),
   }),
   targetLabel: z.string(),
   payload: o({
@@ -74,7 +81,7 @@ export const batchConfirmResult = o({
 
 export const mandateView = o({
   id: z.string(),
-  project: z.string(),
+  project: z.string().nullable().describe('Null for workspace-level mandates (catalogs)'),
   human: person.describe('The human who granted it'),
   agent: agentRef,
   actions: z.array(action),
@@ -126,6 +133,20 @@ export function registerChatDecisionRoutes(
     },
     async (req, reply) =>
       reply.code(201).send(await recordChatDecision(ctx(req), req.params.key, req.body)),
+  );
+  r.post(
+    '/api/v1/chat-decisions',
+    {
+      bodyLimit,
+      schema: {
+        tags,
+        summary:
+          'Agents: record a catalog approval (action catalog.approve, target {catalog, revision}) a compliance manager explicitly took in the conversation (workspace setting catalogChatDecisions)',
+        body: recordCatalogChatDecisionSchema,
+        response: { 201: chatDecisionView },
+      },
+    },
+    async (req, reply) => reply.code(201).send(await recordCatalogChatDecision(ctx(req), req.body)),
   );
   r.get(
     '/api/v1/chat-decisions',
@@ -210,6 +231,35 @@ export function registerChatDecisionRoutes(
           all: req.query.all === 'true',
         }),
       ),
+  );
+  r.post(
+    '/api/v1/mandates',
+    {
+      bodyLimit,
+      schema: {
+        tags,
+        summary:
+          'Compliance managers: grant an agent a workspace mandate for catalog approvals (catalog delegation mode, at most 30 days)',
+        body: grantCatalogMandateSchema,
+        response: { 201: mandateView },
+      },
+    },
+    async (req, reply) => reply.code(201).send(await grantCatalogMandate(ctx(req), req.body)),
+  );
+  r.delete(
+    '/api/v1/mandates/:id',
+    {
+      schema: {
+        tags,
+        summary: 'Revoke a workspace mandate (the granting human or a workspace admin)',
+        params: idParams,
+        response: { 204: noContent },
+      },
+    },
+    async (req, reply) => {
+      await revokeCatalogMandate(ctx(req), req.params.id);
+      return reply.code(204).send(null);
+    },
   );
   r.post(
     '/api/v1/projects/:key/mandates',

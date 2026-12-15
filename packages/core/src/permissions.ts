@@ -191,3 +191,85 @@ export function assertCan(
     hint: `Required role: ${minimumRole[perm]} or higher.`,
   });
 }
+
+// ---------------------------------------------------------------------------------------------
+// Workspace level: compliance catalogs (SPEC-2, ADR-17, REQ-2.16)
+
+/**
+ * `catalog.edit` = create/update catalogs and any draft, submit/withdraw; `catalog.propose` =
+ * create a draft from edits and change/submit/withdraw own drafts; `catalog.moderate` =
+ * resolve any comment thread; `catalog.manage_scopes` = agent catalog scopes.
+ */
+export type CatalogPermission =
+  | 'catalog.read'
+  | 'catalog.edit'
+  | 'catalog.propose'
+  | 'catalog.approve'
+  | 'catalog.comment'
+  | 'catalog.moderate'
+  | 'catalog.manage_scopes';
+
+/** The caller's standing for catalogs: workspace role (humans) or catalog scope (agents). */
+export type CatalogStanding = {
+  complianceManager?: boolean | undefined;
+  agentScope?: 'read' | 'propose' | undefined;
+};
+
+/** Agents with catalog scope `propose`; `read` agents only read. Never approvals. */
+const proposeAgentCatalogPermissions = new Set<CatalogPermission>([
+  'catalog.read',
+  'catalog.propose',
+  'catalog.comment',
+]);
+
+/** Every human of the workspace reads catalogs; everything else needs the compliance manager role. */
+export function canCatalog(actor: Actor, perm: CatalogPermission, s: CatalogStanding): boolean {
+  if (actor.kind === 'agent') {
+    if (!s.agentScope) return false;
+    if (s.agentScope === 'read') return perm === 'catalog.read';
+    return proposeAgentCatalogPermissions.has(perm);
+  }
+  if (perm === 'catalog.read') return true;
+  return !!s.complianceManager;
+}
+
+export function assertCanCatalog(
+  actor: Actor,
+  perm: CatalogPermission,
+  s: CatalogStanding,
+  catalogKey?: string,
+): void {
+  if (canCatalog(actor, perm, s)) return;
+  const what = catalogKey ? `catalog ${catalogKey}` : 'catalogs';
+  if (actor.kind === 'agent') {
+    if (perm === 'catalog.approve') {
+      throw new DomainError(
+        'HUMAN_APPROVAL_REQUIRED',
+        'Approving a catalog revision requires a human.',
+        {
+          hint: 'Request a review instead (request_review; REST: POST /api/v1/catalogs/{key}/revisions/{n}/submit); a compliance manager approves it.',
+        },
+      );
+    }
+    if (!s.agentScope) {
+      throw new DomainError('FORBIDDEN', `This agent has no access to ${what}.`, {
+        hint: 'A compliance manager grants agents a catalog scope (read or propose).',
+      });
+    }
+    if (perm === 'catalog.propose' || perm === 'catalog.comment') {
+      throw new DomainError('SCOPE_INSUFFICIENT', `Catalog scope "read" does not allow ${perm}.`, {
+        hint: 'A catalog scope "propose" is required. Ask a compliance manager for one.',
+      });
+    }
+    throw new DomainError('FORBIDDEN', `Agents are not allowed to ${perm}.`, {
+      hint: 'Agents propose catalog changes (propose_catalog_change; REST: POST /api/v1/catalogs/{key}/revisions with edits); compliance managers create, edit and approve catalogs.',
+    });
+  }
+  throw new DomainError(
+    'FORBIDDEN',
+    `Only compliance managers may ${perm.replace('catalog.', '').replace('_', ' ')} ${what}.`,
+    {
+      hint: 'Ask a workspace admin to grant you the workspace role compliance_manager, or ask a compliance manager.',
+    },
+  );
+}

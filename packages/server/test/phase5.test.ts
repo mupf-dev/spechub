@@ -384,6 +384,7 @@ describe('agents, scopes and tokens (REQ-1.17)', () => {
       tokenId: bot.tokenId,
       tokenExpiresAt: expect.any(String),
       scopes: [{ project: key, scope: 'propose' }],
+      catalogScopes: [],
     });
   });
 

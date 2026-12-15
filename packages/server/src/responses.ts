@@ -328,13 +328,14 @@ export const specTrace = o({
 });
 
 export const searchHit = o({
-  type: z.enum(['spec', 'decision', 'requirement', 'task', 'criterion', 'plan']),
+  type: z.enum(['spec', 'decision', 'requirement', 'task', 'criterion', 'plan', 'control']),
   key: z.string(),
   title: z.string(),
   snippet: z.string().describe('HTML: escaped text, matches wrapped in <mark>'),
   revision: z.number().int().optional(),
   spec: z.string().optional(),
-  project: z.string(),
+  catalog: z.string().optional().describe('Catalog key of a control hit'),
+  project: z.string().nullable().describe('Project key; null for catalog controls'),
 });
 
 export const externalRefView = o({
@@ -598,6 +599,10 @@ export const taskTraceView = o({
 // Phase 5
 
 const agentScopeView = o({ project: z.string(), scope: agentScope });
+const agentCatalogScopeView = o({
+  catalog: z.string().nullable().describe('Catalog key; null = all catalogs'),
+  scope: agentScope,
+});
 
 export const agentView = o({
   id: z.string(),
@@ -608,6 +613,7 @@ export const agentView = o({
   disabled: z.boolean(),
   disabledAt: nts,
   scopes: z.array(agentScopeView).describe('Scopes in projects visible to the caller'),
+  catalogScopes: z.array(agentCatalogScopeView).describe('Catalog scopes (REQ-2.16)'),
 });
 
 export const agentTokenView = o({
@@ -646,6 +652,7 @@ export const meView = z
       email: z.string().nullable(),
       isWorkspaceAdmin: z.boolean(),
       projects: z.array(o({ project: z.string(), role })),
+      workspaceRoles: z.array(z.enum(['compliance_manager'])),
     }),
     o({
       kind: z.literal('agent'),
@@ -654,6 +661,7 @@ export const meView = z
       tokenId: z.string(),
       tokenExpiresAt: nts,
       scopes: z.array(agentScopeView),
+      catalogScopes: z.array(agentCatalogScopeView),
     }),
   ])
   .describe('The caller: a human with project roles or an agent with its scopes');

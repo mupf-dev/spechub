@@ -2,8 +2,11 @@ import { sql } from 'kysely';
 import { membershipOf, projectFor, type ServiceContext } from '../context.ts';
 import { validation } from '../errors.ts';
 import { can } from '../permissions.ts';
+import { agentCatalogScopeOf } from './catalogs.ts';
+import { workspaceIdOf } from './workspace.ts';
 
-export type SearchType = 'spec' | 'decision' | 'requirement' | 'task' | 'criterion' | 'plan';
+export type SearchType =
+  'spec' | 'decision' | 'requirement' | 'task' | 'criterion' | 'plan' | 'control';
 
 /**
  * One search result. `snippet` is HTML: all text escaped, matched terms wrapped in
@@ -17,7 +20,10 @@ export type SearchHit = {
   snippet: string;
   revision?: number;
   spec?: string;
-  project: string;
+  /** Catalog key of a `control` hit (workspace level, no project). */
+  catalog?: string;
+  /** Project key; null for catalog controls. */
+  project: string | null;
 };
 
 const ALL_TYPES: readonly SearchType[] = [
@@ -27,9 +33,10 @@ const ALL_TYPES: readonly SearchType[] = [
   'task',
   'criterion',
   'plan',
+  'control',
 ];
 /** Types covered by the full-text index. */
-const TEXT_TYPES: readonly SearchType[] = ['spec', 'decision', 'requirement', 'task'];
+const TEXT_TYPES: readonly SearchType[] = ['spec', 'decision', 'requirement', 'task', 'control'];
 
 /** A whole object key (UX B5), e.g. `REQ-1.8`, `ac-1.8.2`, `ADR-15`. */
 const KEY_QUERY = /^(SPEC|REQ|AC|ADR|TASK|PLAN)-([1-9]\d*)(?:\.([1-9]\d*))?(?:\.([1-9]\d*))?$/i;
@@ -101,12 +108,15 @@ export async function search(
     throw validation('limit must be an integer between 1 and 100.');
   if (query.length > 500) throw validation('The query is too long (at most 500 characters).');
   const ids = await visibleProjectIds(ctx, projectKey);
-  if (!ids.length || query.trim() === '') return [];
-  const exact = await exactKeyHits(ctx, ids, query.trim(), types);
+  // Catalog controls are workspace content: searched only without a project filter.
+  const withControls = projectKey === null && types.includes('control');
+  if ((!ids.length && !withControls) || query.trim() === '') return [];
+  const exact = ids.length ? await exactKeyHits(ctx, ids, query.trim(), types) : [];
   const tsq = types.some((t) => TEXT_TYPES.includes(t)) ? await buildQuery(ctx, query) : null;
   if (tsq === null) return exact.slice(0, limit);
   const db = ctx.db;
   const hits: (SearchHit & { rank: number })[] = [];
+  if (withControls) hits.push(...(await controlHits(ctx, tsq, limit)));
 
   // Relevant revisions: the latest revision and the latest approved revision of each spec.
   const relevant = sql`(r.status = 'approved' or r.number = (select max(x.number) from spec_revisions x where x.spec_id = r.spec_id))`;
@@ -269,6 +279,58 @@ export async function search(
       .sort((a, b) => b.rank - a.rank)
       .map(({ rank: _rank, ...hit }) => hit),
   ].slice(0, limit);
+}
+
+/**
+ * Controls of approved catalog revisions (contract phase 7): every human of the workspace,
+ * agents only in catalogs of their catalog scope.
+ */
+async function controlHits(
+  ctx: ServiceContext,
+  tsq: string,
+  limit: number,
+): Promise<(SearchHit & { rank: number })[]> {
+  const a = ctx.actor;
+  const ws = await workspaceIdOf(ctx.db, a);
+  let catalogFilter = sql`true`;
+  if (a.kind === 'agent') {
+    if (!(await agentCatalogScopeOf(ctx.db, a.agentId, null))) {
+      catalogFilter = sql`c.id in (select s.catalog_id from agent_catalog_scopes s
+        join agents ag on ag.id = s.agent_id
+        where s.agent_id = ${a.agentId} and ag.disabled_at is null and s.catalog_id is not null)`;
+    }
+  }
+  const rows = await sql<{
+    catalog: string;
+    control_id: string;
+    label: string | null;
+    title: string;
+    revision: number;
+    rank: number;
+    snippet: string;
+  }>`
+    with q as (select ${tsq}::tsquery as q)
+    select c.key as catalog, x.control_id, x.label, x.title, r.number as revision,
+      ts_rank(x.search_tsv, q.q) as rank,
+      ts_headline('simple', concat_ws(' ', x.title, x.statement), q.q, ${HEADLINE}) as snippet
+    from catalog_controls x
+    join catalog_revisions r on r.id = x.revision_id
+    join catalogs c on c.id = r.catalog_id
+    cross join q
+    where c.workspace_id = ${ws} and r.status = 'approved' and x.search_tsv @@ q.q
+      and ${catalogFilter}
+    order by rank desc, c.key, x.position
+    limit ${limit}`.execute(ctx.db);
+  return rows.rows.map((r) => ({
+    type: 'control' as const,
+    key: r.control_id,
+    title: `${r.label ?? r.control_id} ${r.title}`,
+    snippet: markSnippet(r.snippet),
+    revision: r.revision,
+    catalog: r.catalog,
+    project: null,
+    rank: Number(r.rank),
+  }));
 }
 
 const firstLine = (s: string, max = 120) => {
