@@ -50,6 +50,7 @@ import {
   type CatalogUpdateSourceView,
 } from './catalogs.ts';
 import { iso, parseInput } from './input.ts';
+import { subscribedProjects as subscribedProjectsOf } from './compliance.ts';
 import { workspaceIdOf } from './workspace.ts';
 
 /**
@@ -611,26 +612,15 @@ export async function removeCatalogUpdateSource(ctx: ServiceContext, key: string
   });
 }
 
-/**
- * Projects subscribed to a catalog. Subscriptions arrive with phase 7 milestone 2 (migration
- * 0012, `catalog_subscriptions`); until that table exists there are none.
- * TODO(M2): replace by a typed query once `catalog_subscriptions` is in `Database`.
- */
+/** Projects subscribed to a catalog (`catalog_subscriptions`, milestone 2). */
 async function subscribedProjects(
   trx: Trx,
   catalogId: string,
 ): Promise<{ id: string; key: string }[]> {
-  const cols = await sql<{ n: string }>`
-    select count(*) as n from information_schema.columns
-     where table_schema = current_schema() and table_name = 'catalog_subscriptions'
-       and column_name in ('project_id', 'catalog_id')`.execute(trx);
-  if (Number(cols.rows[0]?.n ?? 0) < 2) return [];
-  const res = await sql<{ id: string; key: string }>`
-    select distinct p.id, p.key from catalog_subscriptions s
-      join projects p on p.id = s.project_id
-     where s.catalog_id = ${catalogId}
-     order by p.key`.execute(trx);
-  return res.rows;
+  return (await subscribedProjectsOf(trx, catalogId)).map((p) => ({
+    id: p.projectId,
+    key: p.projectKey,
+  }));
 }
 
 /**

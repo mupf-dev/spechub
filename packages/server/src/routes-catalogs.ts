@@ -3,8 +3,6 @@ import {
   catalogUpdateSourceSchema,
   checkCatalogUpdate,
   exportCatalog,
-  exportSoaOscal,
-  DomainError,
   importCatalog,
   importCatalogSchema,
   installCatalogTemplate,
@@ -67,6 +65,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { auditEntryView, noContent, pageOf } from './responses.ts';
+import { projectControlInfo } from './routes-compliance.ts';
 import { ifMatch } from './routes.ts';
 
 /** Compliance catalogs at workspace level (SPEC-2, docs/contracts/phase7.md, milestone 1). */
@@ -303,6 +302,9 @@ export const controlView = o({
   groups: z.array(o({ id: z.string(), title: z.string() })),
   parents: z.array(o({ id: z.string(), label: z.string().nullable(), title: z.string() })),
   children: z.array(z.string()),
+  project: projectControlInfo
+    .optional()
+    .describe('With ?project=: the control in that project (applicability, coverage, proposals)'),
 });
 
 export const catalogCommentView = o({
@@ -869,7 +871,8 @@ export function registerCatalogRoutes(
     {
       schema: {
         tags,
-        summary: 'One control (URL-encoded ID) of the latest approved or the given revision',
+        summary:
+          'One control (URL-encoded ID) of the latest approved or the given revision; with project: the subscribed revision plus applicability, coverage and mapped requirements',
         params: catalogParams.extend({ control: z.string().min(1).max(100) }),
         querystring: z.object({
           revision: z
@@ -877,6 +880,12 @@ export function registerCatalogRoutes(
             .regex(/^(approved|latest|[1-9]\d*)$/)
             .optional()
             .describe('approved (default), latest or a number'),
+          project: z
+            .string()
+            .min(1)
+            .max(64)
+            .optional()
+            .describe('Project key: subscribed controls are readable with the project scope'),
         }),
         response: { 200: controlView },
       },
@@ -884,6 +893,7 @@ export function registerCatalogRoutes(
     async (req) =>
       getControl(ctx(req), req.params.catalog, req.params.control, {
         revision: req.query.revision ? toRef(req.query.revision) : undefined,
+        project: req.query.project,
       }),
   );
 
@@ -960,48 +970,6 @@ export function registerCatalogRoutes(
     },
     async (req) =>
       resolveCatalogThread(ctx(req), req.params.catalog, req.params.id, req.body.resolved),
-  );
-
-  // Statement of applicability (REQ-2.17). TODO(M2): milestone 2 owns this route for all
-  // formats (exportStatementOfApplicability); merge it there and keep `format=oscal` →
-  // exportSoaOscal with the milestone-2 SoA loader.
-  r.get(
-    '/api/v1/projects/:key/compliance/soa',
-    {
-      schema: {
-        tags: ['compliance'],
-        summary:
-          'Statement of applicability export; format=oscal: OSCAL 1.2.3 component definition (one implemented requirement per subscribed control)',
-        params: z.object({ key: z.string().min(1).max(64) }),
-        querystring: z.object({ format: z.enum(['csv', 'json', 'markdown', 'oscal']) }),
-        produces: ['application/json'],
-        response: {
-          200: {
-            description: 'OSCAL component definition as a file',
-            content: {
-              'application/json': {
-                schema: o({ 'component-definition': o({}) }).describe('OSCAL 1.2.3'),
-              },
-            },
-          },
-        },
-      },
-    },
-    async (req, reply) => {
-      if (req.query.format !== 'oscal') {
-        throw new DomainError(
-          'NOT_CONFIGURED',
-          `SoA export as ${req.query.format} is not available on this server yet.`,
-          { hint: 'Use format=oscal, or wait for phase 7 milestone 2.' },
-        );
-      }
-      const out = await exportSoaOscal(ctx(req), req.params.key);
-      return reply
-        .type(out.contentType)
-        .header('Content-Disposition', `attachment; filename="${out.filename}"`)
-        .serializer((body: unknown) => body as string)
-        .send(out.body as never); // pre-serialised JSON (serializer above)
-    },
   );
 
   // Agent catalog scopes

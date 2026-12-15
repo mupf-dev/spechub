@@ -35,6 +35,7 @@ const action = z.enum([
   'resolve_thread',
   'answer_question',
   'catalog.approve',
+  'deviation.approve',
 ]);
 const person = o({ userId: z.string(), displayName: z.string() });
 const agentRef = o({ id: z.string(), name: z.string() });
@@ -53,7 +54,8 @@ export const chatDecisionView = o({
     decision: z.string().nullable(),
     thread: z.string().nullable(),
     question: z.string().nullable(),
-    catalog: z.string().nullable().describe('catalog.approve: catalog key'),
+    catalog: z.string().nullable().describe('catalog.approve / deviation.approve: catalog key'),
+    control: z.string().nullable().describe('deviation.approve: control ID'),
   }),
   targetLabel: z.string(),
   payload: o({

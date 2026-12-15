@@ -3,6 +3,7 @@ import { membershipOf, projectFor, type ServiceContext } from '../context.ts';
 import { validation } from '../errors.ts';
 import { can } from '../permissions.ts';
 import { agentCatalogScopeOf } from './catalogs.ts';
+import { subscribedControlIds } from './compliance.ts';
 import { workspaceIdOf } from './workspace.ts';
 
 export type SearchType =
@@ -108,15 +109,22 @@ export async function search(
     throw validation('limit must be an integer between 1 and 100.');
   if (query.length > 500) throw validation('The query is too long (at most 500 characters).');
   const ids = await visibleProjectIds(ctx, projectKey);
-  // Catalog controls are workspace content: searched only without a project filter.
-  const withControls = projectKey === null && types.includes('control');
+  // Catalog controls are workspace content; with a project filter the project's subscribed
+  // controls are searched (readable with the project scope alone).
+  const withControls = types.includes('control');
   if ((!ids.length && !withControls) || query.trim() === '') return [];
   const exact = ids.length ? await exactKeyHits(ctx, ids, query.trim(), types) : [];
   const tsq = types.some((t) => TEXT_TYPES.includes(t)) ? await buildQuery(ctx, query) : null;
   if (tsq === null) return exact.slice(0, limit);
   const db = ctx.db;
   const hits: (SearchHit & { rank: number })[] = [];
-  if (withControls) hits.push(...(await controlHits(ctx, tsq, limit)));
+  if (withControls) {
+    hits.push(
+      ...(projectKey === null
+        ? await controlHits(ctx, tsq, limit)
+        : await projectControlHits(ctx, projectKey, tsq, limit)),
+    );
+  }
 
   // Relevant revisions: the latest revision and the latest approved revision of each spec.
   const relevant = sql`(r.status = 'approved' or r.number = (select max(x.number) from spec_revisions x where x.spec_id = r.spec_id))`;
@@ -331,6 +339,50 @@ async function controlHits(
     project: null,
     rank: Number(r.rank),
   }));
+}
+
+/** Subscribed controls of a project (pinned revisions, selection), project key set. */
+async function projectControlHits(
+  ctx: ServiceContext,
+  projectKey: string,
+  tsq: string,
+  limit: number,
+): Promise<(SearchHit & { rank: number })[]> {
+  const project = await projectFor(ctx, projectKey, 'project.read');
+  const subscribed = await subscribedControlIds(ctx.db, project);
+  if (!subscribed.size) return [];
+  const rows = await sql<{
+    revision_id: string;
+    control_id: string;
+    label: string | null;
+    title: string;
+    revision: number;
+    rank: number;
+    snippet: string;
+  }>`
+    with q as (select ${tsq}::tsquery as q)
+    select x.revision_id, x.control_id, x.label, x.title, r.number as revision,
+      ts_rank(x.search_tsv, q.q) as rank,
+      ts_headline('simple', concat_ws(' ', x.title, x.statement), q.q, ${HEADLINE}) as snippet
+    from catalog_controls x
+    join catalog_revisions r on r.id = x.revision_id
+    cross join q
+    where x.revision_id = any(${[...subscribed.keys()]}::uuid[]) and x.search_tsv @@ q.q
+    order by rank desc, x.position
+    limit ${limit * 4}`.execute(ctx.db);
+  return rows.rows
+    .filter((r) => subscribed.get(r.revision_id)!.ids.has(r.control_id))
+    .slice(0, limit)
+    .map((r) => ({
+      type: 'control' as const,
+      key: r.control_id,
+      title: `${r.label ?? r.control_id} ${r.title}`,
+      snippet: markSnippet(r.snippet),
+      revision: r.revision,
+      catalog: subscribed.get(r.revision_id)!.catalog,
+      project: projectKey,
+      rank: Number(r.rank),
+    }));
 }
 
 const firstLine = (s: string, max = 120) => {

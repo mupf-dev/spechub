@@ -36,6 +36,12 @@ import {
   getWorkspaceSettings,
 } from '../src/services/workspace.ts';
 import { exportSoaOscal } from '../src/services/soa-oscal.ts';
+import {
+  exportStatementOfApplicability,
+  setApplicability,
+  subscribe,
+} from '../src/services/compliance.ts';
+import { approveRevision, createSpec, submitRevision } from '../src/services/specs.ts';
 import type { StatementOfApplicability } from '../src/oscal/soa.ts';
 import { auditOf, ctx, db, expectCode, makeTeam, makeUser } from './helpers.ts';
 
@@ -505,9 +511,32 @@ describe('update sources (REQ-2.8)', () => {
     expect((await getCatalogRevision(ctx(cm), key, 'approved', { content: false })).number).toBe(1);
   });
 
-  it.todo(
-    'AC-2.8.1 event: catalog.update_available reaches every project subscribed to the catalog (needs subscriptions, milestone 2)',
-  );
+  it('AC-2.8.1 event: catalog.update_available reaches every project subscribed to the catalog', async () => {
+    const key = catalogKey();
+    await importCatalog(ctx(cm), { catalog: key, oscal: small });
+    await approve(key, 1);
+    const [t1, t2, other] = await Promise.all([makeTeam(), makeTeam(), makeTeam()]);
+    for (const t of [t1, t2]) {
+      await subscribe(ctx(t.maintainer), t.key, { catalog: key, revision: 1 });
+    }
+    await setCatalogUpdateSource(ctx(cm), key, { url: `${base}/catalog.json` });
+    const next = structuredClone(small);
+    next.catalog.metadata.version = '9.0';
+    const first = next.catalog.groups[1]!.controls![0]!;
+    first.title = `${first.title} (new edition)`;
+    body = JSON.stringify(next);
+    expect(await checkCatalogUpdate(ctx(cm), key)).toMatchObject({ changed: true, revision: 2 });
+    const events = await db
+      .selectFrom('domain_events as e')
+      .innerJoin('projects as p', 'p.id', 'e.project_id')
+      .select(['p.key', 'e.payload'])
+      .where('e.type', '=', 'catalog.update_available')
+      .where('p.key', 'in', [t1.key, t2.key, other.key])
+      .orderBy('p.key')
+      .execute();
+    expect(events.map((e) => e.key)).toEqual([t1.key, t2.key].sort());
+    expect(events[0]!.payload).toMatchObject({ data: { catalog: key, revision: 2 } });
+  });
 
   it('records fetch and parse errors without creating a draft', async () => {
     const key = catalogKey();
@@ -626,11 +655,77 @@ describe('SoA as OSCAL component definition (REQ-2.17)', () => {
     await expect(
       exportSoaOscal(ctx(t.outsider), t.key, { load: (_c, key) => Promise.resolve(soa(key)) }),
     ).rejects.toMatchObject({ code: expect.stringMatching(/^(FORBIDDEN|NOT_FOUND)$/) });
-    // Without the milestone-2 loader the server has no SoA data yet.
-    await expectCode(exportSoaOscal(ctx(t.reader), t.key), 'NOT_CONFIGURED');
+    // The default loader reads the project's SoA: no subscriptions, no implementations.
+    const empty = JSON.parse((await exportSoaOscal(ctx(t.reader), t.key)).body);
+    expect(validateComponent(empty) ? [] : validateComponent.errors?.slice(0, 5)).toEqual([]);
   });
 
-  it.todo(
-    'AC-2.17.1 through the database: project with an applicable, a not applicable and a deviating control → OSCAL export validates and contains all three (needs milestone 2 SoA loader)',
-  );
+  it('AC-2.17.1 through the database: applicable, not applicable and deviating controls validate', async () => {
+    const t = await makeTeam();
+    await createSpec(ctx(t.contributor), t.key, {
+      title: 'Checkout',
+      content: { requirements: [{ priority: 'must', text: 'Pay by card' }] },
+    });
+    await submitRevision(ctx(t.contributor), t.key, 'SPEC-1', 1, 1);
+    await approveRevision(ctx(t.maintainer), t.key, 'SPEC-1', 1, 2);
+    const key = catalogKey();
+    await createCatalog(ctx(cm), { key, title: 'EU AI Act' });
+    await createCatalogRevision(ctx(cm), key, {
+      document: {
+        groups: [
+          {
+            id: 'III',
+            title: 'High-risk',
+            controls: [
+              { id: 'Art.13', title: 'Transparency' },
+              { id: 'Art.5', title: 'Prohibited practices' },
+              { id: 'Art.15', title: 'Robustness' },
+            ],
+          },
+        ],
+      },
+    });
+    await approve(key, 1);
+    await subscribe(ctx(t.maintainer), t.key, { catalog: key, revision: 1 });
+    await setApplicability(ctx(t.maintainer), t.key, key, 'Art.13', {
+      status: 'applicable',
+      requirements: ['REQ-1.1'],
+    });
+    await setApplicability(ctx(t.maintainer), t.key, key, 'Art.5', {
+      status: 'not_applicable',
+      justification: 'No prohibited practices.',
+    });
+    const deadline = new Date(Date.now() + 100 * 86_400_000).toISOString().slice(0, 10);
+    await setApplicability(ctx(t.maintainer), t.key, key, 'Art.15', {
+      status: 'deviation',
+      justification: 'Robustness tests follow.',
+      deviation: { owner: t.maintainer.userId, deadline },
+    });
+    const body = await exportStatementOfApplicability(ctx(t.reader), t.key, 'oscal');
+    const doc = JSON.parse(body) as {
+      'component-definition': {
+        components: {
+          'control-implementations': {
+            'implemented-requirements': {
+              'control-id': string;
+              props: { name: string; value: string }[];
+            }[];
+          }[];
+        }[];
+      };
+    };
+    expect(validateComponent(doc) ? [] : validateComponent.errors?.slice(0, 5)).toEqual([]);
+    const reqs =
+      doc['component-definition'].components[0]!['control-implementations'][0]![
+        'implemented-requirements'
+      ];
+    expect(
+      reqs.map((r) => [r['control-id'], r.props.find((p) => p.name === 'applicability')?.value]),
+    ).toEqual([
+      ['Art.13', 'applicable'],
+      ['Art.5', 'not-applicable'],
+      ['Art.15', 'deviation'],
+    ]);
+    expect(JSON.stringify(reqs[2])).toContain(deadline);
+  });
 });

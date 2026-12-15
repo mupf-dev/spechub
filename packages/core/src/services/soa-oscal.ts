@@ -1,6 +1,6 @@
 import { projectFor, type ServiceContext } from '../context.ts';
-import { DomainError } from '../errors.ts';
 import { renderOscalComponentDefinition, type StatementOfApplicability } from '../oscal/soa.ts';
+import { getStatementOfApplicability } from './compliance.ts';
 
 /**
  * Statement of applicability as an OSCAL component definition (REQ-2.17, ADR-24): one
@@ -8,12 +8,9 @@ import { renderOscalComponentDefinition, type StatementOfApplicability } from '.
  * implemented requirement per subscribed control with status, scope, requirements,
  * justification, decision and deviation owner/deadline as `urn:spechub:oscal` props.
  *
- * The SoA data (subscriptions, applicability, deviations) arrives with phase 7 milestone 2
- * (migration 0012, `services/compliance.ts`).
- * TODO(M2): replace `soaNotAvailable` by the milestone-2 loader of the project's SoA
- * (subscribed controls incl. unmapped ones, applicability rows, deviation owner display
- * names) and let `exportStatementOfApplicability(ctx, key, 'oscal')` call
- * `exportSoaOscal`.
+ * The SoA data (subscriptions, applicability, deviations) comes from
+ * `getStatementOfApplicability` (`services/compliance.ts`, milestone 2); tests may inject a
+ * loader. `exportStatementOfApplicability(ctx, key, 'oscal')` returns this export's body.
  */
 export type SoaLoader = (
   ctx: ServiceContext,
@@ -27,17 +24,9 @@ export type SoaOscalExport = {
   body: string;
 };
 
-/** Default loader until milestone 2 is merged: the project has no SoA data yet. */
-export const soaNotAvailable: SoaLoader = (_ctx, projectKey) =>
-  Promise.reject(
-    new DomainError(
-      'NOT_CONFIGURED',
-      `The statement of applicability of ${projectKey} is not available on this server yet.`,
-      {
-        hint: 'SoA export needs catalog subscriptions and applicability (phase 7 milestone 2).',
-      },
-    ),
-  );
+/** The project's SoA from the database (milestone 2). */
+export const loadStatementOfApplicability: SoaLoader = (ctx, projectKey) =>
+  getStatementOfApplicability(ctx, projectKey);
 
 /** OSCAL component definition of a project's SoA (readers of the project and up). */
 export async function exportSoaOscal(
@@ -46,7 +35,7 @@ export async function exportSoaOscal(
   opts: { load?: SoaLoader; now?: Date } = {},
 ): Promise<SoaOscalExport> {
   const project = await projectFor(ctx, projectKey, 'project.read');
-  const soa = await (opts.load ?? soaNotAvailable)(ctx, project.key);
+  const soa = await (opts.load ?? loadStatementOfApplicability)(ctx, project.key);
   const doc = renderOscalComponentDefinition({
     ...soa,
     generatedAt: soa.generatedAt || (opts.now ?? new Date()).toISOString(),

@@ -244,18 +244,69 @@ describe('OSCAL REST (REQ-2.7)', () => {
     }
   });
 
-  it('SoA export route: OSCAL only, not available until milestone 2', async () => {
+  it('AC-2.17.1 over REST: the OSCAL SoA contains every subscribed control with its status', async () => {
     const key = `S${randomBytes(4).toString('hex').toUpperCase()}`;
     const p = await call(app, cm, 'POST', '/api/v1/projects', {
       body: { key, name: `Project ${key}` },
     });
     expect(p.statusCode).toBe(201);
-    const url = `/api/v1/projects/${key}/compliance/soa`;
-    expectProblem(await call(app, cm, 'GET', `${url}?format=oscal`), 503, 'NOT_CONFIGURED');
-    expectProblem(await call(app, cm, 'GET', `${url}?format=csv`), 503, 'NOT_CONFIGURED');
+    const cat = `A${randomBytes(4).toString('hex').toUpperCase()}`;
+    const c = await call(app, cm, 'POST', '/api/v1/catalogs', { body: { key: cat, title: 'AI' } });
+    expect(c.statusCode).toBe(201);
+    await call(app, cm, 'POST', `/api/v1/catalogs/${cat}/revisions`, {
+      body: {
+        document: {
+          controls: [
+            { id: 'Art.13', title: 'Transparency' },
+            { id: 'Art.5', title: 'Prohibited practices' },
+            { id: 'Art.15', title: 'Robustness' },
+          ],
+        },
+      },
+    });
+    await call(app, cm, 'POST', `/api/v1/catalogs/${cat}/revisions/1/submit`, { ifMatch: 1 });
+    const ap = await call(app, cm2, 'POST', `/api/v1/catalogs/${cat}/revisions/1/approve`, {
+      ifMatch: 2,
+    });
+    expect(ap.statusCode).toBe(200);
+    const base = `/api/v1/projects/${key}`;
+    const sub = await call(app, cm, 'POST', `${base}/subscriptions`, {
+      body: { catalog: cat, revision: 1 },
+    });
+    expect(sub.statusCode).toBe(201);
+    const deadline = new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10);
+    const decisions: [string, unknown][] = [
+      ['Art.13', { status: 'applicable', scope: 'project' }],
+      ['Art.5', { status: 'not_applicable', justification: 'No prohibited practices.' }],
+      [
+        'Art.15',
+        {
+          status: 'deviation',
+          justification: 'Tests follow.',
+          deviation: { owner: cm.id, deadline },
+        },
+      ],
+    ];
+    for (const [id, body] of decisions) {
+      const r = await call(app, cm, 'PUT', `${base}/controls/${cat}/${id}/applicability`, { body });
+      expect(r.statusCode).toBe(200);
+    }
+    const res = await call(app, cm, 'GET', `${base}/compliance/soa?format=oscal`);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toMatch(/^application\/json/);
+    expect(res.headers['content-disposition']).toMatch(/\.oscal\.json"$/);
+    const reqs = res.json()['component-definition'].components[0]['control-implementations'][0][
+      'implemented-requirements'
+    ] as { 'control-id': string; props: { name: string; value: string }[] }[];
+    expect(
+      reqs.map((r) => [r['control-id'], r.props.find((x) => x.name === 'applicability')?.value]),
+    ).toEqual([
+      ['Art.13', 'applicable'],
+      ['Art.5', 'not-applicable'],
+      ['Art.15', 'deviation'],
+    ]);
+    // Schema validation of the same export: core test "AC-2.17.1 through the database".
+    const csv = await call(app, cm, 'GET', `${base}/compliance/soa?format=csv`);
+    expect(csv.body.trimEnd().split('\r\n')).toHaveLength(4);
   });
-
-  it.todo(
-    'AC-2.17.1 over REST: GET …/compliance/soa?format=oscal of a project with applicable, not applicable and deviating controls validates against the component schema (milestone 2)',
-  );
 });

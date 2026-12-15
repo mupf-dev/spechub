@@ -31,6 +31,7 @@ import { acceptDecision, parseDecisionKey, rejectDecision } from './decisions.ts
 import { iso, parseInput } from './input.ts';
 import { answerQuestion } from './questions.ts';
 import { approveRevision } from './specs.ts';
+import { approveDeviation, canApproveDeviations } from './compliance.ts';
 import { isComplianceManager, loadWorkspace, workspaceIdOf } from './workspace.ts';
 
 /**
@@ -46,8 +47,13 @@ export type ChatDecisionTarget = {
   decision: string | null;
   thread: string | null;
   question: string | null;
-  /** catalog.approve (workspace level, REQ-2.15): catalog key; `revision` is its revision. */
+  /**
+   * catalog.approve (workspace level, REQ-2.15): catalog key, `revision` is its revision;
+   * deviation.approve: catalog key with `control`.
+   */
   catalog: string | null;
+  /** deviation.approve: control ID in `catalog`. */
+  control: string | null;
 };
 
 export type ChatDecisionView = {
@@ -112,6 +118,7 @@ const actionPermission: Record<ChatDecisionAction, Permission> = {
   reject_decision: 'decision.decide',
   resolve_thread: 'comment.create',
   answer_question: 'question.answer',
+  'deviation.approve': 'deviation.approve',
 };
 
 /** Where the human does it directly in SpecHub (the "right way" in hints). */
@@ -121,6 +128,7 @@ const directWay: Record<ChatDecisionAction, string> = {
   reject_decision: 'reject the decision in SpecHub (decision page)',
   resolve_thread: 'resolve the comment thread in SpecHub',
   answer_question: 'answer the question in SpecHub',
+  'deviation.approve': 'approve the deviation in SpecHub (project tab "Compliance")',
 };
 
 /** Target and payload fields each action uses. */
@@ -130,6 +138,7 @@ const targetFields: Record<ChatDecisionAction, (keyof ChatDecisionTarget)[]> = {
   reject_decision: ['decision'],
   resolve_thread: ['thread'],
   answer_question: ['question'],
+  'deviation.approve': ['catalog', 'control'],
 };
 const payloadFields: Record<ChatDecisionAction, (keyof ChatDecisionPayloadJson)[]> = {
   approve_revision: ['overrideReason'],
@@ -137,6 +146,7 @@ const payloadFields: Record<ChatDecisionAction, (keyof ChatDecisionPayloadJson)[
   reject_decision: ['reason'],
   resolve_thread: [],
   answer_question: ['answer'],
+  'deviation.approve': [],
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -151,6 +161,7 @@ function targetOf(row: ChatDecisionRow): ChatDecisionTarget {
     thread: t.thread ?? null,
     question: t.question ?? null,
     catalog: t.catalog ?? null,
+    control: t.control ?? null,
   };
 }
 
@@ -170,6 +181,8 @@ export function chatDecisionTargetLabel(
       return `thread ${t.thread}`;
     case 'answer_question':
       return `question ${t.question}`;
+    case 'deviation.approve':
+      return `deviation of ${t.catalog} ${t.control}`;
   }
 }
 
@@ -449,7 +462,51 @@ async function validateTarget(
       }
       return;
     }
+    case 'deviation.approve': {
+      const row = await deviationRow(db, project, target);
+      if (row.deviation_state !== 'proposed') {
+        throw new DomainError(
+          'INVALID_TRANSITION',
+          `The deviation of ${target.catalog} ${target.control} is ${row.deviation_state}, not proposed.`,
+          { hint: 'Only proposed deviations can be approved.' },
+        );
+      }
+      return;
+    }
   }
+}
+
+/** The active deviation row named by a `deviation.approve` target. */
+async function deviationRow(db: Exec, project: ProjectRow, target: ChatDecisionTarget) {
+  const row = await db
+    .selectFrom('control_applicability as a')
+    .innerJoin('catalogs as c', 'c.id', 'a.catalog_id')
+    .select(['a.version', 'a.deviation_state'])
+    .where('a.project_id', '=', project.id)
+    .where('c.key', '=', target.catalog!)
+    .where('a.control_id', '=', target.control!)
+    .where('a.status', '=', 'deviation')
+    .where('a.archived_at', 'is', null)
+    .executeTakeFirst();
+  if (!row) {
+    throw new DomainError(
+      'NOT_FOUND',
+      `No deviation for ${target.catalog} ${target.control} in ${project.key}`,
+    );
+  }
+  return row;
+}
+
+/** Whether the human may take the action (deviations follow the project's deviationApproval). */
+async function humanMay(
+  db: Exec,
+  human: HumanActor,
+  project: ProjectRow,
+  action: ChatDecisionAction,
+  role: ProjectRole | undefined,
+): Promise<boolean> {
+  if (action === 'deviation.approve') return canApproveDeviations(db, human, project);
+  return can(human, actionPermission[action], { role });
 }
 
 /**
@@ -518,6 +575,11 @@ async function performAction(
         .executeTakeFirst();
       if (!q) throw new DomainError('NOT_FOUND', `Question ${t.question} not found`);
       await answerQuestion(ctx, project.key, t.question!, p.answer ?? '', q.version);
+      return;
+    }
+    case 'deviation.approve': {
+      const d = await deviationRow(trx, project, t);
+      await approveDeviation(ctx, project.key, t.catalog!, t.control!, d.version);
       return;
     }
   }
@@ -615,7 +677,8 @@ export async function recordChatDecision(
     decision: data.target.decision ?? null,
     thread: data.target.thread ?? null,
     question: data.target.question ?? null,
-    catalog: null,
+    catalog: data.target.catalog ?? null,
+    control: data.target.control ?? null,
   };
   const payload: ChatDecisionPayloadJson = Object.fromEntries(
     Object.entries(data.payload ?? {}).filter(([, v]) => v !== undefined && v !== ''),
@@ -625,7 +688,7 @@ export async function recordChatDecision(
     const mode: ChatDecisionsMode = project.chat_decisions;
     if (mode === 'off') throw modeOff(project, data.action);
     const { actor: human, role } = await resolveHuman(trx, project, data);
-    if (!can(human, actionPermission[data.action], { role })) {
+    if (!(await humanMay(trx, human, project, data.action, role))) {
       throw new DomainError(
         'FORBIDDEN',
         `${human.displayName} (${role}) may not ${data.action.replace('_', ' ')} in ${project.key}.`,
@@ -888,7 +951,7 @@ export async function grantMandate(
     }
     const m = await membershipOf(trx, user, project.id);
     for (const a of actions) {
-      if (!can(user, actionPermission[a], m)) {
+      if (!(await humanMay(trx, user, project, a, m.role))) {
         throw new DomainError(
           'FORBIDDEN',
           `You may not ${a.replace('_', ' ')} in ${project.key}.`,

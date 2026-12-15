@@ -296,6 +296,83 @@ payload?: { overrideReason }, quote }`), confirmation/discard through the existi
   project follow with M2). Domain event `catalog.revision.approved` follows with
   subscriptions in M2.
 
+### Notes from the implementation of M2 (agent A)
+
+- **SoA data for B2** (`services/compliance.ts`):
+  `getStatementOfApplicability(ctx, projectKey, opts?: { now?: Date }): Promise<SoaExport>`,
+  where `SoaExport extends StatementOfApplicability` (`oscal/soa.ts`) and can be passed to
+  `renderOscalComponentDefinition` unchanged. Catalogs carry `{ key, title, revision,
+latestApproved, controls }` (no `source`; B2 may set it), controls are `SoaControl` plus
+  `{ coverage: CoverageStatus, stale: boolean, tasks: string[] }`; `deviation` additionally has
+  `ownerId`, `approvedBy: string[]`, `approvedAt`, `followUpTask`. Controls of every
+  subscription in catalog key and document order, `unmapped` for controls without a row.
+  `exportStatementOfApplicability(ctx, key, 'oscal')` returns the body of B2's
+  `exportSoaOscal`, whose default loader is now `getStatementOfApplicability`; the single route
+  `GET /api/v1/projects/{key}/compliance/soa` lives in `routes-compliance.ts` (`format` defaults
+  to `csv`; `oscal` delegates to `exportSoaOscal`). AC-2.17.1 is tested through the database
+  (core, schema-validated) and over REST.
+- **Events to subscribed projects**: `emitProjectEvent(trx, actor, { projectId, projectKey,
+type, data })` in `integrations/events.ts` writes an outbox row without an audit entry (the
+  workspace-level audit entry is the cause). `catalog.revision.approved` (data `{ catalog,
+revision, supersededRevision, subscribedRevision }`) is emitted for every project subscribed
+  to the catalog. `catalog.update_available` (B2) should use the same helper and
+  `subscribedProjects(trx, catalogId)`. `DOMAIN_EVENT_TYPES` gains all five phase-7 types.
+- Tables (migration `0012_compliance`): `catalog_subscriptions` (unique per project and
+  catalog, `revision_id`, `selection` jsonb, `version`), `control_applicability` (one active row
+  per project, catalog and control: partial unique index `where archived_at is null`; deviation
+  columns, `deviation_approvals` jsonb, `stale`/`stale_since`/`stale_changes`),
+  `applicability_proposals`, project columns `deviation_approval` and
+  `deviation_reminder_days`; the chat decision and mandate checks gain `deviation.approve`.
+  `date` columns are read as `YYYY-MM-DD` strings (pg type parser 1082).
+- Subscriptions: the subscribed set is the selection without withdrawn controls (groups include
+  subgroups, controls include sub-controls). Narrowing the selection archives the decisions of
+  deselected controls (`archivedControls` in `subscription.updated`); unsubscribing archives all
+  and rejects open proposals; subscribing again starts without decisions.
+  `GET /projects/{key}/subscriptions/{catalog}` exists as well (ETag).
+- Applicability rules (`checkApplicability`, pure): `scope` is allowed for `applicable`
+  (default `requirements`) and `deviation` (so a project-wide control can carry a deviation and
+  keeps appearing in bundles); `requirements` for `applicable` and `deviation`, never for
+  `not_applicable`. Requirements must be in the latest approved revision of a project spec;
+  `decision` must exist; the deviation owner must be a project member; `followUpTask` must exist.
+  Errors name every field in `details.issues` (AC-2.13.1). A new decision clears `stale`.
+  Leaving `deviation` is audited as `deviation.closed` (state `closed`, the deviation fields stay
+  as history). Changing owner, deadline or justification of a deviation resets it to `proposed`
+  (new approval, `remindedAt` cleared).
+- Deviation approval: maintainer+ / compliance manager (who must be able to read the project,
+  i.e. be a member) / `both` = one maintainer and one compliance manager, two people (a person
+  with both roles counts for the missing one). Team mode: the owner may not approve their own
+  deviation; solo mode: one approval suffices and the owner may approve. Only `proposed`
+  deviations are approved (`overdue` → set a new deadline). A partial approval (`both`) is
+  audited as `deviation.approval_added`. `approveDeviation` has no `opts.override` (no gate to
+  override). Chat decisions: `action: 'deviation.approve'`, `target: { catalog, control }`;
+  the human must qualify under `deviationApproval`.
+- Deviation job: `runDeviationCheck(db, now)` (`pg_try_advisory_xact_lock(7461002)`) checks
+  `proposed` and `approved` deviations: overdue when `deadline < today` (UTC), reminder once
+  when `deadline - deviationReminderDays <= today <= deadline`. The server runs it at start and
+  every `DEVIATION_CHECK_INTERVAL_MS` (default hourly, `0` = off).
+- Staleness: `staleChanges` entries are `{ kind: 'control', control, change:
+changed|removed|renamed, previousId, fromRevision, toRevision, before, after }` (upgrade; a
+  renamed control's row moves to the new ID) or `{ kind: 'requirement', requirement, change,
+fromRevision, toRevision, before, after }` (spec approval: one `applicability.marked_stale`
+  entry per affected subscription, object `<PROJECT>/SUB-<KEY>`). Rows of removed controls stay
+  listed (`inRevision: false`) until confirmed; confirming archives them.
+- Coverage: `ControlCoverageStatus` (the contract's `CoverageStatus`; renamed because phase 4
+  exports `CoverageStatus`). `project_wide` = applicable without requirements; tasks link a
+  mapped requirement or one of its criteria. `gaps` counts each control once.
+- Context bundle: the `## Controls` section and `meta.controls` (`<KEY>/<controlId>`) appear
+  only when the project has at least one subscription (bundles of other projects are
+  unchanged). Proposed deviations show "deviation until D proposed, not approved: the control
+  applies"; stale mappings carry a STALE note. Golden file:
+  `packages/core/test/fixtures/context-controls.golden.md`.
+- `getControl(ctx, key, id, { revision?, project? })`: with `project` the default revision is
+  the subscribed one and `project: ProjectControlInfo` (applicability, coverage status, tasks,
+  open proposals) is added; other revisions or unselected controls need catalog read access.
+  REST: `?project=`. `getRequirementTrace` gains `controls` (with `deviationState`, `stale`).
+- Search: with a project filter, `type: 'control'` hits come from the project's subscribed
+  controls (`project` set).
+- Agents: compliance managers list and read every agent of the workspace (to grant catalog
+  scopes); managing agents is unchanged.
+
 ### Notes from the implementation of T-7.13 part 1 (agent D, MCP)
 
 - Catalog-level tools only so far: `list_controls` (`catalog` required, `revision?`,
@@ -405,9 +482,7 @@ draft revision N is still open` (the open update draft is the one with author ki
     author is the system actor "SpecHub catalog update check".
   - Event `catalog.update_available` is in `DOMAIN_EVENT_TYPES`; payload data `{ catalog,
 revision, basedOn, version, summary }`, one event per project subscribed to the catalog.
-    Subscriptions do not exist yet: `subscribedProjects` reads `catalog_subscriptions(project_id,
-catalog_id)` only when that table exists (TODO(M2): typed query) and the event test is an
-    `it.todo`. The web UI (agent C) still needs the event in `WEBHOOK_EVENTS` and i18n.
+    Recipients come from M2's typed `subscribedProjects` (event test enabled). The web UI (agent C) still needs the event in `WEBHOOK_EVENTS` and i18n.
   - Templates live in `packages/core/templates/catalogs/<KEY>/` (not `templates/catalogs/` at
     the repository root, so the image's `COPY packages` ships them) with `catalog.json.gz`,
     `template.json` (key, title, description, language, source) and `NOTICE.md`: `BSIGSPP`,
@@ -419,13 +494,8 @@ catalog_id)` only when that table exists (TODO(M2): typed query) and the event t
 notice, installed }` (every human; agents with a catalog scope);
     `POST /api/v1/catalogs/templates/{key}/install` (`{ catalog? }`, compliance managers) →
     draft revision 1, `CONFLICT` if the key exists. No seeding.
-  - SoA OSCAL (REQ-2.17): milestone 2 was not merged, so `exportSoaOscal(ctx, projectKey, {
-load? })` renders a `StatementOfApplicability` from an injectable loader; the default
-    loader throws `NOT_CONFIGURED`. The route `GET /api/v1/projects/:key/compliance/soa`
-    (`format` required) is registered in `routes-catalogs.ts` and answers 503 until then.
-    TODO(M2): move the route to milestone 2's compliance routes (one registration only), let
-    `exportStatementOfApplicability(ctx, key, 'oscal')` call `exportSoaOscal` with the SoA
-    loader, and turn the two `it.todo` AC-2.17.1 tests into real ones.
+  - SoA OSCAL (REQ-2.17): `exportSoaOscal(ctx, projectKey, { load? })` renders a
+    `StatementOfApplicability`; the default loader is M2's `getStatementOfApplicability`.
 - Integration (real Postgres): AC-2.1.1, AC-2.2.1, AC-2.3.1, AC-2.4.1, AC-2.4.2, AC-2.5.1,
   AC-2.6.1, AC-2.8.1 (local HTTP server serving a changed fixture), AC-2.9.1, AC-2.10.1,
   AC-2.11.1, AC-2.12.1/2, AC-2.13.1–3 (deviation job with injected `now`), AC-2.14.1/2,

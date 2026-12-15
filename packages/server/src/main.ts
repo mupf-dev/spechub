@@ -6,8 +6,10 @@ import {
   ensureDefaultWorkspace,
   loadConfig,
   migrateToLatest,
-  startCatalogUpdateWorker,
+  startDeviationJob,
   startOutboxWorker,
+  type DeviationJob,
+  startCatalogUpdateWorker,
   type CatalogUpdateWorker,
   type OutboxWorker,
 } from '@spechub/core';
@@ -96,6 +98,15 @@ async function main(): Promise<void> {
     });
   }
 
+  // Deviation reminders and overdue marking (ADR-23); an advisory lock keeps it single.
+  let deviations: DeviationJob | null = null;
+  if (config.DEVIATION_CHECK_INTERVAL_MS > 0) {
+    deviations = startDeviationJob(db, {
+      intervalMs: config.DEVIATION_CHECK_INTERVAL_MS,
+      log: (level, msg, extra) => app.log[level](extra ?? {}, msg),
+    });
+  }
+
   let closing = false;
   const shutdown = async (signal: string) => {
     if (closing) return;
@@ -106,6 +117,7 @@ async function main(): Promise<void> {
     try {
       await app.close();
       await worker?.stop();
+      await deviations?.stop();
       await catalogUpdates?.stop();
       await db.destroy();
       process.exit(0);

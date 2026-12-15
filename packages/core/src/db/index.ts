@@ -13,11 +13,14 @@ import * as m0008 from './migrations/0008_chat_decisions.ts';
 import * as m0009 from './migrations/0009_local_accounts.ts';
 import * as m0010 from './migrations/0010_user_api_keys.ts';
 import * as m0011 from './migrations/0011_catalogs.ts';
+import * as m0012 from './migrations/0012_compliance.ts';
 
 export type Db = Kysely<Database>;
 
 // Return bigint/int8 (audit ids) as strings; keep dates as Date.
 pg.types.setTypeParser(20, (v) => v);
+// Calendar dates (deviation deadlines) stay `YYYY-MM-DD` strings, independent of the time zone.
+pg.types.setTypeParser(1082, (v) => v);
 
 export function createDb(connectionString: string, max = 10): Db {
   return new Kysely<Database>({
@@ -38,6 +41,7 @@ const migrations: Record<string, Migration> = {
   '0009_local_accounts': m0009,
   '0010_user_api_keys': m0010,
   '0011_catalogs': m0011,
+  '0012_compliance': m0012,
 };
 
 class StaticProvider implements MigrationProvider {

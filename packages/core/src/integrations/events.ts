@@ -17,9 +17,12 @@ export const DOMAIN_EVENT_TYPES = [
   'decision.accepted',
   'decision.rejected',
   'task.status_changed',
-  // Phase 7 (REQ-2.8): a catalog update source published a new edition; one event per
-  // project subscribed to the catalog, written by `checkCatalogUpdate`.
+  // Phase 7 (SPEC-2, docs/contracts/phase7.md)
+  'catalog.revision.approved',
   'catalog.update_available',
+  'compliance.deviation_due',
+  'compliance.deviation_overdue',
+  'compliance.applicability_proposed',
 ] as const;
 export type DomainEventType = (typeof DOMAIN_EVENT_TYPES)[number];
 
@@ -144,9 +147,66 @@ export function domainEventForAudit(
         },
       };
     }
+    case 'deviation.reminded':
+    case 'deviation.overdue': {
+      // Object id `<PROJECT>/<CATALOG>/<controlId>` (the control ID may contain `/`).
+      const dev = rec(after.deviation);
+      return {
+        type:
+          e.action === 'deviation.reminded'
+            ? 'compliance.deviation_due'
+            : 'compliance.deviation_overdue',
+        projectKey,
+        data: {
+          catalog: parts[1],
+          control: parts.slice(2).join('/'),
+          owner: rec(dev.owner).label ?? null,
+          ownerId: rec(dev.owner).userId ?? null,
+          deadline: str(dev.deadline),
+          state: str(dev.state),
+        },
+      };
+    }
+    case 'applicability.proposed':
+      return {
+        type: 'compliance.applicability_proposed',
+        projectKey,
+        data: {
+          catalog: parts[1],
+          control: parts.slice(2).join('/'),
+          proposal: str(after.id),
+          status: str(rec(after.proposed).status),
+        },
+      };
     default:
       return null;
   }
+}
+
+/**
+ * Writes a project-scoped domain event that has no project-level audit entry of its own, e.g.
+ * `catalog.revision.approved` for every project subscribed to the catalog (the cause is the
+ * workspace-level audit entry written in the same transaction).
+ */
+export async function emitProjectEvent(
+  trx: Transaction<Database>,
+  actor: Actor | SystemActor,
+  e: {
+    projectId: string;
+    projectKey: string;
+    type: DomainEventType;
+    data: Record<string, unknown>;
+  },
+): Promise<void> {
+  const payload: StoredEventPayload = {
+    project: { id: e.projectId, key: e.projectKey },
+    actor: eventActor(actor),
+    data: e.data,
+  };
+  await trx
+    .insertInto('domain_events')
+    .values({ project_id: e.projectId, type: e.type, payload: JSON.stringify(payload) })
+    .execute();
 }
 
 /** Writes the event implied by an audit entry into the outbox (same transaction). */
