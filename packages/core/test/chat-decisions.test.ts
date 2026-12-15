@@ -115,6 +115,7 @@ describe('confirm mode', () => {
           thread: null,
           question: null,
           catalog: null,
+          control: null,
         },
         targetLabel: 'SPEC-1 revision 1',
         quote: 'Ja, SPEC-1 Revision 1 abnehmen.',
