@@ -24,7 +24,7 @@ ISO date strings, `X-Requested-With: spechub`, one audit entry per write).
 - Full-text search over specs (title + all sections + requirement and criterion text of the
   latest revision and latest approved revision), decisions and (phase 4) tasks: generated
   `tsvector` columns with `simple` config + GIN, `websearch_to_tsquery` with prefix match on the
-  last term, ranked by `ts_rank`, results `{ type: 'spec'|'decision'|'requirement', key, title,
+  last term, ranked by `ts_rank_cd` (since 2026-12-15), results `{ type: 'spec'|'decision'|'requirement', key, title,
 snippet, revision? }` (requirements returned as own hits pointing to their spec).
 - External references (ADR-12): `{ id, system, type, url, externalId, createdAt }` attached to a
   spec (tasks in phase 4); contributor+ or propose agent may add; maintainer+ or the creator may
