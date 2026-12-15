@@ -1,0 +1,15 @@
+{
+  "key": "CRA",
+  "title": "Cyber Resilience Act (Regulation (EU) 2024/2847)",
+  "description": "Regulation (EU) 2024/2847 on horizontal cybersecurity requirements for products with digital elements (Cyber Resilience Act): chapters and all 71 articles, the essential cybersecurity requirements of Annex I with one control per requirement, and Annexes II–VIII with their text (English), as published in the Official Journal.",
+  "language": "en",
+  "source": {
+    "publisher": "European Union (Publications Office of the European Union, EUR-Lex)",
+    "url": "http://data.europa.eu/eli/reg/2024/2847/oj",
+    "edition": "OJ L, 2024/2847, 20.11.2024",
+    "publishedAt": "2024-11-20",
+    "licence": "EU legislation; reuse authorised under Commission Decision 2011/833/EU",
+    "attribution": "© European Union, https://eur-lex.europa.eu/ – Regulation (EU) 2024/2847, OJ L, 2024/2847, 20.11.2024. Layout converted to OSCAL/Markdown by SpecHub; only the legislation published in the Official Journal is authentic.",
+    "textRestricted": false
+  }
+}

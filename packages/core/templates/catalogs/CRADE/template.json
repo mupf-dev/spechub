@@ -1,0 +1,15 @@
+{
+  "key": "CRADE",
+  "title": "Cyberresilienz-Verordnung (Verordnung (EU) 2024/2847)",
+  "description": "Verordnung (EU) 2024/2847 über horizontale Cybersicherheitsanforderungen für Produkte mit digitalen Elementen (Cyberresilienz-Verordnung): Kapitel und alle 71 Artikel, die grundlegenden Cybersicherheitsanforderungen aus Anhang I mit einem Control je Anforderung sowie die Anhänge II–VIII mit Text (Deutsch), wie im Amtsblatt veröffentlicht.",
+  "language": "de",
+  "source": {
+    "publisher": "Europäische Union (Amt für Veröffentlichungen der Europäischen Union, EUR-Lex)",
+    "url": "http://data.europa.eu/eli/reg/2024/2847/oj",
+    "edition": "ABl. L, 2024/2847, 20.11.2024",
+    "publishedAt": "2024-11-20",
+    "licence": "EU-Rechtsvorschrift; Weiterverwendung gestattet nach Beschluss 2011/833/EU der Kommission",
+    "attribution": "© Europäische Union, https://eur-lex.europa.eu/ – Verordnung (EU) 2024/2847, ABl. L, 2024/2847, 20.11.2024. Layout von SpecHub in OSCAL/Markdown umgesetzt; verbindlich ist nur die im Amtsblatt veröffentlichte Fassung.",
+    "textRestricted": false
+  }
+}
