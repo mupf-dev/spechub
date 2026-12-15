@@ -296,7 +296,25 @@ payload?: { overrideReason }, quote }`), confirmation/discard through the existi
   project follow with M2). Domain event `catalog.revision.approved` follows with
   subscriptions in M2.
 
-## Test plan
+### Notes from the implementation of M2 (agent A)
+
+- **SoA data for B2** (`services/compliance.ts`):
+  `getStatementOfApplicability(ctx, projectKey, opts?: { now?: Date }): Promise<SoaExport>`,
+  where `SoaExport extends StatementOfApplicability` (`oscal/soa.ts`) and can be passed to
+  `renderOscalComponentDefinition` unchanged. Catalogs carry `{ key, title, revision,
+latestApproved, controls }` (no `source`; B2 may set it), controls are `SoaControl` plus
+  `{ coverage: CoverageStatus, stale: boolean, tasks: string[] }`; `deviation` additionally has
+  `ownerId`, `approvedBy: string[]`, `approvedAt`, `followUpTask`. Controls of every
+  subscription in catalog key and document order, `unmapped` for controls without a row.
+  `exportStatementOfApplicability(ctx, key, 'oscal')` already returns
+  `JSON.stringify(renderOscalComponentDefinition(soa), null, 2)`; B2 owns the schema test
+  (AC-2.17.1) and may refine the props.
+- **Events to subscribed projects**: `emitProjectEvent(trx, actor, { projectId, projectKey,
+type, data })` in `integrations/events.ts` writes an outbox row without an audit entry (the
+  workspace-level audit entry is the cause). `catalog.revision.approved` (data `{ catalog,
+revision, supersededRevision, subscribedRevision }`) is emitted for every project subscribed
+  to the catalog. `catalog.update_available` (B2) should use the same helper and
+  `subscribedProjects(trx, catalogId)`. `DOMAIN_EVENT_TYPES` gains all five phase-7 types.
 
 - Unit (core, no DB): `catalogEditsSchema`, catalog diff incl. `altId` rename, coverage status
   derivation, deviation date rules (boundaries today, +365, +366), context bundle rendering of
