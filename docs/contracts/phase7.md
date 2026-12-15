@@ -315,6 +315,61 @@ type, data })` in `integrations/events.ts` writes an outbox row without an audit
 revision, supersededRevision, subscribedRevision }`) is emitted for every project subscribed
   to the catalog. `catalog.update_available` (B2) should use the same helper and
   `subscribedProjects(trx, catalogId)`. `DOMAIN_EVENT_TYPES` gains all five phase-7 types.
+- Tables (migration `0012_compliance`): `catalog_subscriptions` (unique per project and
+  catalog, `revision_id`, `selection` jsonb, `version`), `control_applicability` (one active row
+  per project, catalog and control: partial unique index `where archived_at is null`; deviation
+  columns, `deviation_approvals` jsonb, `stale`/`stale_since`/`stale_changes`), 
+  `applicability_proposals`, project columns `deviation_approval` and
+  `deviation_reminder_days`; the chat decision and mandate checks gain `deviation.approve`.
+  `date` columns are read as `YYYY-MM-DD` strings (pg type parser 1082).
+- Subscriptions: the subscribed set is the selection without withdrawn controls (groups include
+  subgroups, controls include sub-controls). Narrowing the selection archives the decisions of
+  deselected controls (`archivedControls` in `subscription.updated`); unsubscribing archives all
+  and rejects open proposals; subscribing again starts without decisions.
+  `GET /projects/{key}/subscriptions/{catalog}` exists as well (ETag).
+- Applicability rules (`checkApplicability`, pure): `scope` is allowed for `applicable`
+  (default `requirements`) and `deviation` (so a project-wide control can carry a deviation and
+  keeps appearing in bundles); `requirements` for `applicable` and `deviation`, never for
+  `not_applicable`. Requirements must be in the latest approved revision of a project spec;
+  `decision` must exist; the deviation owner must be a project member; `followUpTask` must exist.
+  Errors name every field in `details.issues` (AC-2.13.1). A new decision clears `stale`.
+  Leaving `deviation` is audited as `deviation.closed` (state `closed`, the deviation fields stay
+  as history). Changing owner, deadline or justification of a deviation resets it to `proposed`
+  (new approval, `remindedAt` cleared).
+- Deviation approval: maintainer+ / compliance manager (who must be able to read the project,
+  i.e. be a member) / `both` = one maintainer and one compliance manager, two people (a person
+  with both roles counts for the missing one). Team mode: the owner may not approve their own
+  deviation; solo mode: one approval suffices and the owner may approve. Only `proposed`
+  deviations are approved (`overdue` → set a new deadline). A partial approval (`both`) is
+  audited as `deviation.approval_added`. `approveDeviation` has no `opts.override` (no gate to
+  override). Chat decisions: `action: 'deviation.approve'`, `target: { catalog, control }`;
+  the human must qualify under `deviationApproval`.
+- Deviation job: `runDeviationCheck(db, now)` (`pg_try_advisory_xact_lock(7461002)`) checks
+  `proposed` and `approved` deviations: overdue when `deadline < today` (UTC), reminder once
+  when `deadline - deviationReminderDays <= today <= deadline`. The server runs it at start and
+  every `DEVIATION_CHECK_INTERVAL_MS` (default hourly, `0` = off).
+- Staleness: `staleChanges` entries are `{ kind: 'control', control, change:
+changed|removed|renamed, previousId, fromRevision, toRevision, before, after }` (upgrade; a
+  renamed control's row moves to the new ID) or `{ kind: 'requirement', requirement, change,
+fromRevision, toRevision, before, after }` (spec approval: one `applicability.marked_stale`
+  entry per affected subscription, object `<PROJECT>/SUB-<KEY>`). Rows of removed controls stay
+  listed (`inRevision: false`) until confirmed; confirming archives them.
+- Coverage: `ControlCoverageStatus` (the contract's `CoverageStatus`; renamed because phase 4
+  exports `CoverageStatus`). `project_wide` = applicable without requirements; tasks link a
+  mapped requirement or one of its criteria. `gaps` counts each control once.
+- Context bundle: the `## Controls` section and `meta.controls` (`<KEY>/<controlId>`) appear
+  only when the project has at least one subscription (bundles of other projects are
+  unchanged). Proposed deviations show "deviation until D proposed, not approved: the control
+  applies"; stale mappings carry a STALE note. Golden file:
+  `packages/core/test/fixtures/context-controls.golden.md`.
+- `getControl(ctx, key, id, { revision?, project? })`: with `project` the default revision is
+  the subscribed one and `project: ProjectControlInfo` (applicability, coverage status, tasks,
+  open proposals) is added; other revisions or unselected controls need catalog read access.
+  REST: `?project=`. `getRequirementTrace` gains `controls` (with `deviationState`, `stale`).
+- Search: with a project filter, `type: 'control'` hits come from the project's subscribed
+  controls (`project` set).
+- Agents: compliance managers list and read every agent of the workspace (to grant catalog
+  scopes); managing agents is unchanged.
 
 ## Test plan
 
