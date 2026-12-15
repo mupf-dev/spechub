@@ -457,3 +457,53 @@ describe('audit (REST)', () => {
     await Promise.all([a.close(), b.close(), c.close()]);
   });
 });
+
+describe('inbox (REQ-1.31, REST)', () => {
+  it('lists what waits for me with counts; readers see nothing; agents get 403', async () => {
+    const res = await call(app, bob, 'GET', '/api/v1/me/inbox');
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    const mine = body.items.filter((i: { project: string | null }) => i.project === key);
+    expect(mine).toEqual([
+      {
+        id: expect.stringMatching(/^spec_review:/),
+        kind: 'spec_review',
+        reason: 'review_requested',
+        why: expect.any(String),
+        project: key,
+        catalog: null,
+        key: 'SPEC-1 r1',
+        title: 'Checkout',
+        since: expect.any(String),
+        facts: { by: 'Carl', approvals: 0, requiredApprovals: 1, deadline: null, count: null },
+        target: {
+          project: key,
+          spec: 'SPEC-1',
+          revision: 1,
+          decision: null,
+          task: null,
+          question: null,
+          catalog: null,
+          control: null,
+          chatDecision: null,
+        },
+      },
+    ]);
+    expect(body.counts.spec_review).toBeGreaterThanOrEqual(1);
+    expect(body.byProject[key]).toBe(1);
+    expect(body.truncated).toEqual([]);
+
+    const count = await call(app, bob, 'GET', '/api/v1/me/inbox/count');
+    expect(count.statusCode).toBe(200);
+    expect(count.json()).toMatchObject({ total: body.total, byProject: { [key]: 1 } });
+    expect(Object.keys(count.json().counts)).toEqual(Object.keys(body.counts));
+
+    const reader = await call(app, rita, 'GET', '/api/v1/me/inbox/count');
+    expect(reader.json().byProject[key]).toBeUndefined();
+
+    for (const url of ['/api/v1/me/inbox', '/api/v1/me/inbox/count']) {
+      const agent = await call(app, null, 'GET', url, { headers: AGENT });
+      expect(expectProblem(agent, 403, 'FORBIDDEN').hint).toMatch(/human/i);
+    }
+  });
+});

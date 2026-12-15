@@ -16,6 +16,9 @@ import type {
   MemberView,
   MeView,
   MyReviewItem,
+  InboxCount,
+  InboxItem,
+  InboxView,
   PlanSummary,
   PlanView,
   ProjectView,
@@ -33,6 +36,7 @@ import type {
   TaskView,
   UserView,
 } from '@spechub/core';
+import { INBOX_KINDS } from '@spechub/core';
 import { z } from 'zod';
 
 /**
@@ -407,6 +411,69 @@ export const myReviewItem = o({
   approvedByMe: z.boolean(),
 });
 
+const inboxKind = z.enum(INBOX_KINDS);
+export const inboxItem = o({
+  id: z.string().describe('Stable id: kind plus object'),
+  kind: inboxKind,
+  reason: z.enum([
+    'review_requested',
+    'approval_needed',
+    'decision_proposed',
+    'task_in_review',
+    'chat_decision_pending',
+    'question_blocking',
+    'question_open',
+    'catalog_approval_needed',
+    'mapping_proposed',
+    'deviation_approval_needed',
+    'deviation_overdue',
+    'deviation_due',
+    'threads_open',
+  ]),
+  why: z.string().describe('Why the item waits for me (English sentence)'),
+  project: z.string().nullable(),
+  catalog: z.string().nullable(),
+  key: z.string(),
+  title: z.string(),
+  since: ts,
+  facts: o({
+    by: z.string().nullable(),
+    approvals: z.number().int().nullable(),
+    requiredApprovals: z.number().int().nullable(),
+    deadline: z.string().nullable(),
+    count: z.number().int().nullable(),
+  }),
+  target: o({
+    project: z.string().nullable(),
+    spec: z.string().nullable(),
+    revision: z.number().int().nullable(),
+    decision: z.string().nullable(),
+    task: z.string().nullable(),
+    question: z.string().nullable(),
+    catalog: z.string().nullable(),
+    control: z.string().nullable(),
+    chatDecision: z.string().nullable(),
+  }).describe('Where the item is handled; unused fields are null'),
+});
+const inboxCounts = o(
+  Object.fromEntries(INBOX_KINDS.map((k) => [k, z.number().int()])) as Record<
+    (typeof INBOX_KINDS)[number],
+    z.ZodNumber
+  >,
+);
+export const inboxCount = o({
+  total: z.number().int(),
+  counts: inboxCounts,
+  byProject: z.record(z.string(), z.number().int()).describe('Items per project key'),
+});
+export const inboxView = o({
+  total: z.number().int(),
+  counts: inboxCounts,
+  byProject: z.record(z.string(), z.number().int()).describe('Items per project key'),
+  items: z.array(inboxItem),
+  truncated: z.array(inboxKind).describe('Kinds with more items than returned (50 per kind)'),
+});
+
 export const commentView = o({
   id: z.string(),
   threadId: z.string(),
@@ -732,6 +799,9 @@ const checks: true[] = [
   true as Same<typeof externalRefView, ExternalRefView>,
   true as Same<typeof reviewView, ReviewView>,
   true as Same<typeof myReviewItem, MyReviewItem>,
+  true as Same<typeof inboxItem, InboxItem>,
+  true as Same<typeof inboxView, InboxView>,
+  true as Same<typeof inboxCount, InboxCount>,
   true as Same<typeof commentView, CommentView>,
   true as Same<typeof commentThreadView, CommentThreadView>,
   true as Same<typeof questionView, QuestionView>,
