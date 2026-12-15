@@ -2,6 +2,7 @@
 export * from './config.ts';
 export * from './db/index.ts';
 export * from './errors.ts';
+export * from './rate-limit.ts';
 export * from './actor.ts';
 export * from './permissions.ts';
 export * from './model.ts';
@@ -54,5 +55,5 @@ export {
   signWebhook,
   type IntegrationSettings,
 } from './integrations/secrets.ts';
-export { isBlockedAddress, webhookUrlProblem } from './integrations/http.ts';
+export { isBlockedAddress, outboundHostAllowed, webhookUrlProblem } from './integrations/http.ts';
 export { parseInput } from './services/input.ts';

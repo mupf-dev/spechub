@@ -70,11 +70,68 @@ const schema = z.object({
   DEVIATION_CHECK_INTERVAL_MS: z.coerce.number().int().min(0).default(3_600_000),
   /** How often the server looks for due catalog update sources (REQ-2.8; 0 disables the job). */
   CATALOG_UPDATE_INTERVAL_MS: z.coerce.number().int().min(0).default(3_600_000),
+  /**
+   * Owner connection for migrations (REQ-1.35). When set, migrations and grants run with it and
+   * DATABASE_URL is the runtime role (DML only). Unset: DATABASE_URL does both (warning).
+   */
+  MIGRATION_DATABASE_URL: z
+    .string()
+    .optional()
+    .transform((v) => v || undefined),
+  /**
+   * Proxies whose X-Forwarded-* headers are trusted (REQ-1.35): unset/`false` (default, the
+   * socket address counts), a hop count (`1`), or a comma list of IPs/CIDRs. `true` trusts every
+   * peer and is only safe when the app is reachable through the proxy alone.
+   */
+  TRUST_PROXY: z
+    .string()
+    .optional()
+    .transform((v, ctx): boolean | number | string[] => {
+      const s = (v ?? '').trim().toLowerCase();
+      if (s === '' || s === 'false') return false;
+      if (s === 'true') return true;
+      if (/^\d+$/.test(s)) return Number(s);
+      const list = s
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const ipish = /^[0-9a-f:.]+(\/\d{1,3})?$/;
+      const named = new Set(['loopback', 'linklocal', 'uniquelocal']);
+      for (const p of list) {
+        if (!ipish.test(p) && !named.has(p)) {
+          ctx.addIssue({ code: 'custom', message: `TRUST_PROXY: invalid entry ${p}` });
+          return z.NEVER;
+        }
+      }
+      return list;
+    }),
   /** Requests per window and client IP on /auth/* (0 disables the limit). */
   RATE_LIMIT_AUTH_MAX: z.coerce.number().int().min(0).default(30),
-  /** Writes per window and agent token on /api/v1 (0 disables the limit). */
+  /** Reads (GET/HEAD) per window and actor on /api (REQ-1.36; 0 disables the limit). */
+  RATE_LIMIT_READ_MAX: z.coerce.number().int().min(0).default(1200),
+  /** Writes per window and actor on /api (session, agent token, API key; 0 disables). */
   RATE_LIMIT_WRITE_MAX: z.coerce.number().int().min(0).default(300),
+  /**
+   * Expensive operations per window and actor (REQ-1.36): exports, search, context bundles,
+   * bulk proposal decisions, OSCAL import, audit verification; REST and MCP (0 disables).
+   */
+  RATE_LIMIT_EXPENSIVE_MAX: z.coerce.number().int().min(0).default(60),
+  /** MCP requests per window and agent token (0 disables the limit). */
+  RATE_LIMIT_MCP_MAX: z.coerce.number().int().min(0).default(600),
   RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
+  /**
+   * Outgoing requests (webhooks, catalog update sources) only to these hosts (REQ-1.36):
+   * comma list of host names, `*.example.com` for subdomains. Empty: any public host.
+   */
+  OUTBOUND_ALLOWED_HOSTS: z
+    .string()
+    .optional()
+    .transform((v) =>
+      (v ?? '')
+        .split(',')
+        .map((h) => h.trim().toLowerCase())
+        .filter(Boolean),
+    ),
   /** Comma-separated Host names the MCP server accepts (DNS rebinding protection); empty: any. */
   MCP_ALLOWED_HOSTS: z
     .string()

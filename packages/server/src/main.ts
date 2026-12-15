@@ -5,7 +5,7 @@ import {
   createSetupTokenIfNeeded,
   ensureDefaultWorkspace,
   loadConfig,
-  migrateToLatest,
+  migrateDatabase,
   seedDefaultWorkingAgreement,
   startDeviationJob,
   startOutboxWorker,
@@ -34,8 +34,9 @@ async function main(): Promise<void> {
   const db = createDb(config.DATABASE_URL);
   const app = await buildApp(config, db);
   try {
-    const applied = await migrateToLatest(db);
-    app.log.info({ applied }, 'migrations up to date');
+    // REQ-1.35: migrations with the owner role (MIGRATION_DATABASE_URL), runtime role DML only.
+    const { applied, role } = await migrateDatabase(config, db, (msg) => app.log.warn(msg));
+    app.log.info({ applied, runtimeRole: role }, 'migrations up to date');
     await ensureDefaultWorkspace(db);
     // Existing installations get the default working agreement once (never overwritten).
     await seedDefaultWorkingAgreement(db);

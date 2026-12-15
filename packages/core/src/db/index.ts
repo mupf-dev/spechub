@@ -71,5 +71,6 @@ export async function isReady(db: Db): Promise<boolean> {
   }
 }
 
+export * from './roles.ts';
 export type { Database } from './types.ts';
 export * from './types.ts';

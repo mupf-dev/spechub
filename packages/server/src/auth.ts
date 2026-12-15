@@ -30,7 +30,10 @@ import { z } from 'zod';
 import { problem, sendProblem } from './problem.ts';
 import { actorRef, pathOf, securityEvent } from './security-events.ts';
 
+/** Session cookie over http; also still read on https during the transition to the prefix. */
 export const SESSION_COOKIE = 'spechub_session';
+/** Session cookie over https (REQ-1.35): `__Host-` binds it to this host, Secure, Path=/. */
+export const SESSION_COOKIE_HOST = '__Host-spechub_session';
 const OIDC_COOKIE = 'spechub_oidc';
 const OIDC_COOKIE_MAX_AGE_S = 600;
 export const DEV_LOGIN_ISSUER = 'dev-login';
@@ -106,9 +109,18 @@ export function bearerResolver(db: Db): AuthResolver {
 
 const isSecure = (config: Config) => config.PUBLIC_URL.startsWith('https:');
 
+/** Name of the session cookie the server sets: `__Host-spechub_session` on https. */
+export const sessionCookieName = (config: Config) =>
+  isSecure(config) ? SESSION_COOKIE_HOST : SESSION_COOKIE;
+
+/** Session token from the request: the current cookie name first, then the legacy name. */
+export function sessionToken(req: FastifyRequest, config: Config): string | undefined {
+  return req.cookies[sessionCookieName(config)] || req.cookies[SESSION_COOKIE] || undefined;
+}
+
 export function sessionResolver(config: Config, db: Db): AuthResolver {
   return async (req) => {
-    const token = req.cookies[SESSION_COOKIE];
+    const token = sessionToken(req, config);
     if (!token) return null;
     const actor = await resolveSession(db, token, config.SESSION_IDLE_MINUTES);
     return actor ? { actor, via: 'session', sessionToken: token } : null;
@@ -169,13 +181,17 @@ function setSessionCookie(
   token: string,
   expiresAt: Date,
 ): void {
-  reply.setCookie(SESSION_COOKIE, token, {
+  reply.setCookie(sessionCookieName(config), token, {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
     secure: isSecure(config),
     expires: expiresAt,
   });
+  // Transition to the __Host- prefix: drop a session cookie still set under the old name.
+  if (isSecure(config) && reply.request.cookies[SESSION_COOKIE]) {
+    reply.clearCookie(SESSION_COOKIE, { path: '/', httpOnly: true, sameSite: 'lax', secure: true });
+  }
 }
 
 async function userView(db: Db, userId: string) {
@@ -446,14 +462,16 @@ export function registerAuthRoutes(
     '/auth/logout',
     { schema: { tags, summary: 'End the session', body: emptyBody } },
     async (req, reply) => {
-      const token = req.cookies[SESSION_COOKIE];
+      const token = sessionToken(req, config);
       if (token) await deleteSession(db, token);
-      reply.clearCookie(SESSION_COOKIE, {
-        path: '/',
-        httpOnly: true,
-        sameSite: 'lax',
-        secure: isSecure(config),
-      });
+      for (const name of new Set([sessionCookieName(config), SESSION_COOKIE])) {
+        reply.clearCookie(name, {
+          path: '/',
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: isSecure(config),
+        });
+      }
       return reply.code(204).send();
     },
   );
