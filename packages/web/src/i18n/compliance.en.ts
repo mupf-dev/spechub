@@ -8,11 +8,6 @@ export const complianceEn: Record<keyof typeof complianceDe, string> = {
   'context.controls': '{n} controls in the context',
   'context.controlsSplit': '({mapped} via requirements, {project} project-wide)',
   'chat.action.deviation.approve': 'Approve deviation',
-  'webhooks.event.catalog.revision.approved': 'Catalog revision approved (upgrade available)',
-  'webhooks.event.catalog.update_available': 'Catalog update available from its source',
-  'webhooks.event.compliance.deviation_due': 'Deviation deadline approaching',
-  'webhooks.event.compliance.deviation_overdue': 'Deviation overdue',
-  'webhooks.event.compliance.applicability_proposed': 'Control mapping proposed',
 
   'compliance.cov.unmapped': 'Unmapped',
   'compliance.cov.not_applicable': 'Not applicable',
@@ -242,5 +237,5 @@ export const complianceEn: Record<keyof typeof complianceDe, string> = {
   'compliance.settings.approval.both': 'Both (four eyes)',
   'compliance.settings.reminderDays': 'Reminder (days before the deadline)',
   'compliance.settings.reminderHelp':
-    '1–180 days; then the event “Deviation deadline approaching” goes to webhooks.',
+    '1–180 days; then the event “Deviation due soon” goes to webhooks.',
 };

@@ -1,0 +1,15 @@
+{
+  "key": "BFSG",
+  "title": "Barrierefreiheitsstärkungsgesetz (BFSG)",
+  "description": "Gesetz zur Umsetzung der Richtlinie (EU) 2019/882 über die Barrierefreiheitsanforderungen für Produkte und Dienstleistungen: 10 Abschnitte als Gruppen, alle Paragrafen (§§ 1–38 einschließlich 5a, 5b) und die Anlagen 1–4 mit ihrem Text, konsolidierte Fassung von gesetze-im-internet.de. Die technischen Anforderungen stehen in der Verordnung BFSGV.",
+  "language": "de",
+  "source": {
+    "publisher": "Bundesministerium der Justiz und für Verbraucherschutz und Bundesamt für Justiz (gesetze-im-internet.de)",
+    "url": "https://www.gesetze-im-internet.de/bfsg/",
+    "edition": "BGBl. I 2021, 2970; zuletzt geändert durch Art. 32 G v. 6.5.2024 I Nr. 149",
+    "publishedAt": "2021-07-16",
+    "licence": "Amtliches Werk nach § 5 Abs. 1 UrhG (Gesetz), kein urheberrechtlicher Schutz",
+    "attribution": "Barrierefreiheitsstärkungsgesetz vom 16. Juli 2021 (BGBl. I S. 2970), zuletzt geändert durch Artikel 32 des Gesetzes vom 6. Mai 2024 (BGBl. 2024 I Nr. 149). Quelle: gesetze-im-internet.de, ein Angebot des Bundesministeriums der Justiz und für Verbraucherschutz und des Bundesamts für Justiz. Nichtamtliche konsolidierte Fassung; maßgeblich ist allein die im Bundesgesetzblatt verkündete Fassung. Layout nach OSCAL/Markdown umgewandelt durch SpecHub.",
+    "textRestricted": false
+  }
+}

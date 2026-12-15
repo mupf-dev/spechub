@@ -9,12 +9,6 @@ export const complianceDe = {
   'context.controls': '{n} Controls im Kontext',
   'context.controlsSplit': '({mapped} über Anforderungen, {project} projektweit)',
   'chat.action.deviation.approve': 'Abweichung freigeben',
-  'webhooks.event.catalog.revision.approved':
-    'Katalog-Revision freigegeben (Aktualisierung möglich)',
-  'webhooks.event.catalog.update_available': 'Katalog-Aktualisierung aus der Quelle verfügbar',
-  'webhooks.event.compliance.deviation_due': 'Frist einer Abweichung naht',
-  'webhooks.event.compliance.deviation_overdue': 'Abweichung überfällig',
-  'webhooks.event.compliance.applicability_proposed': 'Zuordnung eines Controls vorgeschlagen',
 
   // Labels
   'compliance.cov.unmapped': 'Nicht zugeordnet',
@@ -258,5 +252,5 @@ export const complianceDe = {
   'compliance.settings.approval.both': 'Beide (vier Augen)',
   'compliance.settings.reminderDays': 'Erinnerung (Tage vor der Frist)',
   'compliance.settings.reminderHelp':
-    '1–180 Tage; dann geht das Ereignis „Frist einer Abweichung naht“ an Webhooks.',
+    '1–180 Tage; dann geht das Ereignis „Abweichung läuft bald ab“ an Webhooks.',
 } satisfies Record<string, string>;

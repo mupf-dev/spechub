@@ -15,6 +15,11 @@ and gets a draft revision 1 to review and approve.
 | `BSIGSPP`   | BSI Anwenderkatalog Grundschutz++            | CC BY-SA 4.0                                |
 | `EUAIACT`   | Regulation (EU) 2024/1689, English           | EU legislation, Decision 2011/833/EU        |
 | `EUAIACTDE` | Verordnung (EU) 2024/1689, German            | EU legislation, Decision 2011/833/EU        |
+| `WCAG22`    | WCAG 2.2, W3C Recommendation 12 Dec 2024     | W3C Document License (2023)                 |
+| `BFSG`      | Barrierefreiheitsstärkungsgesetz             | Amtliches Werk, § 5 Abs. 1 UrhG             |
+| `BFSGV`     | Verordnung zum BFSG                          | Amtliches Werk, § 5 Abs. 1 UrhG             |
+| `BITV20`    | Barrierefreie-Informationstechnik-Verordnung | Amtliches Werk, § 5 Abs. 1 UrhG             |
+| `OWASPSCP`  | OWASP Secure Coding Practices (stable-en)    | CC BY-SA 4.0                                |
 
 No ISO/IEC content is shipped: the ISO 27001/42001 skeletons stay blocked until the legal
 check required by ADR-19.

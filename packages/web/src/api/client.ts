@@ -6,12 +6,19 @@ import type {
   CatalogCommentView,
   CatalogDiff,
   CatalogEdit,
+  CatalogExportFormat,
+  CatalogImportInput,
+  CatalogImportPreview,
   CatalogInput,
   CatalogKind,
   CatalogRevisionSummary,
   CatalogRevisionView,
   CatalogSummary,
+  CatalogTemplateView,
   CatalogUpdate,
+  CatalogUpdateCheck,
+  CatalogUpdateSource,
+  CatalogUpdateSourceInput,
   CatalogView,
   ControlView,
   WhoAmI,
@@ -614,6 +621,61 @@ export const api = {
   createCatalog: (input: CatalogInput) =>
     request<CatalogView>('/api/v1/catalogs', { method: 'POST', body: input }),
   catalog: (catalog: string) => request<CatalogView>(CAT(catalog)),
+  catalogTemplates: async () =>
+    items(
+      await request<Page<CatalogTemplateView> | CatalogTemplateView[]>(
+        '/api/v1/catalogs/templates',
+      ),
+    ),
+  /** Creates the catalog with a draft revision 1 (`CONFLICT` if the key exists). */
+  installCatalogTemplate: (template: string, catalog?: string) =>
+    request<CatalogRevisionView>(`/api/v1/catalogs/templates/${enc(template)}/install`, {
+      method: 'POST',
+      body: catalog ? { catalog } : {},
+    }),
+  /** OSCAL JSON as text: the server parses it, the browser does not build a second copy. */
+  previewCatalogImport: (oscal: string, catalog?: string) =>
+    request<CatalogImportPreview>('/api/v1/catalogs/import/preview', {
+      method: 'POST',
+      body: catalog ? { catalog, oscal } : { oscal },
+    }),
+  importCatalog: (input: CatalogImportInput) =>
+    request<CatalogRevisionView>('/api/v1/catalogs/import', { method: 'POST', body: input }),
+  setCatalogUpdateSource: (catalog: string, input: CatalogUpdateSourceInput) =>
+    request<CatalogUpdateSource>(`${CAT(catalog)}/update-source`, { method: 'PUT', body: input }),
+  removeCatalogUpdateSource: (catalog: string) =>
+    request<void>(`${CAT(catalog)}/update-source`, { method: 'DELETE' }),
+  checkCatalogUpdate: (catalog: string) =>
+    request<CatalogUpdateCheck>(`${CAT(catalog)}/update-source/check`, { method: 'POST' }),
+  catalogExportUrl: (
+    catalog: string,
+    n: number | 'approved' | 'latest',
+    format: CatalogExportFormat,
+    asTemplate = false,
+  ) =>
+    `${CREV(catalog, n)}/export${queryString({ format, asTemplate: asTemplate ? 'true' : undefined })}`,
+  /** Fetches an export as a file; errors (e.g. `CONFLICT` for licensed text) as `ApiError`. */
+  downloadCatalogExport: async (
+    catalog: string,
+    n: number | 'approved' | 'latest',
+    format: CatalogExportFormat,
+    asTemplate = false,
+  ): Promise<{ blob: Blob; filename: string | null }> => {
+    let res: Response;
+    try {
+      res = await fetch(api.catalogExportUrl(catalog, n, format, asTemplate), {
+        credentials: 'same-origin',
+        headers: { Accept: format === 'markdown' ? 'text/markdown' : 'application/json' },
+      });
+    } catch {
+      throw new ApiError(0, { code: 'NETWORK', title: 'Network error' });
+    }
+    if (!res.ok) throw new ApiError(res.status, await readProblem(res));
+    return {
+      blob: await res.blob(),
+      filename: filenameFromDisposition(res.headers.get('Content-Disposition')),
+    };
+  },
   updateCatalog: (catalog: string, input: CatalogUpdate, version: number) =>
     request<CatalogView>(CAT(catalog), { method: 'PATCH', body: input, ifMatch: version }),
   catalogHistory: async (catalog: string) =>
@@ -688,6 +750,12 @@ export const api = {
       method: 'DELETE',
     }),
 };
+
+/** `attachment; filename="X"` → `X` (quoted or bare); null when absent. */
+export function filenameFromDisposition(header: string | null): string | null {
+  const m = header ? /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header) : null;
+  return m?.[1] ? decodeURIComponent(m[1].trim()) : null;
+}
 
 /** List endpoints may answer `{ items, nextCursor }` or a bare array; accept both. */
 function items<T>(res: Page<T> | T[]): T[] {

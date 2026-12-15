@@ -410,6 +410,38 @@ fromRevision, toRevision, before, after }` (spec approval: one `applicability.ma
   `approve_deviation*` names the humans who approve deviations. `HUMAN_APPROVAL_REQUIRED`
   comes from the core/REST path.
 
+### Notes from the implementation of T-7.13 part 2 (agent D2, MCP)
+
+- `list_controls` has two modes. With `project` (project scope suffices): `listControls` of
+  core plus the project's subscriptions (`catalog`, `revision`, `latestApproved`,
+  `upgradeAvailable`, `controlCount`); each control carries `status` (coverage), `stale`,
+  `applicability` (`status`, `scope`, `requirements`, `justification`, `decision`,
+  `deviation { owner, deadline, state, followUpTask, approvedBy }` only while the status is
+  `deviation`, `staleChanges` only when stale, `version`), `tasks` and `openProposals` (a
+  count, not the proposals). Filters as REST (`catalog`, `status`, `requirement`, `stale`,
+  `scope`), paging `offset`/`limit`. Catalog-only arguments (`revision`, `include_drafts`,
+  `group`, `include_withdrawn`) with `project`, project filters without it, or neither
+  `project` nor `catalog` → `VALIDATION_FAILED` with a hint.
+- `get_control` with `project` passes no revision by default (the subscribed one) and returns
+  the `ControlView` with `project: ProjectControlInfo` (incl. open proposals). Extra leading
+  texts: the deviation is proposed and not approved; the read revision differs from the
+  subscribed one. Unknown or unselected controls need catalog read access (core: `FORBIDDEN`).
+- `propose_mapping` (`project`, `catalog`, `control`, `status`, `scope?`, `requirements?`,
+  `justification?`, `decision?`, `deviation?`, `note` required). `deviation.ownerEmail` is
+  accepted instead of `owner` and resolved against the project members (MCP layer, agents
+  have no user ids). The first text states that nothing changed, the current coverage status
+  ("stays unmapped"), that a maintainer accepts it in SpecHub, that a deviation still needs its
+  approval, and to tell the human.
+- `record_human_decision` documents `deviation.approve` (project, target `{catalog, control}`);
+  core already handles the action including `deviationApproval`.
+- New tool `list_catalogs` (`kind?`): `listCatalogs` (catalogs readable through the catalog
+  scope) with `key`, `title`, `description`, `kind`, `source`, `latestApproved`, `openDrafts`,
+  `myScope`; an empty result explains catalog scopes and `list_controls` with `project`.
+- Unknown-tool hints: `approve_deviation*` additionally names `propose_mapping` and, when the
+  project allows chat decisions (`chatDecisions` ≠ `off`, agent scope `propose`),
+  `record_human_decision` with `deviation.approve`; `accept_mapping*` / `*proposal*` /
+  `*applicab*` approve-like names point to the maintainers and `propose_mapping`.
+
 ## Test plan
 
 - Unit (core, no DB): `catalogEditsSchema`, catalog diff incl. `altId` rename, coverage status

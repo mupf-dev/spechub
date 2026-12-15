@@ -1,0 +1,15 @@
+{
+  "key": "WCAG22",
+  "title": "WCAG 2.2 (W3C Recommendation)",
+  "description": "Web Content Accessibility Guidelines (WCAG) 2.2: the 4 principles and 13 guidelines as groups and all success criteria as controls with their normative text and conformance level (A, AA, AAA); 4.1.1 Parsing is withdrawn. Notes and informative material are not included.",
+  "language": "en",
+  "source": {
+    "publisher": "World Wide Web Consortium (W3C), Accessibility Guidelines Working Group",
+    "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+    "edition": "W3C Recommendation 12 December 2024",
+    "publishedAt": "2024-12-12",
+    "licence": "W3C Document License (2023), https://www.w3.org/copyright/document-license-2023/",
+    "attribution": "Copyright © 2020-2024 World Wide Web Consortium. W3C® liability, trademark and document use rules apply. Web Content Accessibility Guidelines (WCAG) 2.2, W3C Recommendation 12 December 2024, https://www.w3.org/TR/2024/REC-WCAG22-20241212/ (latest version: https://www.w3.org/TR/WCAG22/). Copyright © 2023 W3C®. This software or document includes material copied from or derived from Web Content Accessibility Guidelines (WCAG) 2.2 (https://www.w3.org/TR/WCAG22/). Normative text only, wording unchanged, layout converted to OSCAL/Markdown by SpecHub.",
+    "textRestricted": false
+  }
+}

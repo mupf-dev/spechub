@@ -3,7 +3,9 @@ import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import {
+  acceptMappingProposal,
   approveCatalogRevision,
+  approveDeviation,
   approveRevision,
   confirmChatDecision,
   createAgent,
@@ -16,6 +18,7 @@ import {
   createSpec,
   createTask,
   getCatalogRevision,
+  getComplianceCoverage,
   getControl,
   getProject,
   getSpec,
@@ -25,10 +28,12 @@ import {
   listChatDecisions,
   revokeCatalogMandate,
   setAgentCatalogScope,
+  setApplicability,
   setMember,
   setWorkspaceRole,
   submitCatalogRevision,
   submitRevision,
+  subscribe,
   updateProject,
   updateWorkspaceSettings,
   upsertOidcUser,
@@ -973,6 +978,499 @@ describe('compliance catalogs (REQ-2.16, REQ-2.2, REQ-2.15)', () => {
       { revision: n, control: { statement: 'Rules for cryptography, reviewed yearly.' } },
     );
     await revokeCatalogMandate(ctx(cm), m.id);
+    await c.close();
+  });
+});
+
+describe('project compliance (REQ-2.16, REQ-2.10, REQ-2.12, REQ-2.13, REQ-2.15)', () => {
+  let cm: HumanActor; // compliance manager, catalog author
+  let cm2: HumanActor; // compliance manager, approver
+  let cat: string;
+  let dev: { id: string; token: string; tokenId: string }; // project scope propose, no catalog scope
+  let carlEmail: string;
+  const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const ids = (controls: { id: string }[]) => controls.map((x) => x.id);
+
+  beforeAll(async () => {
+    const admin = await human('Walter', true);
+    [cm, cm2] = await Promise.all([human('Cora'), human('Cleo')]);
+    await setWorkspaceRole(ctx(admin), cm.userId, 'compliance_manager', true);
+    await setWorkspaceRole(ctx(admin), cm2.userId, 'compliance_manager', true);
+    cat = `P${randomBytes(4).toString('hex').toUpperCase()}`;
+    await createCatalog(ctx(cm), {
+      key: cat,
+      title: 'Project controls',
+      kind: 'internal',
+      source: { publisher: 'Security team', licence: 'internal' },
+    });
+    const r = await createCatalogRevision(ctx(cm), cat, {
+      document: {
+        metadata: { title: 'Project controls', version: '1' },
+        groups: [
+          {
+            id: 'ORG',
+            title: 'Organisation',
+            controls: [{ id: 'ORG.1', title: 'Hosting', statement: 'Host on the company forge.' }],
+          },
+          {
+            id: 'A',
+            title: 'Application',
+            controls: [
+              { id: 'A.1', title: 'Encryption', statement: 'Encrypt card data at rest.' },
+              { id: 'A.2', title: 'Patching', statement: 'Patch within 30 days.' },
+              { id: 'A.3', title: 'Printing', statement: 'Printed copies are shredded.' },
+            ],
+          },
+        ],
+      },
+    });
+    await submitCatalogRevision(ctx(cm), cat, 1, r.version);
+    await approveCatalogRevision(ctx(cm2), cat, 1, r.version + 1);
+    await subscribe(ctx(bob), key, { catalog: cat, revision: 1 });
+    await setApplicability(ctx(bob), key, cat, 'ORG.1', { status: 'applicable', scope: 'project' });
+    await setApplicability(ctx(bob), key, cat, 'A.1', {
+      status: 'applicable',
+      requirements: ['REQ-1.1'],
+    });
+    await setApplicability(ctx(bob), key, cat, 'A.2', {
+      status: 'deviation',
+      justification: 'Vendor fix pending.',
+      deviation: { owner: carl.userId, deadline: inDays(100) },
+    });
+    dev = await agentToken('compliance-bot', 'propose');
+    carlEmail = (
+      await db
+        .selectFrom('users')
+        .select('email')
+        .where('id', '=', carl.userId)
+        .executeTakeFirstOrThrow()
+    ).email!;
+  });
+
+  it('list_controls with project: subscribed controls with applicability, filters and paging (project scope only)', async () => {
+    const c = await connect(dev.token);
+    const l = await ok(c, 'list_controls', { project: key });
+    expect(l.texts).toHaveLength(1);
+    expect(l.data).toMatchObject({
+      project: key,
+      subscriptions: [
+        { catalog: cat, revision: 1, latestApproved: 1, upgradeAvailable: false, controlCount: 4 },
+      ],
+      total: 4,
+      nextOffset: null,
+    });
+    const byId = Object.fromEntries(
+      (l.data.controls as { id: string }[]).map((x) => [x.id, x]),
+    ) as Record<string, unknown>;
+    expect(byId['ORG.1']).toMatchObject({
+      catalog: cat,
+      revision: 1,
+      status: 'project_wide',
+      stale: false,
+      applicability: { status: 'applicable', scope: 'project', requirements: [] },
+    });
+    expect(byId['A.1']).toMatchObject({
+      status: 'covered',
+      applicability: { status: 'applicable', scope: 'requirements', requirements: ['REQ-1.1'] },
+      tasks: expect.arrayContaining(['TASK-1']),
+    });
+    expect(byId['A.2']).toMatchObject({
+      status: 'proposed_deviation',
+      applicability: {
+        status: 'deviation',
+        justification: 'Vendor fix pending.',
+        deviation: {
+          owner: { userId: carl.userId, label: 'Carl' },
+          deadline: inDays(100),
+          state: 'proposed',
+          approvedBy: [],
+        },
+      },
+    });
+    expect(byId['A.3']).toMatchObject({ status: 'unmapped', applicability: null });
+    expect(byId['A.3']).not.toHaveProperty('statement');
+
+    expect(
+      ids((await ok(c, 'list_controls', { project: key, status: ['unmapped'] })).data.controls),
+    ).toEqual(['A.3']);
+    expect(
+      ids((await ok(c, 'list_controls', { project: key, requirement: 'REQ-1.1' })).data.controls),
+    ).toEqual(['A.1']);
+    expect(
+      ids((await ok(c, 'list_controls', { project: key, scope: 'project' })).data.controls),
+    ).toEqual(['ORG.1']);
+    const paged = await ok(c, 'list_controls', { project: key, catalog: cat, offset: 1, limit: 2 });
+    expect(paged.data).toMatchObject({ total: 4, offset: 1, nextOffset: 3 });
+    expect(paged.data.controls).toHaveLength(2);
+
+    await fails(c, 'list_controls', { project: key, catalog: 'NOPE' }, 'NOT_FOUND');
+    await fails(c, 'list_controls', { project: key, group: 'A' }, 'VALIDATION_FAILED');
+    await fails(c, 'list_controls', { catalog: cat, status: ['unmapped'] }, 'VALIDATION_FAILED');
+    const none = await fails(c, 'list_controls', {}, 'VALIDATION_FAILED');
+    expect(none.hint).toMatch(/list_catalogs/);
+    // The catalog outline needs a catalog scope; the project view does not.
+    await fails(c, 'list_controls', { catalog: cat }, 'FORBIDDEN');
+    await c.close();
+    // Read agents read the project view as well.
+    const r = await connect(readToken);
+    expect((await ok(r, 'list_controls', { project: key })).data.total).toBe(4);
+    await r.close();
+  });
+
+  it('get_control with project: subscribed text plus applicability, mappings, deviation and open proposals', async () => {
+    const c = await connect(dev.token);
+    const g = await ok(c, 'get_control', { project: key, catalog: cat, control: 'A.2' });
+    expect(g.texts[0]).toMatch(/proposed, NOT APPROVED: the control applies/);
+    expect(g.data).toMatchObject({
+      approved: true,
+      catalog: cat,
+      revision: 1,
+      source: { publisher: 'Security team', licence: 'internal' },
+      control: { id: 'A.2', statement: 'Patch within 30 days.' },
+      project: {
+        key,
+        subscribedRevision: 1,
+        subscribed: true,
+        status: 'proposed_deviation',
+        applicability: { status: 'deviation', deviation: { state: 'proposed' } },
+        proposals: [],
+      },
+    });
+    const m = await ok(c, 'get_control', { project: key, catalog: cat, control: 'A.1' });
+    expect(m.texts).toHaveLength(1);
+    expect(m.data.project).toMatchObject({
+      status: 'covered',
+      applicability: { requirements: ['REQ-1.1'] },
+      tasks: expect.arrayContaining(['TASK-1']),
+    });
+    // Without project (or with another revision) a catalog scope is needed.
+    await fails(c, 'get_control', { catalog: cat, control: 'A.1' }, 'FORBIDDEN');
+    // Controls outside the subscription (or unknown ones) need catalog read access as well.
+    await fails(c, 'get_control', { project: key, catalog: cat, control: 'A.9' }, 'FORBIDDEN');
+    await c.close();
+  });
+
+  it('AC-2.16.2: propose_mapping creates a proposal; the control stays unmapped until a human accepts it', async () => {
+    const c = await connect(dev.token);
+    const p = await ok(c, 'propose_mapping', {
+      project: key,
+      catalog: cat,
+      control: 'A.3',
+      status: 'not_applicable',
+      justification: 'Nothing is printed.',
+      note: 'The product has no print feature.',
+    });
+    expect(p.texts[0]).toMatch(
+      /OPEN, NOT a decision.*stays "unmapped" in coverage until a maintainer accepts.*Tell the human/,
+    );
+    expect(p.data).toMatchObject({
+      project: key,
+      catalog: cat,
+      control: 'A.3',
+      state: 'open',
+      proposed: { status: 'not_applicable', justification: 'Nothing is printed.' },
+      note: 'The product has no print feature.',
+      proposedByKind: 'agent',
+      proposedById: dev.id,
+    });
+    const l = await ok(c, 'list_controls', { project: key, status: ['unmapped'] });
+    expect(l.data.controls).toEqual([
+      expect.objectContaining({
+        id: 'A.3',
+        status: 'unmapped',
+        applicability: null,
+        openProposals: 1,
+      }),
+    ]);
+    expect((await getComplianceCoverage(ctx(bob), key)).summary.unmapped).toBe(1);
+    const g = await ok(c, 'get_control', { project: key, catalog: cat, control: 'A.3' });
+    expect(g.data.project).toMatchObject({
+      status: 'unmapped',
+      proposals: [{ id: p.data.id, state: 'open' }],
+    });
+
+    // Validation: rules of the decision apply to proposals (AC-2.13.1), note is required.
+    const v = await fails(
+      c,
+      'propose_mapping',
+      {
+        project: key,
+        catalog: cat,
+        control: 'A.3',
+        status: 'deviation',
+        justification: 'Later.',
+        note: 'x',
+      },
+      'VALIDATION_FAILED',
+    );
+    expect(JSON.stringify(v)).toMatch(/deviation\.owner/);
+    await fails(
+      c,
+      'propose_mapping',
+      { project: key, catalog: cat, control: 'A.3', status: 'not_applicable', note: 'x' },
+      'VALIDATION_FAILED',
+    );
+    await fails(
+      c,
+      'propose_mapping',
+      { project: key, catalog: cat, control: 'A.3', status: 'applicable', scope: 'project' },
+      'VALIDATION_FAILED',
+    );
+    await fails(
+      c,
+      'propose_mapping',
+      {
+        project: key,
+        catalog: cat,
+        control: 'A.3',
+        status: 'applicable',
+        requirements: ['REQ-9.9'],
+        note: 'x',
+      },
+      'VALIDATION_FAILED',
+    );
+    // Deviation owner by e-mail (must be a project member).
+    const d = await ok(c, 'propose_mapping', {
+      project: key,
+      catalog: cat,
+      control: 'A.1',
+      status: 'deviation',
+      requirements: ['REQ-1.1'],
+      justification: 'Key management arrives in Q3.',
+      deviation: { ownerEmail: carlEmail.toUpperCase(), deadline: inDays(60) },
+      note: 'Encryption at rest is not ready yet.',
+    });
+    expect(d.texts[0]).toMatch(
+      /deviation until .*stays "covered".*takes effect only when the humans/,
+    );
+    expect(d.data.proposed.deviation).toMatchObject({ owner: carl.userId, deadline: inDays(60) });
+    await fails(
+      c,
+      'propose_mapping',
+      {
+        project: key,
+        catalog: cat,
+        control: 'A.1',
+        status: 'deviation',
+        justification: 'x',
+        deviation: {
+          ownerEmail: cm.displayName.toLowerCase() + '@nowhere.test',
+          deadline: inDays(60),
+        },
+        note: 'x',
+      },
+      'VALIDATION_FAILED',
+    );
+    await c.close();
+    // Read agents cannot propose.
+    const r = await connect(readToken);
+    await fails(
+      r,
+      'propose_mapping',
+      {
+        project: key,
+        catalog: cat,
+        control: 'A.3',
+        status: 'not_applicable',
+        justification: 'x',
+        note: 'x',
+      },
+      'SCOPE_INSUFFICIENT',
+    );
+    await r.close();
+
+    // The human accepts: now the decision exists.
+    await acceptMappingProposal(ctx(bob), key, p.data.id);
+    const c2 = await connect(dev.token);
+    const after = await ok(c2, 'list_controls', { project: key, catalog: cat });
+    expect(after.data.controls.find((x: { id: string }) => x.id === 'A.3')).toMatchObject({
+      status: 'not_applicable',
+      openProposals: 0,
+      applicability: { status: 'not_applicable', justification: 'Nothing is printed.' },
+    });
+    // The accept/approve attempt over MCP has no tool.
+    const acc = await fails(c2, 'accept_mapping_proposal', { project: key }, 'UNKNOWN_TOOL');
+    expect(acc.hint).toMatch(/maintainers only.*propose_mapping/);
+    await c2.close();
+  });
+
+  it('AC-2.10.1, AC-2.12.1: get_context_bundle over MCP lists mapped and project-wide controls with text', async () => {
+    const c = await connect(readToken);
+    const t1 = await ok(c, 'get_context_bundle', { project: key, task: 'TASK-1' });
+    const md = t1.data as string;
+    expect(md).toContain('## Controls');
+    expect(md).toContain(`### ${cat} A.1 – Encryption`);
+    expect(md).toContain(`Catalog ${cat}, revision 1`);
+    expect(md).toContain('Encrypt card data at rest.');
+    expect(md).toContain(`### Project-wide: ${cat} ORG.1 – Hosting`);
+    expect(md).not.toContain('A.3');
+    // AC-2.12.1: a task whose requirement maps to no control still gets project-wide controls.
+    const t2 = (await ok(c, 'get_context_bundle', { project: key, task: 'TASK-2' })).data as string;
+    expect(t2).toContain(
+      `### Project-wide: ${cat} ORG.1 – Hosting\n\nCatalog ${cat}, revision 1 · project-wide\n\nHost on the company forge.`,
+    );
+    expect(t2).not.toContain('Encrypt card data');
+    await c.close();
+  });
+
+  it('AC-2.13.3, REQ-2.15: agents never approve deviations; a chat decision is pending until the human confirms', async () => {
+    const agent: AgentActor = {
+      kind: 'agent',
+      agentId: dev.id,
+      tokenId: dev.tokenId,
+      displayName: 'compliance-bot',
+    };
+    const a2 = await getControl(ctx(bob), cat, 'A.2', { project: key });
+    const err = (await approveDeviation(
+      { db, actor: agent },
+      key,
+      cat,
+      'A.2',
+      a2.project!.applicability!.version,
+    ).catch((e: unknown) => e)) as { code?: string };
+    expect(err).toMatchObject({ code: 'HUMAN_APPROVAL_REQUIRED' });
+
+    const c = await connect(dev.token);
+    const { tools } = await c.listTools();
+    expect(tools.filter((t) => /approve|accept/.test(t.name))).toEqual([]);
+    const hint = await fails(
+      c,
+      'approve_deviation',
+      { project: key, catalog: cat },
+      'UNKNOWN_TOOL',
+    );
+    expect(hint.hint).toMatch(/Deviations are approved by humans only.*propose_mapping/);
+    expect(hint.hint).toMatch(
+      /record_human_decision \(action deviation\.approve, project, target \{catalog, control\}\).*confirms it in SpecHub/,
+    );
+    const args = {
+      project: key,
+      humanUserId: bob.userId,
+      action: 'deviation.approve',
+      target: { catalog: cat, control: 'A.2' },
+      quote: 'Ja, die Abweichung bei A.2 ist ok.',
+    };
+    // Carl (contributor, and the owner) may not approve the deviation.
+    await fails(c, 'record_human_decision', { ...args, humanUserId: carl.userId }, 'FORBIDDEN');
+    await fails(c, 'record_human_decision', { ...args, project: undefined }, 'VALIDATION_FAILED');
+    await fails(
+      c,
+      'record_human_decision',
+      { ...args, target: { catalog: cat, control: 'A.3' } },
+      'NOT_FOUND',
+    );
+    const r = await ok(c, 'record_human_decision', args);
+    expect(r.texts[0]).toMatch(/PENDING.*deviation\.approve on deviation of .* A\.2.*must confirm/);
+    expect(r.data).toMatchObject({
+      status: 'pending',
+      action: 'deviation.approve',
+      project: key,
+      target: { catalog: cat, control: 'A.2' },
+    });
+    // Pending: no effect yet.
+    expect(
+      (await ok(c, 'get_control', { project: key, catalog: cat, control: 'A.2' })).data.project
+        .status,
+    ).toBe('proposed_deviation');
+    await confirmChatDecision(ctx(bob), r.data.id);
+    const g = await ok(c, 'get_control', { project: key, catalog: cat, control: 'A.2' });
+    expect(g.data.project).toMatchObject({
+      status: 'deviation',
+      applicability: { deviation: { state: 'approved', approvedBy: ['Bob'] } },
+    });
+    await c.close();
+  });
+
+  it('REQ-2.15: delegation – a deviation approval is applied at once under a mandate (deviationApproval respected)', async () => {
+    const cur = await getControl(ctx(bob), cat, 'ORG.1', { project: key });
+    await setApplicability(
+      ctx(bob),
+      key,
+      cat,
+      'ORG.1',
+      {
+        status: 'deviation',
+        scope: 'project',
+        justification: 'Migration to the forge in progress.',
+        deviation: { owner: carl.userId, deadline: inDays(30) },
+      },
+      cur.project!.applicability!.version,
+    );
+    const p = await getProject(ctx(alice), key);
+    await updateProject(
+      ctx(alice),
+      key,
+      { approvalMode: 'solo', chatDecisions: 'delegation' },
+      p.version,
+    );
+    const c = await connect(dev.token);
+    const args = {
+      project: key,
+      humanUserId: bob.userId,
+      action: 'deviation.approve',
+      target: { catalog: cat, control: 'ORG.1' },
+      quote: 'Abweichung ORG.1 genehmigt.',
+    };
+    const setApproval = async (deviationApproval: 'maintainer' | 'compliance_manager') =>
+      updateProject(
+        ctx(alice),
+        key,
+        { deviationApproval },
+        (await getProject(ctx(alice), key)).version,
+      );
+    try {
+      const noMandate = await fails(c, 'record_human_decision', args, 'FORBIDDEN');
+      expect(noMandate.hint).toMatch(/mandate/);
+      await grantMandate(ctx(bob), key, {
+        agentId: dev.id,
+        actions: ['deviation.approve'],
+        expiresInDays: 1,
+      });
+      // deviationApproval compliance_manager: Bob (maintainer) does not qualify.
+      await setApproval('compliance_manager');
+      await fails(c, 'record_human_decision', args, 'FORBIDDEN');
+      await setApproval('maintainer');
+      const r = await ok(c, 'record_human_decision', args);
+      expect(r.texts[0]).toMatch(/^Applied: deviation\.approve/);
+      expect(r.data).toMatchObject({ status: 'applied', mode: 'delegation' });
+      expect((await getControl(ctx(bob), cat, 'ORG.1', { project: key })).project).toMatchObject({
+        status: 'deviation',
+        applicability: { deviation: { state: 'approved', approvedBy: ['Bob'] } },
+      });
+    } finally {
+      const p3 = await getProject(ctx(alice), key);
+      await updateProject(
+        ctx(alice),
+        key,
+        { approvalMode: 'team', chatDecisions: 'confirm', deviationApproval: 'maintainer' },
+        p3.version,
+      );
+      await c.close();
+    }
+  });
+
+  it('list_catalogs: catalogs readable through the catalog scope, with source, licence and my scope', async () => {
+    const c = await connect(dev.token);
+    const empty = await ok(c, 'list_catalogs');
+    expect(empty.data).toEqual([]);
+    expect(empty.texts[0]).toMatch(/compliance manager grants catalog scopes.*list_controls/);
+    await setAgentCatalogScope(ctx(cm), dev.id, cat, 'read');
+    const l = await ok(c, 'list_catalogs');
+    expect(l.data).toEqual([
+      {
+        key: cat,
+        title: 'Project controls',
+        description: expect.any(String),
+        kind: 'internal',
+        source: expect.objectContaining({ publisher: 'Security team', licence: 'internal' }),
+        latestApproved: 1,
+        openDrafts: 0,
+        myScope: 'read',
+      },
+    ]);
+    expect((await ok(c, 'list_catalogs', { kind: 'external' })).data).toEqual([]);
+    // With the scope, the catalog outline is readable too.
+    expect((await ok(c, 'list_controls', { catalog: cat })).data.total).toBe(4);
     await c.close();
   });
 });
