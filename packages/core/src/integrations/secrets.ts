@@ -11,6 +11,8 @@ export type IntegrationSettings = {
   secretKey?: string | undefined;
   /** WEBHOOK_ALLOW_PRIVATE: deliver to private, loopback and link-local addresses (dev/test). */
   allowPrivate?: boolean | undefined;
+  /** OUTBOUND_ALLOWED_HOSTS (REQ-1.36): only these hosts are reached; empty: any public host. */
+  outboundAllowedHosts?: string[] | undefined;
 };
 
 let settings: IntegrationSettings = {};

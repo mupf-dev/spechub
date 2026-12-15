@@ -1,11 +1,15 @@
 # SpecHub CI on Forgejo Actions (ADR-13). Heavy job -> `runs-on: buildbox`: the dispatcher starts
 # the on-demand build box; the job container gets the box's Docker socket (docker build, compose).
 # Postgres 18 runs as a job service and is reachable as host `postgres`.
+# Supply chain (REQ-1.39): `audit` fails on high/critical advisories in production
+# dependencies; `test` scans the image (Trivy) and both publish CycloneDX SBOMs as artifacts
+# (attach the ones of a tagged run to the release).
 name: ci
 
 on:
   push:
     branches: ['**']
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -17,6 +21,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Light job on the miefda runner: needs only the lockfile, no install.
+  audit:
+    runs-on: docker
+    timeout-minutes: 15
+    container:
+      image: node:24-bookworm
+    env:
+      NPM_CONFIG_UPDATE_NOTIFIER: 'false'
+      NPM_CONFIG_FUND: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # AC-1.39.1: a high-severity advisory in a production dependency fails the job.
+      - name: npm audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: SBOM (CycloneDX, npm production dependencies)
+        if: always()
+        run: |
+          set -e
+          mkdir -p sbom
+          npx --yes @cyclonedx/cyclonedx-npm@7.0.1 --omit dev --package-lock-only \
+            --output-format JSON --output-file sbom/spechub-npm.cdx.json
+          echo "components: $(grep -c '"bom-ref"' sbom/spechub-npm.cdx.json)"
+
+      - name: Upload npm SBOM
+        if: always()
+        uses: https://data.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: sbom-npm
+          path: sbom/
+          if-no-files-found: error
+
   test:
     runs-on: buildbox
     timeout-minutes: 60
@@ -96,6 +135,33 @@ jobs:
           IMAGE: spechub:ci-${{ github.sha }}
         run: docker build --build-arg REQUIRE_LOCKFILE=true -t "$IMAGE" .
 
+      # Trivy runs as a container next to the job (host Docker socket); pinned by digest. The DB
+      # is cached in a named volume on the build box.
+      - name: Image SBOM and vulnerability scan (Trivy)
+        env:
+          IMAGE: spechub:ci-${{ github.sha }}
+          TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+        run: |
+          set -e
+          mkdir -p sbom
+          trivy() {
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              -v spechub-trivy-cache:/root/.cache "$TRIVY" "$@"
+          }
+          trivy image --quiet --format cyclonedx "$IMAGE" > sbom/spechub-image.cdx.json
+          trivy image --quiet --scanners vuln --format table "$IMAGE" > sbom/trivy-report.txt || true
+          # Fixable high/critical findings fail the build (remediation: docs/security.md).
+          trivy image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+            --exit-code 1 "$IMAGE"
+
+      - name: Upload image SBOM
+        if: always()
+        uses: https://data.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: sbom-image
+          path: sbom/
+          if-no-files-found: ignore
+
       - name: Compose smoke test (db + app + mcp healthy)
         env:
           SPECHUB_IMAGE: spechub:ci-${{ github.sha }}
@@ -105,6 +171,9 @@ jobs:
           MCP_HOST_PORT: '0'
         run: |
           set -e
+          # No default database passwords (REQ-1.35): random per run.
+          export POSTGRES_PASSWORD="$(head -c 18 /dev/urandom | base64 | tr -d '/+=')"
+          export SPECHUB_DB_PASSWORD="$(head -c 18 /dev/urandom | base64 | tr -d '/+=')"
           trap 'docker compose logs --no-color --tail=200 || true; docker compose down -v --remove-orphans || true' EXIT
           docker compose up -d --no-build --wait --wait-timeout 180
 

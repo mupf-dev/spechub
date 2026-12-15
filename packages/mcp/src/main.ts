@@ -31,6 +31,11 @@ const server = createMcpHttpServer({
   log,
   allowedOrigins: origins,
   allowedHosts: config.MCP_ALLOWED_HOSTS,
+  rateLimits: {
+    max: config.RATE_LIMIT_MCP_MAX,
+    expensiveMax: config.RATE_LIMIT_EXPENSIVE_MAX,
+    windowMs: config.RATE_LIMIT_WINDOW_SECONDS * 1000,
+  },
 });
 
 server.listen(config.MCP_PORT, '0.0.0.0', () =>

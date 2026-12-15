@@ -62,7 +62,6 @@ async function main(argv: string[]): Promise<number> {
   try {
     if (command === 'verify-audit') return await verifyAudit(db);
     if (command === 'rotate-personal-data-key') {
-      await migrateToLatest(db);
       const r = await rewrapPersonKeys(db);
       console.log(`Re-wrapped ${r.rewrapped} person key(s) with key ${currentKekId()}.`);
       return 0;

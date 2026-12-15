@@ -31,6 +31,8 @@ export function testConfig(env: Record<string, string> = {}): Config {
     RATE_LIMIT_WRITE_MAX: '0',
     // The key the migration and the other test processes use (vitest.config.ts).
     PERSONAL_DATA_KEY: process.env.PERSONAL_DATA_KEY ?? '',
+    RATE_LIMIT_READ_MAX: '0',
+    RATE_LIMIT_EXPENSIVE_MAX: '0',
     ...env,
   });
 }

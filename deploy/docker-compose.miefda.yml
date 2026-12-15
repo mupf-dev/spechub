@@ -1,11 +1,16 @@
 # Test instance on a single host behind a reverse proxy (Zoraxy) in the external network
 # `nginx_default`. No host ports. Secrets and instance settings come from /opt/spechub/.env
 # (not in the repository). Proxy targets: spechub-app:3000 (UI + REST), spechub-mcp:3001 (MCP).
+#
+# Database roles (REQ-1.35), opt-in: with SPECHUB_DB_USER/SPECHUB_DB_PASSWORD in .env the app and
+# MCP server connect with that runtime role (DML only); the app migrates with the owner role
+# `spechub` and creates/grants the runtime role on start. Without them both use `spechub` as
+# before (the app logs a warning). Upgrade steps: docs/operations.md, "Database roles".
 name: spechub
 
 x-env: &env
   NODE_ENV: ${NODE_ENV:-development}
-  DATABASE_URL: postgres://spechub:${POSTGRES_PASSWORD:?set in .env}@db:5432/spechub
+  DATABASE_URL: postgres://${SPECHUB_DB_USER:-spechub}:${SPECHUB_DB_PASSWORD:-${POSTGRES_PASSWORD:?set in .env}}@db:5432/spechub
   PORT: 3000
   MCP_PORT: 3001
   PUBLIC_URL: ${PUBLIC_URL:?set in .env}
@@ -17,9 +22,16 @@ x-env: &env
   WEBHOOK_SECRET_KEY:
   WEBHOOK_ALLOW_PRIVATE:
   OUTBOX_INTERVAL_MS:
+  # Zoraxy is the only client of the app (network nginx_default): trust one proxy hop. Narrow it
+  # to Zoraxy's address or the network's subnet in .env (TRUST_PROXY=172.18.0.0/16, …).
+  TRUST_PROXY: ${TRUST_PROXY:-1}
   RATE_LIMIT_AUTH_MAX:
+  RATE_LIMIT_READ_MAX:
   RATE_LIMIT_WRITE_MAX:
+  RATE_LIMIT_EXPENSIVE_MAX:
+  RATE_LIMIT_MCP_MAX:
   RATE_LIMIT_WINDOW_SECONDS:
+  OUTBOUND_ALLOWED_HOSTS:
   MCP_ALLOWED_HOSTS:
   PERSONAL_DATA_KEY:
   PERSONAL_DATA_KEY_PREVIOUS:
@@ -59,7 +71,10 @@ services:
     restart: unless-stopped
     init: true
     command: ['packages/server/src/main.ts']
-    environment: *env
+    environment:
+      <<: *env
+      # Owner role: migrations and grants (app only).
+      MIGRATION_DATABASE_URL: postgres://spechub:${POSTGRES_PASSWORD:?set in .env}@db:5432/spechub
     depends_on:
       db: { condition: service_healthy }
     networks: [internal, nginx_default]

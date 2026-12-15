@@ -613,7 +613,10 @@ function assertUpdateUrl(raw: string): void {
     (!allowPrivate && !raw.toLowerCase().startsWith('https://') ? 'only https URLs' : null);
   if (problem) {
     throw new DomainError('VALIDATION_FAILED', `url: ${problem}.`, {
-      hint: 'Use a public https URL of an OSCAL catalog JSON document.',
+      hint:
+        problem === 'host not in OUTBOUND_ALLOWED_HOSTS'
+          ? 'The operator restricts outgoing requests to the hosts in OUTBOUND_ALLOWED_HOSTS; ask them to add this host.'
+          : 'Use a public https URL of an OSCAL catalog JSON document.',
       details: { issues: [{ path: 'url', message: problem }] },
     });
   }
