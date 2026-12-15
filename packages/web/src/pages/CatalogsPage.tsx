@@ -8,6 +8,10 @@ import { useShortcuts } from '../components/shortcuts';
 import { formatDate, t } from '../i18n';
 import { catalogPath, validCatalogKey } from '../lib/catalogs';
 import { useCatalogAccess } from './catalog/access';
+import { CatalogImport } from './catalog/CatalogImport';
+import { CatalogTemplates } from './catalog/CatalogTemplates';
+
+type Panel = 'create' | 'templates' | 'import';
 
 export const catalogsQuery = {
   queryKey: ['catalogs'],
@@ -22,9 +26,11 @@ export const catalogsQuery = {
 export function CatalogsPage() {
   const catalogs = useQuery(catalogsQuery);
   const { cm } = useCatalogAccess();
-  const [creating, setCreating] = useState(false);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
+  const close = () => setPanel(null);
   useShortcuts(
-    cm ? [{ keys: 'n', label: 'shortcuts.newCatalog', run: () => setCreating(true) }] : [],
+    cm ? [{ keys: 'n', label: 'shortcuts.newCatalog', run: () => setPanel('create') }] : [],
     [cm],
   );
 
@@ -33,13 +39,35 @@ export function CatalogsPage() {
       <div className="page-head">
         <h1 className="page-title">{t('catalogs.title')}</h1>
         {cm && (
-          <button type="button" onClick={() => setCreating((c) => !c)} aria-expanded={creating}>
-            {t('catalogs.new')}
-          </button>
+          <div className="toolbar">
+            <button
+              type="button"
+              onClick={() => toggle('templates')}
+              aria-expanded={panel === 'templates'}
+            >
+              {t('catalogTemplates.button')}
+            </button>
+            <button
+              type="button"
+              onClick={() => toggle('import')}
+              aria-expanded={panel === 'import'}
+            >
+              {t('catalogImport.button')}
+            </button>
+            <button
+              type="button"
+              onClick={() => toggle('create')}
+              aria-expanded={panel === 'create'}
+            >
+              {t('catalogs.new')}
+            </button>
+          </div>
         )}
       </div>
       <p className="muted">{cm ? t('catalogs.introCm') : t('catalogs.intro')}</p>
-      {creating && <CreateCatalog onDone={() => setCreating(false)} />}
+      {cm && panel === 'create' && <CreateCatalog onDone={close} />}
+      {cm && panel === 'templates' && <CatalogTemplates onClose={close} />}
+      {cm && panel === 'import' && <CatalogImport onClose={close} />}
       {catalogs.isPending && <Loading />}
       <ErrorBox error={catalogs.error} onRetry={() => void catalogs.refetch()} />
       {catalogs.data &&
