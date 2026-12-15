@@ -18,6 +18,8 @@ import {
   type DecisionGroups,
 } from '../lib/links';
 import { firstLine } from '../lib/refs';
+import { compliancePath } from '../lib/compliance';
+import type { ControlTrace } from '../api/compliance-types';
 import { coverageLabel, ErrorBox, Markdown, priorityLabel, statusLabel } from './common';
 import { RefChip, ReqChip } from './refs';
 import { EvidenceTypeTag } from './tasks';
@@ -476,6 +478,11 @@ export function RequirementLinksPanel({
               }
             />
           </PanelSection>
+          {d.controls && d.controls.length > 0 && (
+            <PanelSection title={t('links.section.controls')}>
+              <PanelControls project={project} controls={d.controls} />
+            </PanelSection>
+          )}
           <PanelSection title={t('links.section.tasks')}>
             <PanelTasks project={project} tasks={d.tasks ?? []} />
           </PanelSection>
@@ -485,6 +492,41 @@ export function RequirementLinksPanel({
         </>
       )}
     </PanelShell>
+  );
+}
+
+/** Controls mapped to the requirement (AC-2.4.2); each opens its decision in the compliance tab. */
+export function PanelControls({
+  project,
+  controls,
+}: {
+  project: string;
+  controls: ControlTrace[];
+}) {
+  return (
+    <ul className="plain lp-compact lp-controls">
+      {controls.map((c) => (
+        <li key={`${c.catalog}/${c.id}`}>
+          <Link className="control-ref" to={compliancePath(project, c)}>
+            <code>
+              {c.catalog} {c.label ?? c.id}
+            </code>{' '}
+            <span className="control-ref-title">{c.title}</span>
+          </Link>{' '}
+          <span className="muted small">r{c.revision}</span>
+          {c.status === 'deviation' && c.deviationState ? (
+            <span className={`badge devstate devstate-${c.deviationState}`}>
+              {t('compliance.status.deviation')}: {t(`compliance.devState.${c.deviationState}` as const)}
+            </span>
+          ) : (
+            c.scope === 'project' && (
+              <span className="badge scope-project">{t('compliance.scope.project')}</span>
+            )
+          )}
+          {c.stale && <span className="badge stale">{t('compliance.stale')}</span>}
+        </li>
+      ))}
+    </ul>
   );
 }
 

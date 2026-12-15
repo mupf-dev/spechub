@@ -37,10 +37,12 @@ export function ChatDecisionsPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['chatDecisions'] });
-    // Confirmations change specs, decisions, questions, reviews and catalog revisions.
+    // Confirmations change specs, decisions, questions, reviews, catalog revisions, deviations.
     void qc.invalidateQueries({ queryKey: ['myReviews'] });
     void qc.invalidateQueries({ queryKey: ['catalog'] });
     void qc.invalidateQueries({ queryKey: ['catalogs'] });
+    // Deviation approvals (ADR-23) change the compliance tab.
+    void qc.invalidateQueries({ queryKey: ['compliance'] });
   };
   const errorText = (e: unknown) =>
     e instanceof ApiError
