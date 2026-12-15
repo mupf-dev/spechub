@@ -38,7 +38,7 @@ export function ChatDecisionsPage() {
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['chatDecisions'] });
     // Confirmations change specs, decisions, questions, reviews, catalog revisions, deviations.
-    void qc.invalidateQueries({ queryKey: ['myReviews'] });
+    void qc.invalidateQueries({ queryKey: ['inbox'] });
     void qc.invalidateQueries({ queryKey: ['catalog'] });
     void qc.invalidateQueries({ queryKey: ['catalogs'] });
     // Deviation approvals (ADR-23) change the compliance tab.

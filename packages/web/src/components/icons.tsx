@@ -31,6 +31,7 @@ const PATHS = {
       <path d="M8 10l2.5 2.5L16 8" />
     </>
   ),
+  inbox: <path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5" />,
   chat: <path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5" />,
   home: (
     <>

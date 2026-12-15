@@ -59,7 +59,7 @@ Postgres built-ins.
 Kysely + `pg`. Migrations in `packages/core/src/db/migrations/NNNN_name.ts`, applied on
 startup of the app (MCP waits for readiness). Full-text search via a generated `tsvector`
 column per searchable entity with the `simple` configuration (content language may be German
-or English) and GIN indexes, ranked with `ts_rank`, prefix matching for the last term.
+or English) and GIN indexes, ranked with `ts_rank_cd` (cover density: term proximity counts; changed 2026-12-15, SpecHub ADR-32), prefix matching for the last term.
 
 ## Consequences
 

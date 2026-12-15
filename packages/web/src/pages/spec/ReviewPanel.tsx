@@ -134,7 +134,7 @@ export function ReviewPanel({
     onSuccess: async (v) => {
       qc.setQueryData(reviewKey, v);
       setPicking(false);
-      await qc.invalidateQueries({ queryKey: ['myReviews'] });
+      await qc.invalidateQueries({ queryKey: ['inbox'] });
     },
   });
   const approve = useMutation({
@@ -142,7 +142,7 @@ export function ReviewPanel({
     onSuccess: async (v) => {
       setOverriding(false);
       await qc.invalidateQueries({ queryKey: reviewKey });
-      await qc.invalidateQueries({ queryKey: ['myReviews'] });
+      await qc.invalidateQueries({ queryKey: ['inbox'] });
       await onApproved(v);
     },
   });

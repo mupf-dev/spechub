@@ -3879,3 +3879,55 @@ code.break {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Personal inbox „Zu erledigen“ (REQ-1.31) */
+.inbox-group {
+  margin-top: var(--space-5);
+}
+.inbox-group-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+ul.inbox-list {
+  display: grid;
+  gap: var(--space-2);
+}
+ul.inbox-list > li.inbox-item {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.inbox-item.is-urgent {
+  border-color: var(--st-blocked-solid);
+}
+.inbox-main {
+  min-width: 0;
+}
+.inbox-main p {
+  margin: 0 0 var(--space-1);
+}
+.inbox-title a {
+  font-weight: var(--weight-medium);
+}
+.inbox-action {
+  flex: none;
+}
+.inbox-total {
+  margin-left: var(--space-2);
+  vertical-align: middle;
+}
+.inbox-empty {
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface);
+}
+@media (max-width: 600px) {
+  ul.inbox-list > li.inbox-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

@@ -23,7 +23,7 @@ import { DiffPage } from './pages/DiffPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { LoginPage } from './pages/LoginPage';
 import { MandatesPage } from './pages/MandatesPage';
-import { MyReviewsPage } from './pages/MyReviewsPage';
+import { InboxPage } from './pages/InboxPage';
 import { PlanPage } from './pages/PlanPage';
 import { ProjectPage } from './pages/ProjectPage';
 import { ProjectsPage } from './pages/ProjectsPage';
@@ -80,7 +80,8 @@ function SignedInApp() {
                 <Route path="/projects/:key/tasks/:task" element={<TaskPage />} />
                 <Route path="/projects/:key/audit" element={<AuditPage />} />
                 <Route path="/projects/:key/history/:objectType/*" element={<HistoryPage />} />
-                <Route path="/reviews" element={<MyReviewsPage />} />
+                <Route path="/inbox" element={<InboxPage />} />
+                <Route path="/reviews" element={<Navigate to="/inbox" replace />} />
                 <Route path="/chat-decisions" element={<ChatDecisionsPage />} />
                 <Route path="/mandates" element={<MandatesPage />} />
                 <Route path="/agents" element={<AgentsPage />} />

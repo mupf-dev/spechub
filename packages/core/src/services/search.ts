@@ -141,7 +141,7 @@ export async function search(
       with q as (select ${tsq}::tsquery as q),
       best as (
         select distinct on (s.id) s.id as spec_id, s.number, s.title, p.key as project,
-          r.id as rev_id, r.number as revision, ts_rank(ss.tsv, q.q) as rank
+          r.id as rev_id, r.number as revision, ts_rank_cd(ss.tsv, q.q) as rank
         from spec_search ss
         join spec_revisions r on r.id = ss.revision_id
         join specs s on s.id = r.spec_id
@@ -186,7 +186,7 @@ export async function search(
       best as (
         select distinct on (s.id, qr.number) p.key as project, s.number as spec, qr.number,
           qr.text, qr.id as req_id, r.number as revision,
-          ts_rank(qr.search_tsv, q.q) + coalesce((select max(ts_rank(a.search_tsv, q.q))
+          ts_rank_cd(qr.search_tsv, q.q) + coalesce((select max(ts_rank_cd(a.search_tsv, q.q))
             from acceptance_criteria a where a.requirement_id = qr.id), 0) as rank
         from requirements qr
         join spec_revisions r on r.id = qr.revision_id
@@ -227,7 +227,7 @@ export async function search(
       snippet: string;
     }>`
       with q as (select ${tsq}::tsquery as q)
-      select p.key as project, d.number, d.title, ts_rank(d.search_tsv, q.q) as rank,
+      select p.key as project, d.number, d.title, ts_rank_cd(d.search_tsv, q.q) as rank,
         ts_headline('simple', concat_ws(' ', d.context, d.decision, d.consequences), q.q, ${HEADLINE}) as snippet
       from decisions d join projects p on p.id = d.project_id cross join q
       where d.project_id = any(${ids}::uuid[]) and d.search_tsv @@ q.q
@@ -256,7 +256,7 @@ export async function search(
     }>`
       with q as (select ${tsq}::tsquery as q)
       select p.key as project, t.number, t.title, s.number as spec,
-        ts_rank(t.search_tsv, q.q) as rank,
+        ts_rank_cd(t.search_tsv, q.q) as rank,
         ts_headline('simple', concat_ws(' ', t.title, t.description, t.notes), q.q, ${HEADLINE}) as snippet
       from tasks t
       join plans pl on pl.id = t.plan_id
@@ -319,7 +319,7 @@ async function controlHits(
   }>`
     with q as (select ${tsq}::tsquery as q)
     select c.key as catalog, x.control_id, x.label, x.title, r.number as revision,
-      ts_rank(x.search_tsv, q.q) as rank,
+      ts_rank_cd(x.search_tsv, q.q) as rank,
       ts_headline('simple', concat_ws(' ', x.title, x.statement), q.q, ${HEADLINE}) as snippet
     from catalog_controls x
     join catalog_revisions r on r.id = x.revision_id
@@ -362,7 +362,7 @@ async function projectControlHits(
   }>`
     with q as (select ${tsq}::tsquery as q)
     select x.revision_id, x.control_id, x.label, x.title, r.number as revision,
-      ts_rank(x.search_tsv, q.q) as rank,
+      ts_rank_cd(x.search_tsv, q.q) as rank,
       ts_headline('simple', concat_ws(' ', x.title, x.statement), q.q, ${HEADLINE}) as snippet
     from catalog_controls x
     join catalog_revisions r on r.id = x.revision_id

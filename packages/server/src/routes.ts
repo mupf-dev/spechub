@@ -70,6 +70,8 @@ import {
   listAudit,
   listComments,
   listMyReviews,
+  listMyInbox,
+  countMyInbox,
   listQuestions,
   reopenQuestion,
   requestReview,
@@ -147,6 +149,8 @@ import {
   memberView,
   meView,
   myReviewItem,
+  inboxView,
+  inboxCount,
   noContent,
   pageOf,
   planSummary,
@@ -1138,6 +1142,29 @@ function registerPhase3Routes(
       },
     },
     async (req) => page(await listMyReviews(ctx(req))),
+  );
+  z3.get(
+    '/api/v1/me/inbox',
+    {
+      schema: {
+        response: { 200: inboxView },
+        tags: ['reviews'],
+        summary:
+          'My inbox (REQ-1.31): everything waiting for me that I may act on, grouped by kind (humans only)',
+      },
+    },
+    async (req) => listMyInbox(ctx(req)),
+  );
+  z3.get(
+    '/api/v1/me/inbox/count',
+    {
+      schema: {
+        response: { 200: inboxCount },
+        tags: ['reviews'],
+        summary: 'Counts of my inbox: total, per kind and per project (humans only)',
+      },
+    },
+    async (req) => countMyInbox(ctx(req)),
   );
 
   // Comments
