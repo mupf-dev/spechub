@@ -8,6 +8,8 @@ import { mayManageAgents, useAdminProjects } from '../pages/AgentsPage';
 import { myReviewsQuery } from '../pages/MyReviewsPage';
 import { pendingChatQuery } from '../pages/ChatDecisionsPage';
 import { applyTheme, loadTheme, nextTheme, type ThemeMode } from '../lib/theme';
+import { isComplianceManager, mayOpenWorkspace } from '../lib/catalogs';
+import { whoamiQuery } from '../pages/catalog/access';
 import { initials, projectNav, projectOfPath, type NavArea } from '../lib/shell';
 import { roleLabel } from './common';
 import { Icon, type IconName } from './icons';
@@ -76,7 +78,10 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
   const chat = useQuery(pendingChatQuery);
   const chatCount = chat.data?.length ?? 0;
   const adminProjects = useAdminProjects();
-  const showAgents = mayManageAgents(me, adminProjects.adminKeys);
+  const who = useQuery(whoamiQuery);
+  const cm = isComplianceManager(who.data);
+  // Compliance managers set agent catalog scopes (REQ-2.16), so they see the agents too.
+  const showAgents = mayManageAgents(me, adminProjects.adminKeys) || cm;
   const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects, staleTime: 60_000 });
   // Route project, else the last visited one, else the first visible project.
   const projectKey = routeProject ?? lastProject ?? projects.data?.items[0]?.key ?? null;
@@ -125,6 +130,7 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
     [
       { keys: 'g p', label: 'shortcuts.projects', run: () => navigate('/projects') },
       { keys: 'g r', label: 'shortcuts.myReviews', run: () => navigate('/reviews') },
+      { keys: 'g k', label: 'shortcuts.catalogs', run: () => navigate('/catalogs') },
       { keys: '/', label: 'shortcuts.search', run: () => search.current?.focus() },
       { keys: 't', label: 'shortcuts.theme', run: toggleTheme },
     ],
@@ -372,10 +378,20 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
             <span className="snav-label">{t('nav.chatDecisions')}</span>
             {chatCount > 0 && <span className="snav-count is-hot">{chatCount}</span>}
           </NavLink>
+          <NavLink to="/catalogs" className="snav">
+            <Icon name="catalog" size={19} />
+            <span className="snav-label">{t('nav.catalogs')}</span>
+          </NavLink>
           {showAgents && (
             <NavLink to="/agents" className="snav">
               <Icon name="agent" size={19} />
               <span className="snav-label">{t('nav.agents')}</span>
+            </NavLink>
+          )}
+          {mayOpenWorkspace(me, cm) && (
+            <NavLink to="/workspace" className="snav">
+              <Icon name="workspace" size={19} />
+              <span className="snav-label">{t('nav.workspace')}</span>
             </NavLink>
           )}
           {me.isWorkspaceAdmin && (

@@ -31,6 +31,7 @@ const agent = (over: Partial<AgentView>): AgentView => ({
   description: '',
   disabledAt: null,
   scopes: [{ project: 'SOLO', scope: 'propose' }],
+  catalogScopes: [],
   ...over,
 });
 

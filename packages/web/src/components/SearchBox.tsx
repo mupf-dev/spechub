@@ -143,7 +143,7 @@ export const SearchBox = forwardRef<HTMLInputElement>(function SearchBox(_props,
                   const path = pathOf(h);
                   return (
                     <div
-                      key={`${h.project ?? ''}:${h.type}:${h.key}`}
+                      key={`${h.project ?? h.catalog ?? ''}:${h.type}:${h.key}`}
                       id={optionId(i)}
                       role="option"
                       aria-selected={i === active}
@@ -169,6 +169,12 @@ export const SearchBox = forwardRef<HTMLInputElement>(function SearchBox(_props,
                       ) : (
                         <div>
                           <code>{h.key}</code> {h.title}
+                          {h.type === 'control' && h.catalog && (
+                            <span className="badge">
+                              {h.catalog}
+                              {h.revision != null && ` r${h.revision}`}
+                            </span>
+                          )}
                           {h.project && h.project !== project && (
                             <span className="badge">{h.project}</span>
                           )}

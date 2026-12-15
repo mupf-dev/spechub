@@ -33,7 +33,7 @@ export function focusFirst(ids: string[]): boolean {
 }
 
 /** Dialog asking for the reason of a solo-mode override (REQ-1.28, ADR-20). */
-function OverrideDialog({
+export function OverrideDialog({
   pending,
   error,
   onConfirm,

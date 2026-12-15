@@ -143,6 +143,7 @@ describe('agent scopes', () => {
       createdAt: '2026-12-01T00:00:00Z',
       disabledAt: null,
       scopes: [{ project: 'SH', scope: 'propose' }],
+      catalogScopes: [],
     });
     const n = normalizeAgent({
       id: 'b',
