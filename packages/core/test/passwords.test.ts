@@ -170,6 +170,11 @@ describe('password policy (REQ-1.34)', () => {
       await db.deleteFrom('workspaces').where('name', '=', name).execute();
     }
   });
+
+  it('ignores the placeholder workspace name "Default"', async () => {
+    await ensureDefaultWorkspace(db);
+    await expect(assertNewPassword(db, 'default-tulpen-im-maerz')).resolves.toBeUndefined();
+  });
 });
 
 describe('breach check (REQ-1.34, k-anonymity)', () => {
