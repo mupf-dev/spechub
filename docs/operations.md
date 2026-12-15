@@ -612,7 +612,7 @@ tables stay with the owner:
 4. Restart (`docker compose up -d`). The log line `migrations up to date` shows
    `runtimeRole: {status: "granted", created: true}`; `/ready` answers 200.
 5. Check: `docker compose exec db psql -U spechub_app -d spechub -c 'drop trigger audit_log_append_only on audit_log'`
-   must fail with `must be owner of table audit_log`.
+   must fail with `must be owner of relation audit_log`.
 
 Roll back by setting `DATABASE_URL` to the owner URL again (the runtime role can stay or be
 dropped with `drop owned by spechub_app; drop role spechub_app;`).
@@ -672,12 +672,14 @@ role created). JUnit results are uploaded as artifact `test-results`.
 
 Supply chain (REQ-1.39, details in [security.md](security.md)):
 
-- Job `audit`: `npm audit --omit=dev --audit-level=high` – fails on high or critical advisories
-  in production dependencies (AC-1.39.1).
-- In job `test`: CycloneDX SBOM of the npm dependencies (`npm sbom --sbom-format cyclonedx`,
-  production dependencies) and of the image (Trivy, CycloneDX), plus a Trivy image scan that
-  fails on fixable high/critical vulnerabilities. Artifacts `sbom` (both SBOMs, the Trivy
-  report) are kept with every run; for a release, attach the SBOMs of the tagged run to the
+- Job `audit` (light, `runs-on: docker`): `npm audit --omit=dev --audit-level=high` – fails on
+  high or critical advisories in production dependencies (AC-1.39.1) – and the CycloneDX SBOM
+  of the npm production dependencies (`@cyclonedx/cyclonedx-npm`, from the lockfile), artifact
+  `sbom-npm`.
+- In job `test`, after `docker build`: CycloneDX SBOM of the image and a full report (Trivy,
+  pinned by digest, run as a container on the build box), artifact `sbom-image`, and a Trivy
+  gate that fails on fixable high/critical vulnerabilities.
+- Pushes of `v*` tags run the workflow too; attach the SBOM artifacts of the tagged run to the
   release.
 
 Job `e2e` (after `test`) runs `scripts/e2e-compose.sh`: a fresh `docker compose up --build
