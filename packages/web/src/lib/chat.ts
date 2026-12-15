@@ -62,8 +62,13 @@ export const pendingChatDecisions = (items: ChatDecisionView[] | undefined) =>
 export function chatDecisionLink(
   d: Pick<ChatDecisionView, 'project' | 'action' | 'target'>,
 ): string {
-  const p = `/projects/${encodeURIComponent(d.project)}`;
   const tg = d.target;
+  // Workspace-level decisions (catalogs, REQ-2.15) have no project.
+  if (d.action === 'catalog.approve' || d.project === null) {
+    const q = tg.revision != null ? `?revision=${tg.revision}` : '';
+    return tg.catalog ? `/catalogs/${encodeURIComponent(tg.catalog)}${q}` : '/catalogs';
+  }
+  const p = `/projects/${encodeURIComponent(d.project)}`;
   switch (d.action) {
     case 'approve_revision':
       return `${p}/specs/${encodeURIComponent(tg.spec ?? '')}?revision=${tg.revision ?? ''}`;

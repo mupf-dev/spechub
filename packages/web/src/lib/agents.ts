@@ -1,5 +1,6 @@
 import {
   AGENT_SCOPES,
+  type AgentCatalogScope,
   type AgentProjectScope,
   type AgentScope,
   type AgentTokenView,
@@ -59,6 +60,17 @@ function readScopes(v: unknown): AgentProjectScope[] {
   });
 }
 
+/** Reads `{ catalog: KEY | null, scope }` entries (phase 7); anything else is dropped. */
+function readCatalogScopes(v: unknown): AgentCatalogScope[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((x) => {
+    const r = asRecord(x);
+    const catalog =
+      typeof r.catalog === 'string' ? r.catalog : r.catalog == null ? null : undefined;
+    return catalog !== undefined && isAgentScope(r.scope) ? [{ catalog, scope: r.scope }] : [];
+  });
+}
+
 /**
  * Agent from the server in the shape the UI uses. The scopes may come as `scopes` or `projects`
  * (UI notes); `disabled: true` without `disabledAt` counts as disabled.
@@ -76,6 +88,7 @@ export function normalizeAgent(raw: unknown): AgentView {
     createdAt: typeof r.createdAt === 'string' ? r.createdAt : undefined,
     disabledAt,
     scopes: readScopes(r.scopes ?? r.projects),
+    catalogScopes: readCatalogScopes(r.catalogScopes),
   };
 }
 

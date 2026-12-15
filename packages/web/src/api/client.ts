@@ -1,6 +1,25 @@
 import { normalizeAgent } from '../lib/agents';
 import { auditQuery } from '../lib/audit';
 import type {
+  CatalogAnchor,
+  CatalogCommentThreadView,
+  CatalogCommentView,
+  CatalogDiff,
+  CatalogEdit,
+  CatalogInput,
+  CatalogKind,
+  CatalogRevisionSummary,
+  CatalogRevisionView,
+  CatalogSummary,
+  CatalogUpdate,
+  CatalogView,
+  ControlView,
+  WhoAmI,
+  WorkspaceRoleView,
+  WorkspaceSettingsInput,
+  WorkspaceSettingsView,
+} from './catalog-types';
+import type {
   AccountLinkInfo,
   AccountLinkView,
   AdminUserView,
@@ -133,6 +152,9 @@ const D = (key: string, adr: string) => `${P(key)}/decisions/${enc(adr)}`;
 const PL = (key: string, plan: string) => `${P(key)}/plans/${enc(plan)}`;
 const TK = (key: string, task: string) => `${P(key)}/tasks/${enc(task)}`;
 const AG = (id: string) => `/api/v1/agents/${enc(id)}`;
+const CAT = (catalog: string) => `/api/v1/catalogs/${enc(catalog)}`;
+const CREV = (catalog: string, n: number | 'approved' | 'latest') =>
+  `${CAT(catalog)}/revisions/${n}`;
 
 /** Target of questions and external references: a spec or (phase 4) a task. */
 export type RefTarget = { spec: string } | { task: string };
@@ -247,8 +269,11 @@ export const api = {
     key: string,
     input: { agentId: string; actions: ChatDecisionAction[]; expiresInDays: number },
   ) => request<MandateView>(`${P(key)}/mandates`, { method: 'POST', body: input }),
-  revokeMandate: (key: string, id: string) =>
-    request<unknown>(`${P(key)}/mandates/${enc(id)}`, { method: 'DELETE' }),
+  /** Project mandates via the project route; workspace-level (catalog) mandates without. */
+  revokeMandate: (key: string | null, id: string) =>
+    request<unknown>(key ? `${P(key)}/mandates/${enc(id)}` : `/api/v1/mandates/${enc(id)}`, {
+      method: 'DELETE',
+    }),
   setMember: (key: string, userId: string, role: ProjectRole) =>
     request<unknown>(`${P(key)}/members/${enc(userId)}`, { method: 'PUT', body: { role } }),
   removeMember: (key: string, userId: string) =>
@@ -559,6 +584,107 @@ export const api = {
         : `${S(key, target.spec)}/context${queryString({ revision: target.revision })}`,
       { accept: 'text/markdown, application/json;q=0.5' },
     ),
+
+  // Phase 7: workspace roles and settings, compliance catalogs (docs/contracts/phase7.md).
+  /** `GET /api/v1/me`: the caller with workspace roles (humans) or catalog scopes (agents). */
+  whoami: () => request<WhoAmI>('/api/v1/me'),
+  workspaceSettings: () => request<WorkspaceSettingsView>('/api/v1/workspace/settings'),
+  updateWorkspaceSettings: (input: WorkspaceSettingsInput, version: number) =>
+    request<WorkspaceSettingsView>('/api/v1/workspace/settings', {
+      method: 'PATCH',
+      body: input,
+      ifMatch: version,
+    }),
+  workspaceRoles: async () =>
+    items(await request<Page<WorkspaceRoleView> | WorkspaceRoleView[]>('/api/v1/workspace/roles')),
+  setComplianceManager: (userId: string, granted: boolean) =>
+    request<{ userId: string; granted: boolean }>(
+      `/api/v1/workspace/roles/${enc(userId)}/compliance_manager`,
+      granted ? { method: 'PUT', body: {} } : { method: 'DELETE' },
+    ),
+
+  catalogs: async (kind?: CatalogKind) =>
+    items(
+      await request<Page<CatalogSummary> | CatalogSummary[]>(
+        `/api/v1/catalogs${queryString({ kind })}`,
+      ),
+    ),
+  createCatalog: (input: CatalogInput) =>
+    request<CatalogView>('/api/v1/catalogs', { method: 'POST', body: input }),
+  catalog: (catalog: string) => request<CatalogView>(CAT(catalog)),
+  updateCatalog: (catalog: string, input: CatalogUpdate, version: number) =>
+    request<CatalogView>(CAT(catalog), { method: 'PATCH', body: input, ifMatch: version }),
+  catalogHistory: async (catalog: string) =>
+    items(await request<Page<AuditEntryView> | AuditEntryView[]>(`${CAT(catalog)}/history`)),
+  catalogRevisions: async (catalog: string) =>
+    items(
+      await request<Page<CatalogRevisionSummary> | CatalogRevisionSummary[]>(
+        `${CAT(catalog)}/revisions`,
+      ),
+    ),
+  catalogRevision: (catalog: string, n: number | 'approved' | 'latest') =>
+    request<CatalogRevisionView>(CREV(catalog, n)),
+  /** New draft based on the latest approved revision (a copy, optionally with edits). */
+  createCatalogDraft: (catalog: string, input: { edits?: CatalogEdit[]; note?: string } = {}) =>
+    request<CatalogRevisionView>(`${CAT(catalog)}/revisions`, { method: 'POST', body: input }),
+  editCatalogDraft: (catalog: string, n: number, edits: CatalogEdit[], version: number) =>
+    request<CatalogRevisionView>(CREV(catalog, n), {
+      method: 'PATCH',
+      body: { edits },
+      ifMatch: version,
+    }),
+  catalogTransition: (
+    catalog: string,
+    n: number,
+    action: 'submit' | 'withdraw' | 'reject',
+    version: number,
+  ) =>
+    request<CatalogRevisionView>(`${CREV(catalog, n)}/${action}`, {
+      method: 'POST',
+      ifMatch: version,
+    }),
+  /** Approve; `overrideReason` only in catalog solo mode to override open comments. */
+  approveCatalogRevision: (catalog: string, n: number, version: number, overrideReason?: string) =>
+    request<CatalogRevisionView>(`${CREV(catalog, n)}/approve`, {
+      method: 'POST',
+      ifMatch: version,
+      body: overrideReason === undefined ? {} : { override: { reason: overrideReason } },
+    }),
+  catalogDiff: (catalog: string, from: number, to: number) =>
+    request<CatalogDiff>(`${CAT(catalog)}/diff?from=${from}&to=${to}`),
+  control: (catalog: string, control: string, revision?: number | 'approved' | 'latest') =>
+    request<ControlView>(`${CAT(catalog)}/controls/${enc(control)}${queryString({ revision })}`),
+  catalogComments: async (catalog: string, n: number, includeResolved: boolean) =>
+    items(
+      await request<Page<CatalogCommentThreadView> | CatalogCommentThreadView[]>(
+        `${CREV(catalog, n)}/comments${includeResolved ? '?includeResolved=true' : ''}`,
+      ),
+    ),
+  addCatalogComment: (
+    catalog: string,
+    n: number,
+    input: { anchor?: CatalogAnchor; body: string; parentId?: string },
+  ) => request<CatalogCommentView>(`${CREV(catalog, n)}/comments`, { method: 'POST', body: input }),
+  editCatalogComment: (catalog: string, id: string, body: string, version: number) =>
+    request<CatalogCommentView>(`${CAT(catalog)}/comments/${enc(id)}`, {
+      method: 'PATCH',
+      body: { body },
+      ifMatch: version,
+    }),
+  resolveCatalogThread: (catalog: string, threadId: string, resolved: boolean) =>
+    request<CatalogCommentThreadView>(`${CAT(catalog)}/comment-threads/${enc(threadId)}/resolve`, {
+      method: 'POST',
+      body: { resolved },
+    }),
+  setAgentCatalogScope: (agentId: string, catalog: string | null, scope: AgentScope) =>
+    request<unknown>(`${AG(agentId)}/catalog-scope`, {
+      method: 'PUT',
+      body: catalog ? { catalog, scope } : { scope },
+    }),
+  removeAgentCatalogScope: (agentId: string, catalog: string | null) =>
+    request<unknown>(`${AG(agentId)}/catalog-scope${queryString({ catalog })}`, {
+      method: 'DELETE',
+    }),
 };
 
 /** List endpoints may answer `{ items, nextCursor }` or a bare array; accept both. */
