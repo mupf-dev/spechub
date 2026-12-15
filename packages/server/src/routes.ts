@@ -127,6 +127,7 @@ import { registerCatalogRoutes } from './routes-catalogs.ts';
 import { registerComplianceRoutes } from './routes-compliance.ts';
 import { registerChatDecisionRoutes } from './routes-chat.ts';
 import { registerWebhookRoutes } from './routes-webhooks.ts';
+import { registerWorkingAgreementRoutes } from './routes-working-agreement.ts';
 import {
   agentScopeChange,
   agentTokenView,
@@ -674,6 +675,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
   registerChatDecisionRoutes(app, ctx);
   registerCatalogRoutes(app, ctx);
   registerComplianceRoutes(app, ctx);
+  registerWorkingAgreementRoutes(app, ctx);
 }
 
 const decisionStatusSchema = z.enum(['proposed', 'accepted', 'rejected', 'superseded']);
