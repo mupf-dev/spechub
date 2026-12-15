@@ -1784,6 +1784,9 @@ export async function listMappingProposals(
   return rows.map((r) => toProposalView(r, project.key, r.catalog_key));
 }
 
+/** Marks the per-item audit entries of a bulk decision (REQ-2.18). */
+export type ProposalBatchRef = { id: string; note?: string };
+
 async function openProposal(
   trx: Trx,
   project: ProjectRow,
@@ -1815,7 +1818,7 @@ export async function acceptMappingProposal(
   ctx: ServiceContext,
   projectKey: string,
   id: string,
-  opts: { now?: Date } = {},
+  opts: { now?: Date; batch?: ProposalBatchRef } = {},
 ): Promise<ApplicabilityView> {
   return inTransaction(ctx.db, async (trx) => {
     const project = await manageProject({ ...ctx, db: trx }, projectKey);
@@ -1859,6 +1862,7 @@ export async function acceptMappingProposal(
         ...view,
         revision: s.revision.number,
         proposal: toProposalView(decided, project.key, p.catalog_key),
+        ...(opts.batch && { batch: opts.batch }),
       },
       requestId: ctx.requestId,
     });
@@ -1871,6 +1875,7 @@ export async function rejectMappingProposal(
   projectKey: string,
   id: string,
   input: z.input<typeof rejectProposalSchema>,
+  opts: { batch?: ProposalBatchRef } = {},
 ): Promise<ApplicabilityProposalView> {
   const { reason } = parseInput(rejectProposalSchema, input);
   return inTransaction(ctx.db, async (trx) => {
@@ -1896,7 +1901,7 @@ export async function rejectMappingProposal(
       objectType: 'applicability',
       objectId: applicabilityObjectId(project.key, p.catalog_key, p.control_id),
       before,
-      after: view,
+      after: opts.batch ? { ...view, batch: opts.batch } : view,
       requestId: ctx.requestId,
     });
     return view;

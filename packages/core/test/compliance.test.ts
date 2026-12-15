@@ -32,6 +32,11 @@ import {
   updateSubscription,
   upgradeSubscription,
 } from '../src/services/compliance.ts';
+import {
+  acceptProposals,
+  rejectProposals,
+  type BulkProposalResult,
+} from '../src/services/compliance-bulk.ts';
 import { createPlan, createTask, updateTask } from '../src/services/plans.ts';
 import { setMember, updateProject } from '../src/services/projects.ts';
 import { search } from '../src/services/search.ts';
@@ -569,6 +574,157 @@ describe('mapping proposals (REQ-2.16, REQ-2.11)', () => {
     });
     const r = await rejectMappingProposal(ctx(t.maintainer), t.key, q.id, { reason: 'Not ours.' });
     expect(r).toMatchObject({ state: 'rejected', reason: 'Not ours.', decidedBy: 'Maria' });
+  });
+});
+
+describe('bulk review of mapping proposals (REQ-2.18)', () => {
+  beforeEach(async () => {
+    await subscribed();
+  });
+
+  /** An agent proposes four mappings: applicable, not applicable, deviation, applicable. */
+  async function proposals() {
+    const agent = await makeScopedAgent(t.key, 'propose');
+    const a = await proposeMapping(ctx(agent), t.key, K, 'A.8.24', applicable('REQ-1.1'));
+    const n = await proposeMapping(ctx(agent), t.key, K, 'A.8.25', {
+      status: 'not_applicable',
+      justification: 'No in-house development.',
+    });
+    const d = await proposeMapping(ctx(agent), t.key, K, 'ORG.1', deviation());
+    const x = await proposeMapping(ctx(t.contributor), t.key, K, 'X.1', applicable('REQ-1.2'));
+    return { agent, a, n, d, x };
+  }
+
+  it('AC-2.18.1: accepts per item; one bad proposal does not block the rest; audit per item and batch', async () => {
+    const { agent, a, n, d, x } = await proposals();
+    // Only human maintainers decide; the whole call is refused.
+    await expectCode(acceptProposals(ctx(t.contributor), t.key, { ids: [a.id] }), 'FORBIDDEN');
+    await expectCode(acceptProposals(ctx(agent), t.key, { ids: [a.id] }), 'FORBIDDEN');
+    await expectCode(
+      rejectProposals(ctx(t.contributor), t.key, { ids: [a.id], reason: 'No.' }),
+      'FORBIDDEN',
+    );
+    await expectCode(acceptProposals(ctx(t.maintainer), t.key, {}), 'VALIDATION_FAILED');
+    await expectCode(
+      acceptProposals(ctx(t.maintainer), t.key, { ids: [a.id], filter: {} }),
+      'VALIDATION_FAILED',
+    );
+    // X.1 is decided in between: its bulk accept fails, the others are applied.
+    await rejectMappingProposal(ctx(t.maintainer), t.key, x.id, { reason: 'Covered elsewhere.' });
+    const missing = '00000000-0000-4000-8000-000000000000';
+    let result!: BulkProposalResult;
+    const { entries } = await auditOf(async () => {
+      result = await acceptProposals(ctx(t.maintainer), t.key, {
+        ids: [a.id, x.id, n.id, missing, 'nope', d.id, a.id],
+        note: 'Reviewed with the ISO lead.',
+      });
+    });
+    expect(result).toMatchObject({
+      action: 'accept',
+      requested: 6,
+      succeeded: 3,
+      failed: 3,
+      remaining: 0,
+      byStatus: { applicable: 1, not_applicable: 1, deviation: 1 },
+      deviationsPendingApproval: 1,
+      notice: expect.stringContaining('deviation approval'),
+    });
+    expect(result.items.map((i) => [i.id, i.outcome, i.error?.code ?? null])).toEqual([
+      [a.id, 'accepted', null],
+      [x.id, 'failed', 'INVALID_TRANSITION'],
+      [n.id, 'accepted', null],
+      [missing, 'failed', 'NOT_FOUND'],
+      ['nope', 'failed', 'NOT_FOUND'],
+      [d.id, 'accepted', null],
+    ]);
+    expect(result.items[1]).toMatchObject({ catalog: K, control: 'X.1', status: 'applicable' });
+    expect(result.items[5]).toMatchObject({ control: 'ORG.1', deviationApprovalPending: true });
+    // One entry per accepted decision as with the single accept, plus the batch entry.
+    expect(entries.map((e) => [e.action, e.object_id])).toEqual([
+      ['applicability.proposal_accepted', `${t.key}/${K}/A.8.24`],
+      ['applicability.proposal_accepted', `${t.key}/${K}/A.8.25`],
+      ['applicability.proposal_accepted', `${t.key}/${K}/ORG.1`],
+      ['applicability.proposals_bulk_accepted', `${t.key}/proposals/${result.batch}`],
+    ]);
+    expect(entries[0]!.after).toMatchObject({
+      proposal: { id: a.id, state: 'accepted' },
+      batch: { id: result.batch, note: 'Reviewed with the ISO lead.' },
+    });
+    expect(entries[3]!.after).toMatchObject({
+      note: 'Reviewed with the ISO lead.',
+      requested: 6,
+      succeeded: 3,
+      decided: [a.id, n.id, d.id],
+      failures: [
+        { id: x.id, code: 'INVALID_TRANSITION' },
+        { id: missing, code: 'NOT_FOUND' },
+        { id: 'nope', code: 'NOT_FOUND' },
+      ],
+    });
+    // Applied like single accepts; the deviation still waits for its approval (ADR-23).
+    const rows = await listControls(ctx(t.reader), t.key, { catalog: K });
+    const status = (id: string) => rows.find((c) => c.id === id)?.status;
+    expect([status('A.8.24'), status('A.8.25'), status('ORG.1')]).toEqual([
+      'mapped_uncovered',
+      'not_applicable',
+      'proposed_deviation',
+    ]);
+    expect(await listMappingProposals(ctx(t.reader), t.key, { state: 'open' })).toEqual([]);
+  });
+
+  it('AC-2.18.2: accepts by filter (catalog, status, proposer) and rejects in bulk with a reason', async () => {
+    const { agent, a, n, d, x } = await proposals();
+    const other = await approvedCatalog();
+    await subscribe(ctx(t.maintainer), t.key, { catalog: other, revision: 1 });
+    const o = await proposeMapping(ctx(agent), t.key, other, 'A.8.24', applicable('REQ-1.1'));
+
+    const none = await acceptProposals(ctx(t.maintainer), t.key, {
+      filter: { catalog: K, proposedBy: 'Nobody' },
+    });
+    expect(none).toMatchObject({ requested: 0, succeeded: 0, items: [] });
+
+    let result!: BulkProposalResult;
+    const { entries } = await auditOf(async () => {
+      result = await acceptProposals(ctx(t.maintainer), t.key, {
+        filter: { catalog: K, status: 'applicable', proposedBy: agent.agentId },
+      });
+    });
+    expect(result.items.map((i) => i.id)).toEqual([a.id]);
+    expect(entries.at(-1)).toMatchObject({
+      action: 'applicability.proposals_bulk_accepted',
+      after: { filter: { catalog: K, status: 'applicable', proposedBy: agent.agentId } },
+    });
+    const byLabel = await acceptProposals(ctx(t.maintainer), t.key, {
+      filter: { proposedBy: t.contributor.displayName },
+    });
+    expect(byLabel.items.map((i) => i.id)).toEqual([x.id]);
+
+    await expectCode(
+      rejectProposals(ctx(t.maintainer), t.key, { ids: [n.id], reason: ' ' }),
+      'VALIDATION_FAILED',
+    );
+    let rej!: BulkProposalResult;
+    const { entries: rejEntries } = await auditOf(async () => {
+      rej = await rejectProposals(ctx(t.maintainer), t.key, {
+        ids: [n.id, d.id, a.id],
+        reason: 'Needs a second look.',
+      });
+    });
+    expect(rej).toMatchObject({ action: 'reject', requested: 3, succeeded: 2, failed: 1 });
+    expect(rej.items.map((i) => i.outcome)).toEqual(['rejected', 'rejected', 'failed']);
+    expect(rejEntries.map((e) => e.action)).toEqual([
+      'applicability.proposal_rejected',
+      'applicability.proposal_rejected',
+      'applicability.proposals_bulk_rejected',
+    ]);
+    expect(rejEntries[0]!.after).toMatchObject({
+      state: 'rejected',
+      reason: 'Needs a second look.',
+      batch: { id: rej.batch },
+    });
+    expect(
+      (await listMappingProposals(ctx(t.reader), t.key, { state: 'open' })).map((p) => p.id),
+    ).toEqual([o.id]);
   });
 });
 
