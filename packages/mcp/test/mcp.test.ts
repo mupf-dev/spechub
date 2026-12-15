@@ -3,23 +3,36 @@ import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import {
+  approveCatalogRevision,
   approveRevision,
   confirmChatDecision,
   createAgent,
   createAgentToken,
+  createCatalog,
+  createCatalogRevision,
   createDb,
   createPlan,
   createProject,
   createSpec,
   createTask,
+  getCatalogRevision,
+  getControl,
   getProject,
   getSpec,
+  getWorkspaceSettings,
+  grantCatalogMandate,
   grantMandate,
   listChatDecisions,
+  revokeCatalogMandate,
+  setAgentCatalogScope,
   setMember,
+  setWorkspaceRole,
+  submitCatalogRevision,
   submitRevision,
   updateProject,
+  updateWorkspaceSettings,
   upsertOidcUser,
+  type AgentActor,
   type HumanActor,
   type ServiceContext,
 } from '@spechub/core';
@@ -46,14 +59,21 @@ const uid = () => randomBytes(4).toString('hex');
 const key = `M${randomBytes(4).toString('hex').toUpperCase()}`;
 const ctx = (actor: HumanActor): ServiceContext => ({ db, actor });
 
-async function human(name: string): Promise<HumanActor> {
+async function human(name: string, workspaceAdmin = false): Promise<HumanActor> {
+  const email = `${name.toLowerCase()}-${uid()}@example.test`;
   const row = await upsertOidcUser(db, {
     issuer: 'https://issuer.test',
     subject: `${name}-${uid()}`,
-    email: `${name.toLowerCase()}-${uid()}@example.test`,
+    email,
     displayName: name,
+    ...(workspaceAdmin && { bootstrapAdminEmail: email }),
   });
-  return { kind: 'human', userId: row.id, displayName: name, isWorkspaceAdmin: false };
+  return {
+    kind: 'human',
+    userId: row.id,
+    displayName: name,
+    isWorkspaceAdmin: row.is_workspace_admin,
+  };
 }
 
 let alice: HumanActor; // project admin
@@ -66,11 +86,11 @@ let readToken: string;
 async function agentToken(name: string, scope: 'read' | 'propose') {
   const a = await createAgent(ctx(alice), { name, project: key, scope });
   const t = await createAgentToken(ctx(alice), a.id, { name: 'test', expiresInDays: 30 });
-  return { id: a.id, token: t.token };
+  return { id: a.id, token: t.token, tokenId: t.id };
 }
 
 beforeAll(async () => {
-  [alice, bob, carl] = (await Promise.all(['Alice', 'Bob', 'Carl'].map(human))) as [
+  [alice, bob, carl] = (await Promise.all(['Alice', 'Bob', 'Carl'].map((n) => human(n)))) as [
     HumanActor,
     HumanActor,
     HumanActor,
@@ -582,6 +602,377 @@ describe('record_human_decision (REQ-1.29, ADR-21)', () => {
       { approvalMode: 'team', chatDecisions: 'confirm' },
       p2.version,
     );
+    await c.close();
+  });
+});
+
+describe('compliance catalogs (REQ-2.16, REQ-2.2, REQ-2.15)', () => {
+  let wsAdmin: HumanActor;
+  let cm: HumanActor; // compliance manager, author of revision 1
+  let cm2: HumanActor; // compliance manager, approver
+  let catKey: string;
+  let bot: { id: string; token: string; tokenId: string }; // catalog scope propose
+  let reader: { id: string; token: string; tokenId: string }; // catalog scope read
+  let noScope: { id: string; token: string; tokenId: string }; // no catalog scope
+
+  async function setWorkspace(s: {
+    catalogApprovalMode?: 'team' | 'solo';
+    catalogChatDecisions?: 'off' | 'confirm' | 'delegation';
+  }) {
+    const cur = await getWorkspaceSettings(ctx(wsAdmin));
+    return updateWorkspaceSettings(ctx(wsAdmin), s, cur.version);
+  }
+
+  /** Agent proposes a statement change and requests the review; returns the revision number. */
+  async function proposeAndSubmit(c: Client, statement: string) {
+    const p = await ok(c, 'propose_catalog_change', {
+      catalog: catKey,
+      note: 'Clarify',
+      edits: [{ op: 'update_control', id: 'A.8.24', statement }],
+    });
+    const n = p.data.revision.number as number;
+    await ok(c, 'request_review', { catalog: catKey, revision: n });
+    return n;
+  }
+
+  beforeAll(async () => {
+    wsAdmin = await human('Wanda', true);
+    [cm, cm2] = await Promise.all([human('Clara'), human('Conny')]);
+    await setWorkspaceRole(ctx(wsAdmin), cm.userId, 'compliance_manager', true);
+    await setWorkspaceRole(ctx(wsAdmin), cm2.userId, 'compliance_manager', true);
+    await setWorkspace({ catalogApprovalMode: 'team', catalogChatDecisions: 'confirm' });
+    catKey = `K${randomBytes(4).toString('hex').toUpperCase()}`;
+    await createCatalog(ctx(cm), {
+      key: catKey,
+      title: 'Test controls',
+      kind: 'external',
+      source: { publisher: 'Test Institute', edition: '2026', licence: 'CC-BY-4.0' },
+    });
+    const r = await createCatalogRevision(ctx(cm), catKey, {
+      document: {
+        metadata: { title: 'Test controls', version: '2026' },
+        groups: [
+          {
+            id: 'A.8',
+            title: 'Technological controls',
+            controls: [
+              { id: 'A.8.24', title: 'Use of cryptography', statement: 'Rules for cryptography.' },
+              {
+                id: 'A.8.25',
+                title: 'Secure development',
+                statement: 'Develop securely.',
+                controls: [{ id: 'A.8.25.1', title: 'Code review', statement: 'Review code.' }],
+              },
+              { id: 'A.8.26', title: 'Old', statement: 'Gone.', withdrawn: true },
+            ],
+          },
+          { id: 'B', title: 'Other', controls: [{ id: 'B.1', title: 'Other control' }] },
+        ],
+      },
+    });
+    await submitCatalogRevision(ctx(cm), catKey, 1, r.version);
+    await approveCatalogRevision(ctx(cm2), catKey, 1, r.version + 1);
+    [bot, reader, noScope] = await Promise.all([
+      agentToken('cat-bot', 'propose'),
+      agentToken('cat-reader', 'propose'),
+      agentToken('cat-none', 'propose'),
+    ]);
+    await setAgentCatalogScope(ctx(cm), bot.id, catKey, 'propose');
+    await setAgentCatalogScope(ctx(cm), reader.id, null, 'read');
+  });
+
+  afterAll(async () => {
+    await setWorkspace({ catalogChatDecisions: 'confirm' });
+    await setWorkspace({ catalogApprovalMode: 'team' });
+  });
+
+  it('list_controls / get_control: approved revision with source and licence (read scope)', async () => {
+    const c = await connect(reader.token);
+    const list = await ok(c, 'list_controls', { catalog: catKey });
+    expect(list.texts).toHaveLength(1);
+    expect(list.data).toMatchObject({ catalog: catKey, revision: 1, approved: true, total: 4 });
+    expect(list.data.controls.map((x: { id: string }) => x.id)).toEqual([
+      'A.8.24',
+      'A.8.25',
+      'A.8.25.1',
+      'B.1',
+    ]);
+    expect(list.data.controls[0]).not.toHaveProperty('statement');
+    const all = await ok(c, 'list_controls', { catalog: catKey, include_withdrawn: true });
+    expect(all.data.total).toBe(5);
+    const group = await ok(c, 'list_controls', { catalog: catKey, group: 'B', limit: 1 });
+    expect(group.data).toMatchObject({ total: 1, nextOffset: null, controls: [{ id: 'B.1' }] });
+    const paged = await ok(c, 'list_controls', { catalog: catKey, limit: 2, offset: 1 });
+    expect(paged.data).toMatchObject({ offset: 1, nextOffset: 3 });
+    await fails(c, 'list_controls', { catalog: catKey, group: 'Z' }, 'NOT_FOUND');
+
+    const ctl = await ok(c, 'get_control', { catalog: catKey, control: 'A.8.25' });
+    expect(ctl.data).toMatchObject({
+      approved: true,
+      catalog: catKey,
+      revision: 1,
+      revisionStatus: 'approved',
+      source: { publisher: 'Test Institute', edition: '2026', licence: 'CC-BY-4.0' },
+      control: { id: 'A.8.25', title: 'Secure development', statement: 'Develop securely.' },
+      groups: [{ id: 'A.8' }],
+      children: ['A.8.25.1'],
+    });
+    const missing = await fails(
+      c,
+      'get_control',
+      { catalog: catKey, control: 'a.8.25' },
+      'NOT_FOUND',
+    );
+    expect(missing.hint).toMatch(/case-sensitive/);
+    await fails(c, 'get_control', { catalog: 'NOPE', control: 'A.8.25' }, 'NOT_FOUND');
+    await c.close();
+  });
+
+  it('catalog scopes: none → FORBIDDEN, read → no proposals (SCOPE_INSUFFICIENT)', async () => {
+    const none = await connect(noScope.token);
+    const e = await fails(none, 'get_control', { catalog: catKey, control: 'A.8.24' }, 'FORBIDDEN');
+    expect(e.hint).toMatch(/compliance manager/);
+    await fails(none, 'list_controls', { catalog: catKey }, 'FORBIDDEN');
+    await none.close();
+    const c = await connect(reader.token);
+    const s = await fails(
+      c,
+      'propose_catalog_change',
+      {
+        catalog: catKey,
+        note: 'x',
+        edits: [{ op: 'update_control', id: 'A.8.24', statement: 'y' }],
+      },
+      'SCOPE_INSUFFICIENT',
+    );
+    expect(s.hint).toMatch(/propose/);
+    await c.close();
+  });
+
+  it('AC-2.16.1: propose_catalog_change creates a draft, the approved revision is unchanged, the result hints request_review', async () => {
+    const c = await connect(bot.token);
+    const p = await ok(c, 'propose_catalog_change', {
+      catalog: catKey,
+      note: 'Name the key lengths',
+      edits: [
+        {
+          op: 'update_control',
+          id: 'A.8.24',
+          statement: 'Rules for cryptography, incl. key lengths.',
+        },
+      ],
+    });
+    expect(p.texts[0]).toMatch(/DRAFT \(NOT APPROVED\).*request_review/);
+    expect(p.data.revision).toMatchObject({
+      catalog: catKey,
+      number: 2,
+      status: 'draft',
+      basedOn: 1,
+      authorKind: 'agent',
+      authorId: bot.id,
+      note: 'Name the key lengths',
+    });
+    expect(p.data.revision).not.toHaveProperty('controls');
+    expect(p.data.changes.controls).toEqual([
+      expect.objectContaining({ id: 'A.8.24', change: 'changed' }),
+    ]);
+    // The draft has the change; the approved revision does not.
+    const approved = await getControl(ctx(cm), catKey, 'A.8.24');
+    expect(approved).toMatchObject({
+      revision: 1,
+      control: { statement: 'Rules for cryptography.' },
+    });
+    expect((await getControl(ctx(cm), catKey, 'A.8.24', { revision: 2 })).control.statement).toBe(
+      'Rules for cryptography, incl. key lengths.',
+    );
+    expect((await ok(c, 'get_control', { catalog: catKey, control: 'A.8.24' })).data.revision).toBe(
+      1,
+    );
+    for (const args of [{ revision: 2 }, { include_drafts: true }]) {
+      const d = await ok(c, 'get_control', { catalog: catKey, control: 'A.8.24', ...args });
+      expect(d.texts[0]).toMatch(/^⚠ NOT APPROVED: .* revision 2 has status "draft"/);
+      expect(d.data).toMatchObject({
+        approved: false,
+        control: { statement: 'Rules for cryptography, incl. key lengths.' },
+      });
+    }
+    const l = await ok(c, 'list_controls', { catalog: catKey, revision: 2 });
+    expect(l.texts[0]).toMatch(/NOT APPROVED/);
+    expect(l.data.approved).toBe(false);
+    // Base check and edit validation carry hints.
+    await fails(
+      c,
+      'propose_catalog_change',
+      {
+        catalog: catKey,
+        basedOn: 2,
+        note: 'x',
+        edits: [{ op: 'update_control', id: 'A.8.24', title: 'x' }],
+      },
+      'BASE_OUTDATED',
+    );
+    await fails(
+      c,
+      'propose_catalog_change',
+      { catalog: catKey, note: 'x', edits: [{ op: 'remove_control', id: 'A.8.25' }] },
+      'CONFLICT',
+    );
+    await fails(
+      c,
+      'propose_catalog_change',
+      { catalog: catKey, edits: [{ op: 'update_control', id: 'A.8.24', title: 'x' }] },
+      'VALIDATION_FAILED',
+    );
+
+    // request_review for the catalog draft.
+    const rr = await ok(c, 'request_review', { catalog: catKey, revision: 2 });
+    expect(rr.texts[0]).toMatch(/in review\. A compliance manager approves it/);
+    expect(rr.data).toMatchObject({ catalog: catKey, number: 2, status: 'in_review' });
+    const again = await fails(
+      c,
+      'request_review',
+      { catalog: catKey, revision: 2 },
+      'INVALID_TRANSITION',
+    );
+    expect(again.hint).toMatch(/compliance manager/);
+    await fails(
+      c,
+      'request_review',
+      { project: key, catalog: catKey, revision: 2 },
+      'VALIDATION_FAILED',
+    );
+    await fails(c, 'request_review', { revision: 2 }, 'VALIDATION_FAILED');
+    await c.close();
+    // Revision 1 is still the approved one.
+    expect((await getCatalogRevision(ctx(cm), catKey)).number).toBe(1);
+  });
+
+  it('AC-2.2.1: agents cannot approve a catalog revision (HUMAN_APPROVAL_REQUIRED; MCP: no approve tool, hint request_review)', async () => {
+    const agent: AgentActor = {
+      kind: 'agent',
+      agentId: bot.id,
+      tokenId: bot.tokenId,
+      displayName: 'cat-bot',
+    };
+    const err = (await approveCatalogRevision({ db, actor: agent }, catKey, 2, 2).catch(
+      (e: unknown) => e,
+    )) as { code?: string; hint?: string };
+    expect(err).toMatchObject({ code: 'HUMAN_APPROVAL_REQUIRED' });
+    expect(err.hint).toMatch(/request_review/);
+
+    const c = await connect(bot.token);
+    const { tools } = await c.listTools();
+    expect(tools.filter((t) => /approve/.test(t.name))).toEqual([]);
+    const e = await fails(
+      c,
+      'approve_catalog_revision',
+      { catalog: catKey, revision: 2 },
+      'UNKNOWN_TOOL',
+    );
+    expect(e.hint).toMatch(/compliance managers only.*request_review.*\{catalog, revision\}/);
+    // confirm mode and catalog scope propose: the hint also names record_human_decision.
+    expect(e.hint).toMatch(
+      /record_human_decision \(action catalog\.approve.*confirms it in SpecHub/,
+    );
+    const r = await connect(reader.token);
+    const readHint = await fails(r, 'approve_catalog', { catalog: catKey }, 'UNKNOWN_TOOL');
+    expect(readHint.hint).toMatch(/compliance managers only/);
+    expect(readHint.hint).not.toMatch(/record_human_decision/);
+    const dev = await fails(r, 'approve_deviation', { project: key }, 'UNKNOWN_TOOL');
+    expect(dev.hint).toMatch(/Deviations are approved by humans only/);
+    await r.close();
+    await c.close();
+    expect((await getCatalogRevision(ctx(cm), catKey, 2)).status).toBe('in_review');
+  });
+
+  it('AC-2.15.1: confirm mode – recorded catalog approval stays pending until the compliance manager confirms', async () => {
+    const c = await connect(bot.token);
+    const args = {
+      humanUserId: cm2.userId,
+      action: 'catalog.approve',
+      target: { catalog: catKey, revision: 2 },
+      quote: 'Ja, Revision 2 freigeben.',
+    };
+    await fails(c, 'record_human_decision', { ...args, project: key }, 'VALIDATION_FAILED');
+    await fails(
+      c,
+      'record_human_decision',
+      { ...args, action: 'approve_revision', target: { spec: 'SPEC-1', revision: 1 } },
+      'VALIDATION_FAILED',
+    );
+    const notCm = await fails(
+      c,
+      'record_human_decision',
+      { ...args, humanUserId: bob.userId },
+      'FORBIDDEN',
+    );
+    expect(notCm.hint).toMatch(/compliance managers/);
+    const reader2 = await connect(reader.token);
+    await fails(reader2, 'record_human_decision', args, 'SCOPE_INSUFFICIENT');
+    await reader2.close();
+
+    const r = await ok(c, 'record_human_decision', args);
+    expect(r.texts[0]).toMatch(/PENDING.*catalog\.approve.*must confirm it in SpecHub/);
+    expect(r.data).toMatchObject({
+      status: 'pending',
+      mode: 'confirm',
+      action: 'catalog.approve',
+      project: null,
+      target: { catalog: catKey, revision: 2 },
+      agent: { id: bot.id },
+      quote: 'Ja, Revision 2 freigeben.',
+    });
+    await fails(c, 'record_human_decision', args, 'CONFLICT');
+    expect((await getCatalogRevision(ctx(cm), catKey, 2)).status).toBe('in_review');
+    await confirmChatDecision(ctx(cm2), r.data.id);
+    const after = await getCatalogRevision(ctx(cm), catKey, 2);
+    expect(after).toMatchObject({ status: 'approved', approvedBy: ['Conny'] });
+    expect(after.approvals[0]!.viaChat).toMatchObject({ quote: 'Ja, Revision 2 freigeben.' });
+    await c.close();
+  });
+
+  it('AC-2.15.2: delegation – applied at once under a catalog mandate, audited with human, agent, token and quote', async () => {
+    await setWorkspace({ catalogApprovalMode: 'solo', catalogChatDecisions: 'delegation' });
+    const c = await connect(bot.token);
+    const n = await proposeAndSubmit(c, 'Rules for cryptography, reviewed yearly.');
+    const args = {
+      humanUserId: cm.userId,
+      action: 'catalog.approve',
+      target: { catalog: catKey, revision: n },
+      quote: 'Passt, freigeben.',
+    };
+    const refused = await fails(c, 'record_human_decision', args, 'FORBIDDEN');
+    expect(refused.hint).toMatch(/mandate/);
+    const hint = await fails(c, 'approve_catalog_revision', { catalog: catKey }, 'UNKNOWN_TOOL');
+    expect(hint.hint).toMatch(/record_human_decision/);
+    expect(hint.hint).not.toMatch(/confirms it in SpecHub/);
+    const m = await grantCatalogMandate(ctx(cm), { agentId: bot.id, expiresInDays: 1 });
+    const r = await ok(c, 'record_human_decision', args);
+    expect(r.texts[0]).toMatch(/^Applied: catalog\.approve/);
+    expect(r.data).toMatchObject({ status: 'applied', mode: 'delegation' });
+    expect(await getCatalogRevision(ctx(cm2), catKey, n)).toMatchObject({
+      status: 'approved',
+      approvedBy: ['Clara'],
+    });
+    const audit = await db
+      .selectFrom('audit_log')
+      .selectAll()
+      .where('object_id', '=', `CATALOG/${catKey}/r${n}`)
+      .where('action', '=', 'catalog.revision_approved')
+      .executeTakeFirstOrThrow();
+    expect(audit).toMatchObject({ actor_kind: 'human', actor_user_id: cm.userId });
+    expect(audit.after).toMatchObject({
+      via: 'chat',
+      chatMode: 'delegation',
+      decidedBy: { userId: cm.userId },
+      recordedBy: { agentId: bot.id, tokenId: bot.tokenId },
+      quote: 'Passt, freigeben.',
+    });
+    // The previous approved revision is superseded; the default read follows the new one.
+    expect((await ok(c, 'get_control', { catalog: catKey, control: 'A.8.24' })).data).toMatchObject(
+      { revision: n, control: { statement: 'Rules for cryptography, reviewed yearly.' } },
+    );
+    await revokeCatalogMandate(ctx(cm), m.id);
     await c.close();
   });
 });
