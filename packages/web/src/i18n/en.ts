@@ -33,6 +33,9 @@ export const en: Catalogue = {
   'auth.email': 'E-mail',
   'auth.name': 'Name',
   'auth.devSubmit': 'Sign in',
+  'legal.nav': 'Legal',
+  'legal.privacy': 'Privacy notice',
+  'legal.imprint': 'Imprint',
   'auth.noMethod': 'No sign-in method is configured. Please contact operations.',
   'auth.logout': 'Sign out',
 
@@ -949,6 +952,11 @@ export const en: Catalogue = {
     'Signs you out everywhere else, e.g. on other devices. This session stays.',
   'account.sessionsEnded': '{n} other session(s) ended',
   'account.endOthers': 'Sign out other sessions',
+  'account.displayName': 'Display name',
+  'account.displayNameLead':
+    'This is how you appear in SpecHub. Your correction is kept when you sign in via the identity provider.',
+  'account.saveName': 'Save name',
+  'account.nameSaved': 'Display name saved: {name}',
   'users.title': 'Users',
   'users.adminOnly': 'Only workspace admins manage users.',
   'users.intro':
@@ -978,6 +986,18 @@ export const en: Catalogue = {
   'users.revokeAdmin': 'Revoke admin',
   'users.makeAdmin': 'Make admin',
   'users.confirmDisable': 'Disable {name}? All sessions and API keys end immediately.',
+  'users.erased': 'Personal data erased',
+  'users.erase': 'Erase data',
+  'users.eraseTitle': 'Erase the personal data of {name}',
+  'users.eraseWarning': 'Erasure is final and cannot be undone.',
+  'users.eraseEffects':
+    'The person key is destroyed: name and e-mail address can no longer be read, also in the audit log ("Erased person"), and the hash chain stays valid. Name and e-mail of the account are replaced; sessions, one-time links, API keys and mandates end.',
+  'users.eraseConfirmLabel': 'To confirm, type the name "{name}" exactly',
+  'users.eraseSubmit': 'Erase permanently',
+  'users.erased.done': 'Personal data erased; shown as {name}.',
+  'users.editEmail': 'Correct e-mail',
+  'users.editEmailTitle': 'Correct the e-mail of {name}',
+  'users.yourPassword': 'Your password (to confirm)',
   'users.enable': 'Enable',
   'users.disable': 'Disable',
   // Personal API keys (ADR-25)

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { ErrorBox, Loading } from '../components/common';
 import { Icon } from '../components/icons';
+import { LegalLinks } from '../components/LegalLinks';
 import { t } from '../i18n';
 
 export function LoginPage() {
@@ -33,6 +34,7 @@ export function LoginPage() {
       {config.isSuccess && !oidc && !local && !devLogin && (
         <p className="alert">{t('auth.noMethod')}</p>
       )}
+      <LegalLinks />
     </main>
   );
 }

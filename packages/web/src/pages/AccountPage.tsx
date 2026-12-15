@@ -1,15 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { Me } from '../api/types';
 import { OwnApiKeys } from '../components/ApiKeys';
 import { ErrorBox } from '../components/common';
 import { useToast } from '../components/toast';
 import { t } from '../i18n';
-import { passwordIssue, PASSWORD_MIN_LENGTH } from '../lib/accounts';
+import { passwordIssue, PASSWORD_MIN_LENGTH, validDisplayName } from '../lib/accounts';
 
-/** "Konto" (ADR-25): own password, other sessions, personal API keys. */
+/** "Konto" (ADR-25, REQ-1.38): display name, own password, other sessions, personal API keys. */
 export function AccountPage({ me }: { me: Me }) {
   return (
     <section>
@@ -25,10 +25,56 @@ export function AccountPage({ me }: { me: Me }) {
         <dt>{t('users.method')}</dt>
         <dd>{t(`users.method.${me.method ?? 'oidc'}` as const)}</dd>
       </dl>
+      <DisplayNameForm me={me} />
       {me.hasPassword && <ChangePassword />}
       <OtherSessions />
       <OwnApiKeys />
     </section>
+  );
+}
+
+/** Correction of the own display name (REQ-1.38, DSGVO Art. 16). */
+function DisplayNameForm({ me }: { me: Me }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [name, setName] = useState(me.displayName);
+  const valid = validDisplayName(name);
+  const save = useMutation({
+    mutationFn: () => api.updateMe(name.trim()),
+    onSuccess: (u) => {
+      toast(t('account.nameSaved', { name: u.displayName }));
+      void qc.invalidateQueries({ queryKey: ['me'] });
+    },
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (valid) save.mutate();
+  };
+  return (
+    <form className="form narrow" onSubmit={submit} aria-labelledby="name-title">
+      <h2 id="name-title">{t('account.displayName')}</h2>
+      <p className="muted small">{t('account.displayNameLead')}</p>
+      <label>
+        {t('auth.name')}
+        <input
+          required
+          maxLength={200}
+          autoComplete="name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </label>
+      <ErrorBox error={save.error} />
+      <div className="actions">
+        <button
+          type="submit"
+          className="primary"
+          disabled={save.isPending || !valid || name.trim() === me.displayName}
+        >
+          {t('account.saveName')}
+        </button>
+      </div>
+    </form>
   );
 }
 

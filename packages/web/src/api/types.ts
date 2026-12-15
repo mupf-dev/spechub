@@ -44,6 +44,9 @@ export type AuthConfig = {
   setupRequired?: boolean;
   /** Phase 5 (optional, see UI notes): absolute URL of the MCP endpoint. */
   mcpUrl?: string | null;
+  /** REQ-1.38: operator's privacy notice and imprint (PRIVACY_URL, IMPRINT_URL). */
+  privacyUrl?: string;
+  imprintUrl?: string;
 };
 
 /** User management (ADR-25, workspace admins). */
@@ -55,6 +58,8 @@ export type AdminUserView = {
   isWorkspaceAdmin: boolean;
   disabled: boolean;
   pending: boolean;
+  /** REQ-1.38: personal data erased; name and e-mail are placeholders. */
+  erased?: boolean;
   lockedUntil: string | null;
   lastLoginAt: string | null;
   createdAt: string;

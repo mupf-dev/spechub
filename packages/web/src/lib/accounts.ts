@@ -51,3 +51,33 @@ export function isLastAdmin(users: AdminUserView[], user: AdminUserView): boolea
   const admins = users.filter((u) => u.isWorkspaceAdmin && !u.disabled);
   return user.isWorkspaceAdmin && !user.disabled && admins.length <= 1;
 }
+
+/** REQ-1.38: a display name the server accepts (1–200 characters after trimming). */
+export const validDisplayName = (name: string) => {
+  const n = name.trim();
+  return n.length >= 1 && n.length <= 200;
+};
+
+/** Erasure is offered for disabled, not yet erased users other than oneself. */
+export const canErase = (user: AdminUserView, meId: string) =>
+  user.disabled && !user.erased && user.id !== meId;
+
+/** Strong confirmation: the exact display name (surrounding spaces ignored, case counts). */
+export const eraseConfirmed = (user: AdminUserView, typed: string) =>
+  typed.trim() !== '' && typed.trim() === user.displayName.trim();
+
+/** Only local accounts have an e-mail address admins may correct. */
+export const canEditEmail = (user: AdminUserView) => user.method === 'local' && !user.erased;
+
+export type LegalLink = { kind: 'privacy' | 'imprint'; url: string };
+
+/** Operator links for login page and footer; only http(s) URLs are shown. */
+export function legalLinks(
+  c: { privacyUrl?: string | undefined; imprintUrl?: string | undefined } | undefined,
+): LegalLink[] {
+  const out: LegalLink[] = [];
+  const ok = (u: string | undefined): u is string => !!u && /^https?:\/\//i.test(u);
+  if (ok(c?.privacyUrl)) out.push({ kind: 'privacy', url: c.privacyUrl });
+  if (ok(c?.imprintUrl)) out.push({ kind: 'imprint', url: c.imprintUrl });
+  return out;
+}

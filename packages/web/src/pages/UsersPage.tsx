@@ -5,16 +5,18 @@ import { api } from '../api/client';
 import type { AccountLinkView, AdminUserView, Me } from '../api/types';
 import { UserApiKeys } from '../components/ApiKeys';
 import { ErrorBox, Loading } from '../components/common';
+import { Dialog } from '../components/Dialog';
 import { SecretOnceDialog } from '../components/SecretOnce';
 import { useToast } from '../components/toast';
 import { formatDate, t } from '../i18n';
-import { isLastAdmin, sortUsers } from '../lib/accounts';
+import { canEditEmail, canErase, eraseConfirmed, isLastAdmin, sortUsers } from '../lib/accounts';
 
 type ShownLink = { title: string; link: AccountLinkView };
 
 /**
  * "Benutzer" (ADR-25, workspace admins): all users with sign-in method and state; invite with a
- * one-time link, disable/enable, password reset link, workspace admin rights.
+ * one-time link, disable/enable, password reset link, workspace admin rights; correct the
+ * e-mail of local accounts and erase the personal data of disabled users (REQ-1.38).
  */
 export function UsersPage({ me }: { me: Me }) {
   const users = useQuery({
@@ -127,6 +129,8 @@ function UserTable({
     },
   });
   const [keysOf, setKeysOf] = useState<string | null>(null);
+  const [eraseOf, setEraseOf] = useState<AdminUserView | null>(null);
+  const [emailOf, setEmailOf] = useState<AdminUserView | null>(null);
   const reset = useMutation({
     mutationFn: (u: AdminUserView) => api.passwordLink(u.id),
     onSuccess: (link, u) => {
@@ -137,6 +141,29 @@ function UserTable({
   return (
     <>
       <ErrorBox error={update.error ?? reset.error} />
+      {eraseOf && (
+        <EraseDialog
+          user={eraseOf}
+          onClose={() => setEraseOf(null)}
+          onDone={(u) => {
+            setEraseOf(null);
+            toast(t('users.erased.done', { name: u.displayName }));
+            void refresh();
+          }}
+        />
+      )}
+      {emailOf && (
+        <EmailDialog
+          me={me}
+          user={emailOf}
+          onClose={() => setEmailOf(null)}
+          onDone={(u) => {
+            setEmailOf(null);
+            toast(t('users.saved', { name: u.displayName }));
+            void refresh();
+          }}
+        />
+      )}
       <table className="table">
         <thead>
           <tr>
@@ -164,16 +191,23 @@ function UserTable({
                   <td>{u.email ?? '–'}</td>
                   <td>{t(`users.method.${u.method}` as const)}</td>
                   <td>
-                    {u.disabled
-                      ? t('users.disabled')
-                      : u.pending
-                        ? t('users.pending')
-                        : u.lockedUntil
-                          ? t('users.locked', { date: formatDate(u.lockedUntil) })
-                          : t('users.active')}
+                    {u.erased
+                      ? t('users.erased')
+                      : u.disabled
+                        ? t('users.disabled')
+                        : u.pending
+                          ? t('users.pending')
+                          : u.lockedUntil
+                            ? t('users.locked', { date: formatDate(u.lockedUntil) })
+                            : t('users.active')}
                   </td>
                   <td className="nowrap">{formatDate(u.lastLoginAt)}</td>
                   <td className="actions-cell">
+                    {canEditEmail(u) && (
+                      <button type="button" className="small" onClick={() => setEmailOf(u)}>
+                        {t('users.editEmail')}
+                      </button>
+                    )}{' '}
                     {u.method !== 'oidc' && !u.disabled && (
                       <button
                         type="button"
@@ -184,18 +218,23 @@ function UserTable({
                         {u.pending || u.method === 'dev' ? t('users.newInvite') : t('users.reset')}
                       </button>
                     )}{' '}
-                    <button
-                      type="button"
-                      className="small"
-                      disabled={update.isPending || (u.isWorkspaceAdmin && last)}
-                      title={u.isWorkspaceAdmin && last ? t('users.lastAdmin') : undefined}
-                      onClick={() =>
-                        update.mutate({ user: u, input: { isWorkspaceAdmin: !u.isWorkspaceAdmin } })
-                      }
-                    >
-                      {u.isWorkspaceAdmin ? t('users.revokeAdmin') : t('users.makeAdmin')}
-                    </button>{' '}
-                    {!self && (
+                    {!u.erased && (
+                      <button
+                        type="button"
+                        className="small"
+                        disabled={update.isPending || (u.isWorkspaceAdmin && last)}
+                        title={u.isWorkspaceAdmin && last ? t('users.lastAdmin') : undefined}
+                        onClick={() =>
+                          update.mutate({
+                            user: u,
+                            input: { isWorkspaceAdmin: !u.isWorkspaceAdmin },
+                          })
+                        }
+                      >
+                        {u.isWorkspaceAdmin ? t('users.revokeAdmin') : t('users.makeAdmin')}
+                      </button>
+                    )}{' '}
+                    {!self && !u.erased && (
                       <button
                         type="button"
                         className={u.disabled ? 'small' : 'small danger'}
@@ -207,6 +246,11 @@ function UserTable({
                         }
                       >
                         {u.disabled ? t('users.enable') : t('users.disable')}
+                      </button>
+                    )}{' '}
+                    {canErase(u, me.id) && (
+                      <button type="button" className="small danger" onClick={() => setEraseOf(u)}>
+                        {t('users.erase')}
                       </button>
                     )}{' '}
                     <button
@@ -232,5 +276,124 @@ function UserTable({
         </tbody>
       </table>
     </>
+  );
+}
+
+/**
+ * Erasure with strong confirmation (REQ-1.38): the admin types the exact display name; the
+ * button stays disabled until it matches. Irreversible.
+ */
+function EraseDialog({
+  user,
+  onClose,
+  onDone,
+}: {
+  user: AdminUserView;
+  onClose: () => void;
+  onDone: (u: AdminUserView) => void;
+}) {
+  const [typed, setTyped] = useState('');
+  const erase = useMutation({
+    mutationFn: () => api.eraseUser(user.id, typed.trim()),
+    onSuccess: onDone,
+  });
+  const ok = eraseConfirmed(user, typed);
+  return (
+    <Dialog title={t('users.eraseTitle', { name: user.displayName })} onClose={onClose}>
+      <p className="alert">{t('users.eraseWarning')}</p>
+      <p className="muted">{t('users.eraseEffects')}</p>
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ok) erase.mutate();
+        }}
+      >
+        <label>
+          {t('users.eraseConfirmLabel', { name: user.displayName })}
+          <input
+            autoComplete="off"
+            spellCheck={false}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            autoFocus
+          />
+        </label>
+        <ErrorBox error={erase.error} />
+        <div className="actions">
+          <button type="button" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          <button type="submit" className="danger" disabled={!ok || erase.isPending}>
+            {t('users.eraseSubmit')}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** Correction of the e-mail of a local account (REQ-1.38); local admins re-authenticate. */
+function EmailDialog({
+  me,
+  user,
+  onClose,
+  onDone,
+}: {
+  me: Me;
+  user: AdminUserView;
+  onClose: () => void;
+  onDone: (u: AdminUserView) => void;
+}) {
+  const [email, setEmail] = useState(user.email ?? '');
+  const [password, setPassword] = useState('');
+  const save = useMutation({
+    mutationFn: () =>
+      api.updateUser(user.id, {
+        email: email.trim(),
+        ...(me.hasPassword && { currentPassword: password }),
+      }),
+    onSuccess: onDone,
+  });
+  return (
+    <Dialog title={t('users.editEmailTitle', { name: user.displayName })} onClose={onClose}>
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <label>
+          {t('auth.email')}
+          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        {me.hasPassword && (
+          <label>
+            {t('users.yourPassword')}
+            <input
+              type="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+        )}
+        <ErrorBox error={save.error} />
+        <div className="actions">
+          <button type="button" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          <button
+            type="submit"
+            className="primary"
+            disabled={save.isPending || email.trim() === '' || email.trim() === user.email}
+          >
+            {t('common.save')}
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

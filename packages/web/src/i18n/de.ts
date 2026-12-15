@@ -32,6 +32,9 @@ export const de = {
   'auth.email': 'E-Mail',
   'auth.name': 'Name',
   'auth.devSubmit': 'Anmelden',
+  'legal.nav': 'Rechtliches',
+  'legal.privacy': 'Datenschutzhinweise',
+  'legal.imprint': 'Impressum',
   'auth.noMethod': 'Es ist keine Anmeldemethode konfiguriert. Bitte an den Betrieb wenden.',
   'auth.logout': 'Abmelden',
 
@@ -961,6 +964,11 @@ export const de = {
     'Meldet Sie überall sonst ab, z. B. auf anderen Geräten. Diese Sitzung bleibt bestehen.',
   'account.sessionsEnded': '{n} andere Sitzung(en) beendet',
   'account.endOthers': 'Andere Sitzungen abmelden',
+  'account.displayName': 'Anzeigename',
+  'account.displayNameLead':
+    'So erscheinen Sie in SpecHub. Bei Anmeldung über den Identity Provider bleibt Ihre Korrektur erhalten.',
+  'account.saveName': 'Namen speichern',
+  'account.nameSaved': 'Anzeigename gespeichert: {name}',
   'users.title': 'Benutzer',
   'users.adminOnly': 'Nur Workspace-Admins verwalten Benutzer.',
   'users.intro':
@@ -991,6 +999,18 @@ export const de = {
   'users.revokeAdmin': 'Admin-Rechte entziehen',
   'users.makeAdmin': 'Zum Admin machen',
   'users.confirmDisable': '{name} deaktivieren? Alle Sitzungen und API-Schlüssel enden sofort.',
+  'users.erased': 'Personendaten gelöscht',
+  'users.erase': 'Daten löschen',
+  'users.eraseTitle': 'Personendaten von {name} löschen',
+  'users.eraseWarning': 'Das Löschen ist endgültig und kann nicht rückgängig gemacht werden.',
+  'users.eraseEffects':
+    'Der Personenschlüssel wird vernichtet: Name und E-Mail-Adresse sind danach auch im Audit-Log nicht mehr lesbar („Gelöschte Person“), die Hash-Kette bleibt gültig. Name und E-Mail im Benutzerkonto werden ersetzt; Sitzungen, Einmal-Links, API-Schlüssel und Vollmachten enden.',
+  'users.eraseConfirmLabel': 'Zur Bestätigung den Namen „{name}“ genau eintippen',
+  'users.eraseSubmit': 'Endgültig löschen',
+  'users.erased.done': 'Personendaten gelöscht; angezeigt als {name}.',
+  'users.editEmail': 'E-Mail korrigieren',
+  'users.editEmailTitle': 'E-Mail von {name} korrigieren',
+  'users.yourPassword': 'Ihr Passwort (zur Bestätigung)',
   'users.enable': 'Aktivieren',
   'users.disable': 'Deaktivieren',
   // Personal API keys (ADR-25)

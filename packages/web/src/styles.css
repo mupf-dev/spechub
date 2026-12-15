@@ -1065,6 +1065,22 @@ tr.archived td {
   padding: 0 var(--space-5);
 }
 
+/* Privacy notice and imprint (REQ-1.38) */
+.legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+.login .legal-links {
+  margin-top: var(--space-6);
+}
+.app-footer {
+  padding: var(--space-4) var(--space-6);
+  border-top: 1px solid var(--border);
+}
+
 /* Editor */
 .md-editor {
   border: 1px solid var(--border);

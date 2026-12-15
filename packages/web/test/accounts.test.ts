@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminUserView } from '../src/api/types';
 import {
+  canEditEmail,
+  canErase,
+  eraseConfirmed,
   isLastAdmin,
+  legalLinks,
   passwordIssue,
   readAccountLink,
   sortApiKeys,
   sortUsers,
   validApiKeyDays,
+  validDisplayName,
 } from '../src/lib/accounts';
 
 const user = (o: Partial<AdminUserView>): AdminUserView => ({
@@ -66,5 +71,49 @@ describe('local accounts (ADR-25)', () => {
       k('new', 'active', '2026-05-01'),
     ]);
     expect(sorted.map((x) => x.id)).toEqual(['new', 'old', 'rev']);
+  });
+});
+
+describe('personal data (REQ-1.38)', () => {
+  it('display names: 1–200 characters after trimming', () => {
+    expect(
+      ['', '   ', 'A', ' Ada ', 'x'.repeat(200), 'x'.repeat(201)].map(validDisplayName),
+    ).toEqual([false, false, true, true, true, false]);
+  });
+
+  it('erasure is offered for disabled, not yet erased users other than oneself', () => {
+    const u = user({ id: 'u', displayName: 'Dora Doe', disabled: true });
+    expect(canErase(u, 'me')).toBe(true);
+    expect(canErase(u, 'u')).toBe(false);
+    expect(canErase({ ...u, disabled: false }, 'me')).toBe(false);
+    expect(canErase({ ...u, erased: true }, 'me')).toBe(false);
+  });
+
+  it('strong confirmation needs the exact display name', () => {
+    const u = user({ displayName: 'Dora Doe' });
+    expect(eraseConfirmed(u, 'Dora Doe')).toBe(true);
+    expect(eraseConfirmed(u, '  Dora Doe ')).toBe(true);
+    expect(eraseConfirmed(u, 'dora doe')).toBe(false);
+    expect(eraseConfirmed(u, 'Dora')).toBe(false);
+    expect(eraseConfirmed(user({ displayName: ' ' }), ' ')).toBe(false);
+  });
+
+  it('only local accounts get the e-mail correction', () => {
+    expect(canEditEmail(user({ method: 'local' }))).toBe(true);
+    expect(canEditEmail(user({ method: 'oidc' }))).toBe(false);
+    expect(canEditEmail(user({ method: 'dev' }))).toBe(false);
+    expect(canEditEmail(user({ method: 'local', erased: true }))).toBe(false);
+  });
+
+  it('privacy and imprint links: only configured http(s) URLs, privacy first', () => {
+    expect(legalLinks(undefined)).toEqual([]);
+    expect(legalLinks({})).toEqual([]);
+    expect(
+      legalLinks({ imprintUrl: 'https://x.test/imprint', privacyUrl: 'https://x.test/privacy' }),
+    ).toEqual([
+      { kind: 'privacy', url: 'https://x.test/privacy' },
+      { kind: 'imprint', url: 'https://x.test/imprint' },
+    ]);
+    expect(legalLinks({ privacyUrl: 'javascript:alert(1)' })).toEqual([]);
   });
 });
