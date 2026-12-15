@@ -316,6 +316,8 @@ revision, supersededRevision, subscribedRevision }`) is emitted for every projec
   to the catalog. `catalog.update_available` (B2) should use the same helper and
   `subscribedProjects(trx, catalogId)`. `DOMAIN_EVENT_TYPES` gains all five phase-7 types.
 
+## Test plan
+
 - Unit (core, no DB): `catalogEditsSchema`, catalog diff incl. `altId` rename, coverage status
   derivation, deviation date rules (boundaries today, +365, +366), context bundle rendering of
   `## Controls` (golden file), parameter insertion rendering.
