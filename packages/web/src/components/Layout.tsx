@@ -5,7 +5,7 @@ import { api } from '../api/client';
 import type { Me, ProjectRole } from '../api/types';
 import { getLocale, setLocale, t } from '../i18n';
 import { mayManageAgents, useAdminProjects } from '../pages/AgentsPage';
-import { myReviewsQuery } from '../pages/MyReviewsPage';
+import { inboxCountQuery } from '../pages/InboxPage';
 import { pendingChatQuery } from '../pages/ChatDecisionsPage';
 import { applyTheme, loadTheme, nextTheme, type ThemeMode } from '../lib/theme';
 import { isComplianceManager, mayOpenWorkspace } from '../lib/catalogs';
@@ -73,8 +73,8 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
     }
   }, [routeProject, lastProject]);
 
-  const reviews = useQuery(myReviewsQuery);
-  const reviewCount = reviews.data?.filter((r) => !r.approvedByMe).length ?? 0;
+  const inbox = useQuery(inboxCountQuery);
+  const inboxCount = inbox.data?.total ?? 0;
   const chat = useQuery(pendingChatQuery);
   const chatCount = chat.data?.length ?? 0;
   const adminProjects = useAdminProjects();
@@ -129,7 +129,7 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
   useShortcuts(
     [
       { keys: 'g p', label: 'shortcuts.projects', run: () => navigate('/projects') },
-      { keys: 'g r', label: 'shortcuts.myReviews', run: () => navigate('/reviews') },
+      { keys: 'g r', label: 'shortcuts.inbox', run: () => navigate('/inbox') },
       { keys: 'g k', label: 'shortcuts.catalogs', run: () => navigate('/catalogs') },
       { keys: '/', label: 'shortcuts.search', run: () => search.current?.focus() },
       { keys: 't', label: 'shortcuts.theme', run: toggleTheme },
@@ -359,14 +359,14 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
             </NavLink>
           )}
           <NavLink
-            to="/reviews"
+            to="/inbox"
             className="snav"
-            title={t('nav.myReviewsCount', { n: reviewCount })}
-            aria-label={t('nav.myReviewsCount', { n: reviewCount })}
+            title={t('nav.inboxCount', { n: inboxCount })}
+            aria-label={t('nav.inboxCount', { n: inboxCount })}
           >
-            <Icon name="review" size={19} />
-            <span className="snav-label">{t('nav.myReviews')}</span>
-            {reviewCount > 0 && <span className="snav-count is-hot">{reviewCount}</span>}
+            <Icon name="inbox" size={19} />
+            <span className="snav-label">{t('nav.inbox')}</span>
+            {inboxCount > 0 && <span className="snav-count is-hot">{inboxCount}</span>}
           </NavLink>
           <NavLink
             to="/chat-decisions"
