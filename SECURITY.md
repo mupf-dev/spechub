@@ -30,13 +30,13 @@ fix the issue before disclosure.
 
 ## What happens next
 
-| Step                                   | Target                                         |
-| -------------------------------------- | ---------------------------------------------- |
-| Acknowledgement of your report         | within 3 working days                          |
-| First assessment (severity, affected)  | within 10 working days                         |
-| Fix for critical vulnerabilities       | within 7 days of the assessment                |
-| Fix for high vulnerabilities           | within 30 days of the assessment               |
-| Medium and low                         | with the next regular release (≤ 90 days)      |
+| Step                                  | Target                                    |
+| ------------------------------------- | ----------------------------------------- |
+| Acknowledgement of your report        | within 3 working days                     |
+| First assessment (severity, affected) | within 10 working days                    |
+| Fix for critical vulnerabilities      | within 7 days of the assessment           |
+| Fix for high vulnerabilities          | within 30 days of the assessment          |
+| Medium and low                        | with the next regular release (≤ 90 days) |
 
 We keep you informed about the progress, agree on a disclosure date with you, and credit you in
 the advisory unless you prefer otherwise. Fixed vulnerabilities are published as security
