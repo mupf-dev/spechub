@@ -143,9 +143,15 @@ describe('sample data (REQ-1.25)', () => {
     const coverage = await getCoverage(ctx, K, 'SPEC-1');
     expect(coverage.revision).toBe(2);
     const uncovered = coverage.requirements.filter((r) => r.status === 'uncovered');
-    expect(uncovered.map((r) => r.key)).toEqual(['REQ-1.23', 'REQ-1.24', 'REQ-1.26', 'REQ-1.27']);
-    expect(coverage.summary.requirements.total).toBe(29);
-    expect(coverage.summary.requirements.uncovered).toBe(4);
+    expect(uncovered.map((r) => r.key)).toEqual([
+      'REQ-1.23',
+      'REQ-1.24',
+      'REQ-1.26',
+      'REQ-1.27',
+      'REQ-1.30',
+    ]);
+    expect(coverage.summary.requirements.total).toBe(30);
+    expect(coverage.summary.requirements.uncovered).toBe(5);
     expect(coverage.summary.requirements.evidenced).toBeGreaterThan(0);
 
     const tasks = await listTasks(ctx, K, { plan: 'PLAN-1' });

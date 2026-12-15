@@ -492,6 +492,32 @@ entry names the human, the agent, the token and the quote.
 Given an expired or revoked mandate, or mode `off`, when the agent records a decision, then it is
 rejected with a hint naming the right way.
 
+### REQ-1.30 [Must]
+
+Besides OIDC, a workspace can sign in users with local accounts (e-mail and password), configured
+explicitly per installation; the development login stays development-only. Workspace admins
+manage users: invite by one-time link (72 hours), disable and re-enable, reset passwords by
+one-time link and grant or revoke workspace admin rights; the last workspace admin cannot be
+removed. Workspace admins hold admin rights in every project, in the API and the web UI. Humans
+can create personal API keys that act with their own roles, expire after at most 365 days, can be
+revoked and are shown only once. Passwords and keys never appear in logs or the audit log
+(ADR-25).
+
+#### AC-1.30.1
+
+Given an invitation link, when it is used once to set a password, then the user can sign in and a
+second use of the link is rejected.
+
+#### AC-1.30.2
+
+Given a workspace admin who is maintainer in a project, when they open the project's members,
+agents or settings, then they can change them in the web UI as well as via the API.
+
+#### AC-1.30.3
+
+Given a revoked or expired personal API key, when it is used, then the request is rejected with
+401 and the audit log names the key id but not the key.
+
 ## Constraints
 
 - TypeScript throughout, single repository.
