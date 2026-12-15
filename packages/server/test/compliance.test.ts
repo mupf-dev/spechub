@@ -349,8 +349,9 @@ describe('controls and applicability over REST', () => {
 
   it('REQ-2.18: bulk accept and reject of proposals with per-item results', async () => {
     const propose = async (control: string, body: Record<string, unknown>) =>
-      (await asAgent(bot, 'POST', `${base}/mapping-proposals`, { catalog: K, control, ...body }))
-        .json() as { id: string };
+      (
+        await asAgent(bot, 'POST', `${base}/mapping-proposals`, { catalog: K, control, ...body })
+      ).json() as { id: string };
     const a = await propose('ORG.1', { status: 'applicable', scope: 'project' });
     const n = await propose('ac-2.1', { status: 'not_applicable', justification: 'SSO only.' });
     const r = await propose('Art.13', { status: 'not_applicable', justification: 'No users.' });

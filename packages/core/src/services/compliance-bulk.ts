@@ -208,9 +208,7 @@ async function runBatch(
           byStatus,
           deviationsPendingApproval: pending,
           decided: items.filter((i) => i.outcome !== 'failed').map((i) => i.id),
-          failures: items
-            .filter((i) => i.error)
-            .map((i) => ({ id: i.id, code: i.error!.code })),
+          failures: items.filter((i) => i.error).map((i) => ({ id: i.id, code: i.error!.code })),
         },
         requestId: ctx.requestId,
       }),
