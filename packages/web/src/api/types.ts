@@ -508,17 +508,74 @@ export type ReviewView = {
 };
 
 /** Shape not fixed by the contract; see "UI notes" in docs/contracts/phase3.md. */
-export type MyReviewItem = {
-  project: string;
-  spec: string;
-  revision: number;
-  title?: string;
-  requestedBy?: string;
-  requestedAt?: string;
-  approvals?: number;
-  requiredApprovals?: number;
-  approvedByMe?: boolean;
+/** Kinds of the personal inbox „Zu erledigen“ (REQ-1.31), in display order. */
+export const INBOX_KINDS = [
+  'spec_review',
+  'decision',
+  'task_review',
+  'chat_decision',
+  'question',
+  'catalog_review',
+  'mapping_proposal',
+  'deviation',
+  'comment_thread',
+] as const;
+export type InboxKind = (typeof INBOX_KINDS)[number];
+
+export type InboxReason =
+  | 'review_requested'
+  | 'approval_needed'
+  | 'decision_proposed'
+  | 'task_in_review'
+  | 'chat_decision_pending'
+  | 'question_blocking'
+  | 'question_open'
+  | 'catalog_approval_needed'
+  | 'mapping_proposed'
+  | 'deviation_approval_needed'
+  | 'deviation_overdue'
+  | 'deviation_due'
+  | 'threads_open';
+
+export type InboxTarget = {
+  project: string | null;
+  spec: string | null;
+  revision: number | null;
+  decision: string | null;
+  task: string | null;
+  question: string | null;
+  catalog: string | null;
+  control: string | null;
+  chatDecision: string | null;
 };
+
+export type InboxItem = {
+  id: string;
+  kind: InboxKind;
+  reason: InboxReason;
+  why: string;
+  project: string | null;
+  catalog: string | null;
+  key: string;
+  title: string;
+  since: string;
+  facts: {
+    by: string | null;
+    approvals: number | null;
+    requiredApprovals: number | null;
+    deadline: string | null;
+    count: number | null;
+  };
+  target: InboxTarget;
+};
+
+export type InboxCount = {
+  total: number;
+  counts: Record<InboxKind, number>;
+  byProject: Record<string, number>;
+};
+
+export type InboxView = InboxCount & { items: InboxItem[]; truncated: InboxKind[] };
 
 export type ActorKind = 'human' | 'agent' | 'system';
 

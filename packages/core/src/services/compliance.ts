@@ -1393,23 +1393,27 @@ export async function confirmApplicability(
 // ---------------------------------------------------------------------------------------------
 // Deviation approval (REQ-2.13, ADR-23)
 
-type ApproverRole = DeviationApprovalJson['roles'][number];
+export type DeviationApproverRole = DeviationApprovalJson['roles'][number];
 
 async function approverRoles(
   db: Exec,
   human: HumanActor,
   project: ProjectRow,
   ownerId: string | null,
-): Promise<ApproverRole[]> {
+): Promise<DeviationApproverRole[]> {
   const m = await membershipOf(db, human, project.id);
-  const roles: ApproverRole[] = [];
+  const roles: DeviationApproverRole[] = [];
   if (m.role === 'maintainer' || m.role === 'admin') roles.push('maintainer');
   if (await isComplianceManager(db, human.userId)) roles.push('compliance_manager');
   if (project.approval_mode === 'solo' && ownerId === human.userId) roles.push('owner');
   return roles;
 }
 
-function qualifies(project: ProjectRow, roles: ApproverRole[]): boolean {
+/** Whether approver roles satisfy the project's `deviationApproval` setting (ADR-23). */
+export function qualifiesForDeviationApproval(
+  project: ProjectRow,
+  roles: DeviationApproverRole[],
+): boolean {
   if (roles.includes('owner')) return true;
   switch (project.deviation_approval) {
     case 'maintainer':
@@ -1427,7 +1431,7 @@ export async function canApproveDeviations(
   human: HumanActor,
   project: ProjectRow,
 ): Promise<boolean> {
-  return qualifies(project, await approverRoles(db, human, project, null));
+  return qualifiesForDeviationApproval(project, await approverRoles(db, human, project, null));
 }
 
 function approvalComplete(project: ProjectRow, approvals: DeviationApprovalJson[]): boolean {
@@ -1497,7 +1501,7 @@ export async function approveDeviation(
         hint: `${approverHint[project.deviation_approval]} Ask another one; in solo mode the owner may approve.`,
       });
     }
-    if (!qualifies(project, roles)) {
+    if (!qualifiesForDeviationApproval(project, roles)) {
       throw new DomainError('FORBIDDEN', `You may not approve deviations in ${project.key}.`, {
         hint: approverHint[project.deviation_approval],
       });
