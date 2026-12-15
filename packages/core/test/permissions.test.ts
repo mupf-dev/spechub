@@ -35,6 +35,9 @@ const PERMS: Permission[] = [
   'task.force',
   'chat_decision.record',
   'mandate.grant',
+  'compliance.manage',
+  'compliance.propose',
+  'deviation.approve',
 ];
 
 const CONTRIBUTE: Permission[] = [
@@ -61,6 +64,7 @@ const expected: Record<string, Permission[]> = {
     'task.edit',
     'task.work',
     'mandate.grant',
+    'compliance.propose',
   ],
   maintainer: [
     'project.read',
@@ -82,12 +86,21 @@ const expected: Record<string, Permission[]> = {
     'task.delete',
     'task.force',
     'mandate.grant',
+    'compliance.manage',
+    'compliance.propose',
+    'deviation.approve',
   ],
   // Recording chat decisions is agent-only (REQ-1.29, ADR-21).
   admin: PERMS.filter((p) => p !== 'chat_decision.record'),
   'agent:none': [],
   'agent:read': ['project.read'],
-  'agent:propose': ['project.read', ...CONTRIBUTE, 'task.work', 'chat_decision.record'],
+  'agent:propose': [
+    'project.read',
+    ...CONTRIBUTE,
+    'task.work',
+    'chat_decision.record',
+    'compliance.propose',
+  ],
 };
 
 describe('permission matrix (ADR-8)', () => {
