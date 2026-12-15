@@ -13,6 +13,7 @@ import { ErrorBox, Loading, roleLabel, StatusBadge } from '../components/common'
 import { Crumbs, PageTitle } from '../components/page';
 import { useShortcuts } from '../components/shortcuts';
 import { t } from '../i18n';
+import { useProjectAdmin } from '../lib/project-admin';
 import { chatModeOf, delegationAllowed, effectiveChatMode } from '../lib/chat';
 import { DecisionsTab } from './DecisionsTab';
 import { PlansTab } from './PlansTab';
@@ -318,7 +319,7 @@ function CreateSpec({ projectKey, onDone }: { projectKey: string; onDone: () => 
 function MembersTab({ project }: { project: ProjectView }) {
   const key = project.key;
   const qc = useQueryClient();
-  const admin = project.myRole === 'admin';
+  const admin = useProjectAdmin(project);
   const members = useQuery({ queryKey: ['members', key], queryFn: () => api.members(key) });
   const users = useQuery({ queryKey: ['users'], queryFn: api.users, enabled: admin });
   const [newUser, setNewUser] = useState('');
@@ -443,7 +444,7 @@ function MembersTab({ project }: { project: ProjectView }) {
 
 function SettingsTab({ project }: { project: ProjectView }) {
   const qc = useQueryClient();
-  const admin = project.myRole === 'admin';
+  const admin = useProjectAdmin(project);
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description);
   const [required, setRequired] = useState(project.requiredApprovals);

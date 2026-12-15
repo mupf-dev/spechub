@@ -5,6 +5,7 @@ import { api, ApiError } from '../api/client';
 import { AGENT_SCOPES, type AgentScope, type ProjectView } from '../api/types';
 import { ErrorBox, Loading } from '../components/common';
 import { t } from '../i18n';
+import { useProjectAdmin } from '../lib/project-admin';
 import { agentScopeHint, agentScopeLabel, agentsInProject, assignableAgents } from '../lib/agents';
 import { agentPath, agentsQuery, AgentStatus } from './AgentsPage';
 
@@ -12,7 +13,7 @@ import { agentPath, agentsQuery, AgentStatus } from './AgentsPage';
 export function ProjectAgentsTab({ project }: { project: ProjectView }) {
   const key = project.key;
   const qc = useQueryClient();
-  const admin = project.myRole === 'admin';
+  const admin = useProjectAdmin(project);
   const agents = useQuery(agentsQuery);
   const [newAgent, setNewAgent] = useState('');
   const [newScope, setNewScope] = useState<AgentScope>('read');
