@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { afterAll, expect, inject } from 'vitest';
 import type { AgentActor, AgentScope, HumanActor, ProjectRole } from '../src/actor.ts';
+import { revealAuditRows } from '../src/audit-pii.ts';
 import type { ServiceContext } from '../src/context.ts';
 import { createDb } from '../src/db/index.ts';
 import type { ErrorCode } from '../src/errors.ts';
@@ -154,5 +155,6 @@ export async function auditOf(fn: () => Promise<unknown>) {
     .where((eb) => eb.or([eb('request_id', '=', requestId), eb('request_id', 'is', null)]))
     .orderBy('id')
     .execute();
-  return { entries, error };
+  // Personal fields are stored encrypted (ADR-26); tests read them like the audit log UI.
+  return { entries: await revealAuditRows(db, entries), error };
 }

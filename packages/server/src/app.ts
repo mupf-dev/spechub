@@ -7,7 +7,14 @@ import fastifyHelmet from '@fastify/helmet';
 import fastifyRateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import fastifySwagger from '@fastify/swagger';
-import { configureIntegrations, DomainError, isReady, type Config, type Db } from '@spechub/core';
+import {
+  configureIntegrations,
+  configurePersonalData,
+  DomainError,
+  isReady,
+  type Config,
+  type Db,
+} from '@spechub/core';
 import Fastify, {
   type FastifyInstance,
   type FastifyRequest,
@@ -172,6 +179,10 @@ export async function buildApp(
     },
     trustProxy: true,
     bodyLimit: 2 * 1024 * 1024,
+  });
+  configurePersonalData({
+    key: config.PERSONAL_DATA_KEY,
+    previousKeys: config.PERSONAL_DATA_KEY_PREVIOUS,
   });
   configureIntegrations({
     secretKey: config.WEBHOOK_SECRET_KEY,

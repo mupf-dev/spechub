@@ -545,6 +545,17 @@ export const auditVerify = o({
   ok: z.boolean(),
   checked: z.number().int(),
   firstBrokenId: z.string().nullable(),
+  legacy: o({
+    entries: z.number().int().describe('Entries converted from format 1 by migration 0016'),
+    recomputed: z
+      .number()
+      .int()
+      .describe('Converted entries whose original hash was recomputed from decrypted content'),
+    erased: z
+      .number()
+      .int()
+      .describe('Converted entries of erased persons (covered by the chain and anchor only)'),
+  }).describe('Crypto-shredding conversion (ADR-26)'),
 });
 
 const evidenceView = o({

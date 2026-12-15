@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sql, type Transaction } from 'kysely';
 import type { Actor, SystemActor } from './actor.ts';
+import { protectAuditEntry } from './audit-pii.ts';
 import type { Database } from './db/types.ts';
 import { emitEventForAudit } from './integrations/events.ts';
 
@@ -14,16 +15,34 @@ export type AuditEntry = {
   requestId?: string | undefined;
 };
 
+/** Current entry format: personal fields are encrypted per person (ADR-26, REQ-1.38). */
+export const AUDIT_FORMAT = 2;
+
 /**
  * Appends one audit entry inside the caller's transaction (ADR-9). Entries are hash-chained;
  * an advisory lock serialises the chain so concurrent writers cannot fork it. Actions that are
  * domain events (ADR-12) also write their outbox row here.
+ *
+ * Personal fields (names, e-mail addresses) are encrypted with the person's key before the
+ * entry is hashed (format 2, ADR-26): the hash covers only ciphertext, so erasing a person
+ * (deleting the key) never breaks the chain.
  */
 export async function appendAudit(
   trx: Transaction<Database>,
   actor: Actor | SystemActor,
   e: AuditEntry,
 ): Promise<void> {
+  const after = withChatOrigin(actor, e.after);
+  const actorUserId = actor.kind === 'human' ? actor.userId : null;
+  const sealed = await protectAuditEntry(trx, {
+    actorKind: actor.kind,
+    actorUserId,
+    actorLabel: actor.displayName,
+    objectType: e.objectType,
+    objectId: e.objectId,
+    before: e.before,
+    after,
+  });
   await sql`select pg_advisory_xact_lock(7461001)`.execute(trx);
   const prev = await trx
     .selectFrom('audit_log')
@@ -32,12 +51,11 @@ export async function appendAudit(
     .limit(1)
     .executeTakeFirst();
   const at = new Date();
-  const after = withChatOrigin(actor, e.after);
   const row = {
     at,
     project_id: e.projectId,
     actor_kind: actor.kind,
-    actor_user_id: actor.kind === 'human' ? actor.userId : null,
+    actor_user_id: actorUserId,
     actor_agent_id: actor.kind === 'agent' ? actor.agentId : null,
     // Agent token, or the personal API key a human used (ADR-25).
     actor_token_id:
@@ -46,16 +64,22 @@ export async function appendAudit(
         : actor.kind === 'human'
           ? (actor.apiKeyId ?? null)
           : null,
-    actor_label: actor.displayName,
+    actor_label: sealed.actorLabel,
     action: e.action,
     object_type: e.objectType,
     object_id: e.objectId,
-    before: e.before === undefined ? null : JSON.stringify(e.before),
-    after: after === undefined ? null : JSON.stringify(after),
+    before: sealed.before === undefined ? null : JSON.stringify(sealed.before),
+    after: sealed.after === undefined ? null : JSON.stringify(sealed.after),
     request_id: e.requestId ?? null,
     prev_hash: prev?.hash ?? null,
+    format: AUDIT_FORMAT,
+    legacy_hash: null,
   };
-  const hash = auditHash({ ...row, before: e.before ?? null, after: after ?? null });
+  const hash = auditHash({
+    ...row,
+    before: sealed.before ?? null,
+    after: sealed.after ?? null,
+  });
   await trx
     .insertInto('audit_log')
     .values({ ...row, hash })
@@ -103,6 +127,11 @@ export function canonicalJson(v: unknown): string {
     .join(',')}}`;
 }
 
+/**
+ * SHA-256 over the canonical JSON of the entry. Format 1 (before ADR-26) hashed exactly the
+ * listed columns; format 2 also covers `format` and `legacy_hash` (the original hash of an
+ * entry converted by migration 0016, null for entries written in format 2).
+ */
 export function auditHash(row: {
   at: Date;
   project_id: string | null;
@@ -118,6 +147,10 @@ export function auditHash(row: {
   after: unknown;
   request_id: string | null;
   prev_hash: string | null;
+  format?: number | undefined;
+  legacy_hash?: string | null | undefined;
 }): string {
-  return createHash('sha256').update(canonicalJson(row)).digest('hex');
+  const { format, legacy_hash, ...v1 } = row;
+  const doc = (format ?? 1) >= 2 ? { ...v1, format, legacy_hash: legacy_hash ?? null } : v1;
+  return createHash('sha256').update(canonicalJson(doc)).digest('hex');
 }

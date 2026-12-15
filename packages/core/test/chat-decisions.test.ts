@@ -170,8 +170,14 @@ describe('confirm mode', () => {
       decidedAt: expect.any(String),
     });
     await expectCode(confirmChatDecision(ctx(t.maintainer), pending[0]!.id), 'INVALID_TRANSITION');
-    // The hash chain covers the chat origin and still verifies.
-    const { id: _id, hash, ...row } = approved;
+    // The hash chain covers the chat origin (names encrypted, ADR-26) and still verifies.
+    const stored = await db
+      .selectFrom('audit_log')
+      .selectAll()
+      .where('id', '=', approved.id)
+      .executeTakeFirstOrThrow();
+    const { id: _id, hash, ...row } = stored;
+    expect(JSON.stringify(row.after)).not.toContain('Maria');
     expect(auditHash(row)).toBe(hash);
     const wsAdmin = await makeUser('Vera', { workspaceAdmin: true });
     expect((await verifyAuditChain(ctx(wsAdmin))).ok).toBe(true);

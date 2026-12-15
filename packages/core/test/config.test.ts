@@ -7,11 +7,13 @@ const prod = {
   NODE_ENV: 'production',
   OIDC_ISSUER: 'https://idp.example.test',
   OIDC_CLIENT_ID: 'spechub',
+  PERSONAL_DATA_KEY: 'p'.repeat(32),
 };
 
 describe('SESSION_SECRET', () => {
   it('production requires a secret of at least 32 characters', () => {
     expect(() => loadConfig(prod)).toThrow(ConfigError);
+    expect(() => loadConfig(prod)).toThrow(/SESSION_SECRET/);
     expect(() => loadConfig({ ...prod, SESSION_SECRET: 'short' })).toThrow(/SESSION_SECRET/);
     const c = loadConfig({ ...prod, SESSION_SECRET: 'x'.repeat(32) });
     expect(c).toMatchObject({ SESSION_SECRET: 'x'.repeat(32), sessionSecretGenerated: false });
@@ -47,8 +49,54 @@ describe('phase 6 settings', () => {
   });
 });
 
-describe('AUTH_METHODS (ADR-25)', () => {
+describe('personal data and privacy settings (REQ-1.38, ADR-26)', () => {
   const secret = { SESSION_SECRET: 'x'.repeat(32) };
+  it('production requires PERSONAL_DATA_KEY; development derives one and flags it', () => {
+    const { PERSONAL_DATA_KEY: _k, ...noKey } = prod;
+    expect(() => loadConfig({ ...noKey, ...secret })).toThrow(/PERSONAL_DATA_KEY/);
+    expect(() => loadConfig({ ...prod, ...secret, PERSONAL_DATA_KEY: 'short' })).toThrow(
+      /PERSONAL_DATA_KEY/,
+    );
+    expect(loadConfig({ ...prod, ...secret })).toMatchObject({
+      PERSONAL_DATA_KEY: 'p'.repeat(32),
+      personalDataKeyDerived: false,
+    });
+    const dev = loadConfig({ ...base, ...secret });
+    expect(dev.personalDataKeyDerived).toBe(true);
+    expect(dev.PERSONAL_DATA_KEY).toBe(loadConfig({ ...base, ...secret }).PERSONAL_DATA_KEY);
+    expect(dev.PERSONAL_DATA_KEY).not.toBe(loadConfig(base).PERSONAL_DATA_KEY);
+    expect(
+      loadConfig({ ...base, PERSONAL_DATA_KEY_PREVIOUS: ' a , ,b ' }).PERSONAL_DATA_KEY_PREVIOUS,
+    ).toEqual(['a', 'b']);
+  });
+
+  it('privacy and imprint links are optional URLs; retention has defaults', () => {
+    const c = loadConfig(base);
+    expect([c.PRIVACY_URL, c.IMPRINT_URL]).toEqual([undefined, undefined]);
+    expect([
+      c.RETENTION_SESSIONS_DAYS,
+      c.RETENTION_OUTBOX_DAYS,
+      c.RETENTION_LINKS_DAYS,
+      c.RETENTION_INTERVAL_MS,
+    ]).toEqual([7, 30, 30, 86_400_000]);
+    const links = loadConfig({
+      ...base,
+      PRIVACY_URL: 'https://example.test/privacy',
+      IMPRINT_URL: '',
+    });
+    expect([links.PRIVACY_URL, links.IMPRINT_URL]).toEqual([
+      'https://example.test/privacy',
+      undefined,
+    ]);
+    expect(() => loadConfig({ ...base, PRIVACY_URL: 'not a url' })).toThrow(/PRIVACY_URL/);
+    expect(() => loadConfig({ ...base, RETENTION_OUTBOX_DAYS: '0' })).toThrow(
+      /RETENTION_OUTBOX_DAYS/,
+    );
+  });
+});
+
+describe('AUTH_METHODS (ADR-25)', () => {
+  const secret = { SESSION_SECRET: 'x'.repeat(32), PERSONAL_DATA_KEY: 'p'.repeat(32) };
   it('defaults to local without OIDC and to oidc with OIDC', () => {
     expect(loadConfig(base)).toMatchObject({
       AUTH_METHODS: ['local'],

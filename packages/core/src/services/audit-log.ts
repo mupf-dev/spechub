@@ -1,6 +1,9 @@
 import { sql, type Expression, type ExpressionBuilder, type SqlBool } from 'kysely';
 import type { z } from 'zod';
 import { auditHash } from '../audit.ts';
+import { CHAIN_MIGRATED_ACTION, legacyHash } from '../audit-legacy.ts';
+import { personsOf, revealAuditRows, revealWith } from '../audit-pii.ts';
+import { decryptToken, isPiiToken, loadPersonKeys } from '../personal-data.ts';
 import { projectFor, type ServiceContext } from '../context.ts';
 import type { ActorKind, AuditLogRow, Database, ProjectRow } from '../db/types.ts';
 import { DomainError, validation } from '../errors.ts';
@@ -150,7 +153,9 @@ export async function listAudit(
     .limit(limit + 1)
     .execute();
   const more = rows.length > limit;
-  const items = (more ? rows.slice(0, limit) : rows).map(toAuditEntryView);
+  const items = (await revealAuditRows(ctx.db, more ? rows.slice(0, limit) : rows)).map(
+    toAuditEntryView,
+  );
   return { items, nextCursor: more ? items[items.length - 1]!.id : null };
 }
 
@@ -188,7 +193,7 @@ export async function getObjectHistory(
     })
     .orderBy('l.id')
     .execute();
-  return rows.map(toAuditEntryView);
+  return (await revealAuditRows(ctx.db, rows)).map(toAuditEntryView);
 }
 
 const CSV_COLUMNS = [
@@ -263,7 +268,7 @@ export function exportAudit(
         .execute();
       if (!rows.length) break;
       let chunk = '';
-      for (const r of rows) {
+      for (const r of await revealAuditRows(ctx.db, rows)) {
         const e = toAuditEntryView(r);
         if (format === 'csv') chunk += csvLine(e);
         else {
@@ -279,28 +284,58 @@ export function exportAudit(
   })();
 }
 
+export type AuditVerification = {
+  ok: boolean;
+  checked: number;
+  firstBrokenId: string | null;
+  /**
+   * Entries converted from format 1 by migration 0016 (ADR-26): their original hash is
+   * recomputed from the decrypted content while every person key of the entry exists
+   * (`recomputed`); entries of erased persons cannot be recomputed (`erased`) and are covered
+   * by the format-2 chain and the anchor entry only.
+   */
+  legacy: { entries: number; recomputed: number; erased: number };
+};
+
 /**
- * Recomputes every hash of the chain (ADR-9) in id order. Workspace admins only.
- * `checked` counts the entries examined; `firstBrokenId` is the first entry whose hash or
- * link to its predecessor does not match.
+ * Recomputes every hash of the chain (ADR-9, ADR-26) in id order. Workspace admins only.
+ * `checked` counts the entries examined; `firstBrokenId` is the first entry whose hash, link
+ * to its predecessor, original (legacy) hash or anchor does not match.
  */
-export async function verifyAuditChain(
-  ctx: ServiceContext,
-): Promise<{ ok: boolean; checked: number; firstBrokenId: string | null }> {
+export async function verifyAuditChain(ctx: ServiceContext): Promise<AuditVerification> {
   if (ctx.actor.kind !== 'human' || !ctx.actor.isWorkspaceAdmin) {
     throw new DomainError('FORBIDDEN', 'Only workspace admins can verify the audit chain.');
   }
+  return verifyAuditChainUnchecked(ctx.db);
+}
+
+/** The verification itself (also used by the admin CLI); no permission check. */
+export async function verifyAuditChainUnchecked(
+  db: ServiceContext['db'],
+): Promise<AuditVerification> {
   let prev: string | null = null;
+  let legacyPrev: string | null = null;
   let last: string | null = null;
   let checked = 0;
+  const legacy = { entries: 0, recomputed: 0, erased: 0 };
+  const broken = (id: string): AuditVerification => ({
+    ok: false,
+    checked,
+    firstBrokenId: id,
+    legacy,
+  });
   for (;;) {
-    const rows = await ctx.db
+    const rows: AuditLogRow[] = await db
       .selectFrom('audit_log')
       .selectAll()
       .$if(last !== null, (q) => q.where('id', '>', last!))
       .orderBy('id')
       .limit(1000)
       .execute();
+    const legacyRows = rows.filter((r) => r.legacy_hash !== null);
+    const keys = legacyRows.length
+      ? await loadPersonKeys(db, personsOf(legacyRows))
+      : new Map<never, never>();
     for (const r of rows) {
       checked++;
       const hash = auditHash({
@@ -318,14 +353,38 @@ export async function verifyAuditChain(
         after: r.after,
         request_id: r.request_id,
         prev_hash: r.prev_hash,
+        format: r.format,
+        legacy_hash: r.legacy_hash,
       });
-      if (r.prev_hash !== prev || hash !== r.hash) {
-        return { ok: false, checked, firstBrokenId: r.id };
-      }
+      if (r.prev_hash !== prev || hash !== r.hash) return broken(r.id);
       prev = r.hash;
+      if (r.legacy_hash !== null) {
+        legacy.entries++;
+        const persons = personsOf([r]);
+        const readable = [...persons].every((p) => {
+          const k = keys.get(p);
+          return k !== undefined && 'key' in k;
+        });
+        if (readable) {
+          const clear = {
+            ...r,
+            actor_label: isPiiToken(r.actor_label)
+              ? decryptToken(r.actor_label, keys)
+              : r.actor_label,
+            before: revealWith(r.before, keys),
+            after: revealWith(r.after, keys),
+          };
+          if (legacyHash(clear, legacyPrev) !== r.legacy_hash) return broken(r.id);
+          legacy.recomputed++;
+        } else legacy.erased++;
+        legacyPrev = r.legacy_hash;
+      } else if (r.action === CHAIN_MIGRATED_ACTION && r.actor_kind === 'system') {
+        const a = r.after as { legacyHeadHash?: unknown } | null;
+        if (a?.legacyHeadHash !== legacyPrev) return broken(r.id);
+      }
     }
     if (rows.length < 1000) break;
     last = rows[rows.length - 1]!.id;
   }
-  return { ok: true, checked, firstBrokenId: null };
+  return { ok: true, checked, firstBrokenId: null, legacy };
 }

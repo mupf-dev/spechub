@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { devPersonalDataKey } from './personal-data.ts';
 
 /**
  * Configuration from environment variables only (REQ-1.25). Secrets are never logged.
@@ -8,6 +9,11 @@ const bool = z
   .enum(['true', 'false', '1', '0', ''])
   .optional()
   .transform((v) => v === 'true' || v === '1');
+
+const optionalUrl = z
+  .union([z.literal(''), z.string().url()])
+  .optional()
+  .transform((v) => v || undefined);
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -47,6 +53,35 @@ const schema = z.object({
     .union([z.literal(''), z.string().min(32, 'WEBHOOK_SECRET_KEY must be at least 32 characters')])
     .optional()
     .transform((v) => v || undefined),
+  /**
+   * Master key for personal data (REQ-1.38, ADR-26): wraps the per-person keys that encrypt
+   * names and e-mail addresses in the audit log. Required in production.
+   */
+  PERSONAL_DATA_KEY: z
+    .union([z.literal(''), z.string().min(32, 'PERSONAL_DATA_KEY must be at least 32 characters')])
+    .optional()
+    .transform((v) => v || undefined),
+  /** Former PERSONAL_DATA_KEY values (comma-separated), accepted while keys are re-wrapped. */
+  PERSONAL_DATA_KEY_PREVIOUS: z
+    .string()
+    .optional()
+    .transform((v) =>
+      (v ?? '')
+        .split(',')
+        .map((k) => k.trim())
+        .filter(Boolean),
+    ),
+  /** Operator's privacy notice and imprint, linked on the login page and in the footer. */
+  PRIVACY_URL: optionalUrl,
+  IMPRINT_URL: optionalUrl,
+  /** Retention (REQ-1.38): days after which ended sessions are deleted. */
+  RETENTION_SESSIONS_DAYS: z.coerce.number().int().min(0).default(7),
+  /** Days after which dispatched outbox events and finished deliveries are deleted. */
+  RETENTION_OUTBOX_DAYS: z.coerce.number().int().min(1).default(30),
+  /** Days after which used or expired one-time links (setup, invite, reset) are deleted. */
+  RETENTION_LINKS_DAYS: z.coerce.number().int().min(0).default(30),
+  /** Interval of the retention job in the app process (0 disables it); daily. */
+  RETENTION_INTERVAL_MS: z.coerce.number().int().min(0).default(86_400_000),
   /** Allow webhook targets on private, loopback and link-local addresses (development/test). */
   WEBHOOK_ALLOW_PRIVATE: bool,
   /** Interval of the outbox worker in the app process (0 disables it). */
@@ -75,7 +110,10 @@ const schema = z.object({
 export type AuthMethod = 'oidc' | 'local';
 export const AUTH_METHOD_VALUES: readonly AuthMethod[] = ['oidc', 'local'];
 
-export type Config = Omit<z.infer<typeof schema>, 'SESSION_SECRET' | 'AUTH_METHODS'> & {
+export type Config = Omit<
+  z.infer<typeof schema>,
+  'SESSION_SECRET' | 'AUTH_METHODS' | 'PERSONAL_DATA_KEY'
+> & {
   /** Enabled sign-in methods (ADR-25); the dev login is separate (DEV_LOGIN). */
   AUTH_METHODS: AuthMethod[];
   oidcEnabled: boolean;
@@ -84,6 +122,10 @@ export type Config = Omit<z.infer<typeof schema>, 'SESSION_SECRET' | 'AUTH_METHO
   SESSION_SECRET: string;
   /** True if SESSION_SECRET was not configured and a random one was generated (log a warning). */
   sessionSecretGenerated: boolean;
+  /** PERSONAL_DATA_KEY, or outside production a key derived from SESSION_SECRET. */
+  PERSONAL_DATA_KEY: string;
+  /** True if PERSONAL_DATA_KEY was not configured and derived from SESSION_SECRET (warn). */
+  personalDataKeyDerived: boolean;
 };
 
 /** One random development secret per process, so repeated loadConfig calls agree. */
@@ -126,6 +168,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       'Production requires SESSION_SECRET (at least 32 characters, e.g. openssl rand -base64 48).',
     );
   }
+  if (c.NODE_ENV === 'production' && !c.PERSONAL_DATA_KEY) {
+    throw new ConfigError(
+      'Production requires PERSONAL_DATA_KEY (at least 32 characters, e.g. openssl rand -base64 48); it encrypts personal data in the audit log (ADR-26). Keep it in your secret store and back it up separately from the database.',
+    );
+  }
   const sessionSecretGenerated = !c.SESSION_SECRET;
   const SESSION_SECRET =
     c.SESSION_SECRET ?? (generatedSecret ??= randomBytes(32).toString('base64url'));
@@ -136,5 +183,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     localEnabled,
     SESSION_SECRET,
     sessionSecretGenerated,
+    // Development fallback: derived from SESSION_SECRET if set, else from a fixed, public
+    // development value, so the app and MCP processes agree across restarts.
+    PERSONAL_DATA_KEY: c.PERSONAL_DATA_KEY ?? devPersonalDataKey(c.SESSION_SECRET),
+    personalDataKeyDerived: !c.PERSONAL_DATA_KEY,
   };
 }

@@ -9,6 +9,14 @@ export * from './schemas.ts';
 export * from './markdown/index.ts';
 export * from './diff.ts';
 export * from './audit.ts';
+export * from './audit-pii.ts';
+export {
+  convertLegacyAudit,
+  CHAIN_MIGRATED_ACTION,
+  legacyHash,
+  type LegacyConversion,
+} from './audit-legacy.ts';
+export * from './personal-data.ts';
 export * from './context.ts';
 export * from './services/users.ts';
 export * from './services/accounts.ts';
@@ -25,6 +33,7 @@ export * from './services/inbox.ts';
 export * from './services/comments.ts';
 export * from './services/questions.ts';
 export * from './services/audit-log.ts';
+export * from './services/retention.ts';
 export * from './services/plans.ts';
 export * from './services/agents.ts';
 export * from './services/context-bundle.ts';

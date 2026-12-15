@@ -29,6 +29,8 @@ export function testConfig(env: Record<string, string> = {}): Config {
     // Rate limits are tested explicitly (webhooks.test.ts); suites log in many users quickly.
     RATE_LIMIT_AUTH_MAX: '0',
     RATE_LIMIT_WRITE_MAX: '0',
+    // The key the migration and the other test processes use (vitest.config.ts).
+    PERSONAL_DATA_KEY: process.env.PERSONAL_DATA_KEY ?? '',
     ...env,
   });
 }
