@@ -6,6 +6,7 @@ import type { CatalogApprovalMode, WorkspaceSettingsView } from '../api/catalog-
 import type { ChatDecisionsMode } from '../api/types';
 import { ConflictOrError, ErrorBox, Loading } from '../components/common';
 import { useToast } from '../components/toast';
+import { WorkingAgreementPanel } from '../components/WorkingAgreement';
 import { formatDate, t } from '../i18n';
 import { delegationAllowed, effectiveChatMode } from '../lib/chat';
 import { mayOpenWorkspace } from '../lib/catalogs';
@@ -13,7 +14,8 @@ import { useCatalogAccess, whoamiQuery, workspaceSettingsQuery } from './catalog
 import { AgentCatalogScopes } from './catalog/AgentCatalogScopes';
 
 /**
- * „Arbeitsbereich“ (ADR-17, REQ-2.14–2.16): compliance managers (granted by workspace admins),
+ * „Arbeitsbereich“ (ADR-17, REQ-2.14–2.16, REQ-1.32): default working agreement (workspace
+ * admins), compliance managers (granted by workspace admins),
  * catalog approval settings (workspace admins) and agent catalog scopes (compliance managers).
  */
 export function WorkspacePage() {
@@ -33,6 +35,10 @@ export function WorkspacePage() {
       </nav>
       <h1 className="page-title">{t('workspace.title')}</h1>
       <p className="muted">{t('workspace.intro')}</p>
+      <section aria-labelledby="ws-agreement">
+        <h2 id="ws-agreement">{t('agreement.workspaceTitle')}</h2>
+        <WorkingAgreementPanel project={null} />
+      </section>
       <ComplianceManagers admin={admin} />
       <CatalogSettings admin={admin} />
       <AgentScopes cm={cm} />

@@ -101,9 +101,35 @@ export type ProjectView = {
   deviationApproval?: DeviationApproval;
   /** Phase 7: days before a deviation deadline when the reminder event is emitted. */
   deviationReminderDays?: number;
+  /** REQ-1.32: user ids requested when a review is requested without reviewers; absent on older servers. */
+  defaultReviewers?: string[];
   version: number;
   createdAt: string;
   myRole: ProjectRole | null;
+};
+
+/** Working agreement „Arbeitsweise“ (REQ-1.32): project text or workspace default. */
+export type WorkingAgreementSource = 'project' | 'workspace' | 'none';
+export type WorkingAgreementView = {
+  project: string | null;
+  source: WorkingAgreementSource;
+  text: string;
+  effectiveVersion: number;
+  updatedAt: string | null;
+  updatedBy: string | null;
+  note: string;
+  /** Version of the edited record (If-Match); 0 = never saved. */
+  version: number;
+  ownText: string;
+  canEdit: boolean;
+};
+export type WorkingAgreementVersionView = {
+  version: number;
+  text: string;
+  note: string;
+  author: string;
+  authorKind: 'human' | 'system';
+  createdAt: string;
 };
 
 export type ApprovalMode = 'team' | 'solo';

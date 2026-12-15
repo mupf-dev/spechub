@@ -21,6 +21,7 @@ import {
   getComplianceCoverage,
   getControl,
   getProject,
+  getReview,
   getSpec,
   getWorkspaceSettings,
   grantCatalogMandate,
@@ -33,6 +34,7 @@ import {
   setWorkspaceRole,
   submitCatalogRevision,
   submitRevision,
+  saveWorkingAgreement,
   subscribe,
   updateProject,
   updateWorkspaceSettings,
@@ -1471,6 +1473,92 @@ describe('project compliance (REQ-2.16, REQ-2.10, REQ-2.12, REQ-2.13, REQ-2.15)'
     expect((await ok(c, 'list_catalogs', { kind: 'external' })).data).toEqual([]);
     // With the scope, the catalog outline is readable too.
     expect((await ok(c, 'list_controls', { catalog: cat })).data.total).toBe(4);
+    await c.close();
+  });
+});
+
+describe('working agreement and default reviewers (REQ-1.32)', () => {
+  const wa = `W${randomBytes(4).toString('hex').toUpperCase()}`;
+  let token: string;
+
+  beforeAll(async () => {
+    await createProject(ctx(alice), { key: wa, name: 'Agreement' });
+    await setMember(ctx(alice), wa, bob.userId, 'maintainer');
+    await setMember(ctx(alice), wa, carl.userId, 'contributor');
+    await createSpec(ctx(carl), wa, {
+      title: 'Agreement spec',
+      content: { requirements: [{ priority: 'must', text: 'Do it right' }] },
+    });
+    await submitRevision(ctx(carl), wa, 'SPEC-1', 1, 1);
+    await approveRevision(ctx(bob), wa, 'SPEC-1', 1, 2);
+    await createPlan(ctx(carl), wa, { spec: 'SPEC-1', title: 'Plan' });
+    await createTask(ctx(carl), wa, 'PLAN-1', { title: 'Do it', requirements: ['REQ-1.1'] });
+    const a = await createAgent(ctx(alice), { name: 'wa-bot', project: wa, scope: 'propose' });
+    token = (await createAgentToken(ctx(alice), a.id, { name: 't', expiresInDays: 30 })).token;
+  });
+
+  it('AC-1.32.1: instructions point to get_working_agreement; the tool falls back to the default', async () => {
+    const c = await connect(token);
+    expect(c.getInstructions()).toMatch(/get_working_agreement/);
+    const tool = (await c.listTools()).tools.find((t) => t.name === 'get_working_agreement')!;
+    expect(tool.annotations?.readOnlyHint).toBe(true);
+    expect(tool.description).toMatch(/ask_question/);
+
+    const ws = await ok(c, 'get_working_agreement');
+    expect(ws.texts[0]).toMatch(/^Workspace default working agreement, version \d+/);
+    expect(ws.texts[1]).toContain('propose_spec_change');
+    expect(ws.data).toMatchObject({ project: null, source: 'workspace' });
+
+    const fallback = await ok(c, 'get_working_agreement', { project: wa });
+    expect(fallback.data).toMatchObject({ project: wa, source: 'workspace' });
+    expect(fallback.texts[0]).toContain(`project ${wa} has no own agreement`);
+
+    await saveWorkingAgreement(
+      ctx(bob),
+      wa,
+      { text: '- Ship small slices\n- Name reviewers\n' },
+      0,
+    );
+    const own = await ok(c, 'get_working_agreement', { project: wa });
+    expect(own.data).toMatchObject({ project: wa, source: 'project', version: 1 });
+    expect(own.texts[1]).toBe('- Ship small slices\n- Name reviewers\n');
+
+    for (const target of [{ task: 'TASK-1' }, { spec: 'SPEC-1' }]) {
+      const b = await ok(c, 'get_context_bundle', { project: wa, ...target });
+      const md = b.texts.join('\n');
+      expect(md).toContain('## Working agreement');
+      expect(md).toContain('- Ship small slices\n- Name reviewers');
+      expect(md.indexOf('## Working agreement')).toBeLessThan(
+        md.indexOf('task' in target ? '## Task' : '## Requirements'),
+      );
+    }
+    await fails(c, 'get_working_agreement', { project: 'NOPE' }, 'NOT_FOUND');
+    await c.close();
+  });
+
+  it('AC-1.32.2: request_review without reviewers requests the default reviewers', async () => {
+    const p = await getProject(ctx(alice), wa);
+    await updateProject(ctx(alice), wa, { defaultReviewers: [bob.userId] }, p.version);
+    const c = await connect(token);
+    const tool = (await c.listTools()).tools.find((t) => t.name === 'request_review')!;
+    expect(tool.description).toMatch(/default reviewers/);
+    const change = await ok(c, 'propose_spec_change', {
+      project: wa,
+      spec: 'SPEC-1',
+      edits: [{ op: 'set_section', section: 'goals', text: 'Clear rules.' }],
+    });
+    const n = change.data.revision.number as number;
+    const rr = await ok(c, 'request_review', { project: wa, spec: 'SPEC-1', revision: n });
+    expect(rr.texts[0]).toMatch(/in review.*Requested reviewers: Bob\./);
+    const review = await getReview(ctx(alice), wa, 'SPEC-1', n);
+    expect(review?.reviewers.map((r) => r.userId)).toEqual([bob.userId]);
+    await c.close();
+  });
+
+  it('AC-1.32.3: agents have no tool to change the agreement', async () => {
+    const c = await connect(token);
+    const names = (await c.listTools()).tools.map((t) => t.name);
+    expect(names.filter((n) => /agreement/.test(n))).toEqual(['get_working_agreement']);
     await c.close();
   });
 });

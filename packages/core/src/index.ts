@@ -35,6 +35,7 @@ export * from './oscal/index.ts';
 export * from './catalog-schemas.ts';
 export * from './catalog-model.ts';
 export * from './services/workspace.ts';
+export * from './services/working-agreement.ts';
 export * from './services/catalogs.ts';
 export * from './services/catalog-comments.ts';
 export * from './compliance-schemas.ts';

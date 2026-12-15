@@ -6,6 +6,7 @@ import {
   ensureDefaultWorkspace,
   loadConfig,
   migrateToLatest,
+  seedDefaultWorkingAgreement,
   startDeviationJob,
   startOutboxWorker,
   type DeviationJob,
@@ -36,6 +37,8 @@ async function main(): Promise<void> {
     const applied = await migrateToLatest(db);
     app.log.info({ applied }, 'migrations up to date');
     await ensureDefaultWorkspace(db);
+    // Existing installations get the default working agreement once (never overwritten).
+    await seedDefaultWorkingAgreement(db);
     if (config.SEED_SAMPLE_DATA) await seedSampleData(db, app.log);
     if (config.localEnabled) {
       // First admin (ADR-25): one-time setup link, printed once per start while no admin exists.

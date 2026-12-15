@@ -563,7 +563,9 @@ describe('context bundle (REQ-1.21)', () => {
     expect(md).not.toContain('STALE');
     expect(md).not.toContain('NOT APPROVED');
     const headings = lines.filter((l) => l.startsWith('## '));
+    // REQ-1.32 deliberately added "## Working agreement" right after the header.
     expect(headings).toEqual([
+      '## Working agreement',
       '## Task',
       '## Requirements',
       '## Acceptance criteria',

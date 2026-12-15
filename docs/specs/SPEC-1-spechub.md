@@ -545,6 +545,34 @@ non-blocking ones, and the inbox count includes them.
 
 Given an agent token, when it requests the inbox, then the request is rejected with 403 and a hint.
 
+### REQ-1.32 [Must]
+
+SpecHub documents how agents and humans work with it (working agreement, "Arbeitsweise"): one
+versioned Markdown text per project plus a workspace default that applies when a project has
+none. Every save is a new version with author, time and note and is audited; project
+maintainers edit the project agreement, workspace admins the default; agents read it but never
+edit it. Agents receive it through the MCP server (instructions and tool
+`get_working_agreement`), the REST API and, in short form, the context bundle. Projects can name
+default reviewers that are requested automatically when a review is requested without reviewers.
+
+#### AC-1.32.1
+
+Given a project with its own working agreement, when an agent calls `get_working_agreement` or
+fetches a context bundle of the project, then it receives that agreement (the bundle a section
+`## Working agreement` in short form); without a project agreement it receives the workspace
+default.
+
+#### AC-1.32.2
+
+Given a project with default reviewers, when an agent or a human requests a review of a spec
+revision without naming reviewers, then the default reviewers are requested.
+
+#### AC-1.32.3
+
+Given an agent token, when the agent tries to change a project or the workspace working
+agreement, then the change is rejected with a hint to suggest it with a question, and no new
+version is stored.
+
 ## Constraints
 
 - TypeScript throughout, single repository.

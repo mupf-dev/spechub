@@ -37,7 +37,8 @@ export type Permission =
   | 'mandate.grant'
   | 'compliance.manage'
   | 'compliance.propose'
-  | 'deviation.approve';
+  | 'deviation.approve'
+  | 'working_agreement.edit';
 
 const roleRank: Record<ProjectRole, number> = {
   reader: 0,
@@ -86,6 +87,8 @@ const minimumRole: Record<Permission, ProjectRole> = {
   'compliance.manage': 'maintainer',
   'compliance.propose': 'contributor',
   'deviation.approve': 'maintainer',
+  // Working agreement (REQ-1.32): humans with role maintainer+; agents read it but never edit.
+  'working_agreement.edit': 'maintainer',
 };
 
 /** Permissions only agents have; humans act directly instead (ADR-21). */
@@ -93,6 +96,10 @@ const agentOnlyHint: Partial<Record<Permission, string>> = {
   'chat_decision.record':
     'Humans decide directly in SpecHub (approve, accept, resolve, answer); chat decisions are recorded by agents.',
 };
+
+/** Hint for agents that try to change a working agreement (REQ-1.32). */
+export const WORKING_AGREEMENT_AGENT_HINT =
+  'The working agreement is maintained by humans (project maintainers; the workspace default by workspace admins). Suggest a change with ask_question (REST: POST /api/v1/projects/{key}/questions) instead.';
 
 /** What an agent with scope `propose` may do. `read` agents may only read. Never approvals. */
 const proposeAgentPermissions = new Set<Permission>([
@@ -125,6 +132,7 @@ const agentForbiddenHint: Partial<Record<Permission, string>> = {
     'Mandates are granted by humans in SpecHub (Vollmachten); agents cannot grant them.',
   'compliance.manage':
     'Subscriptions and applicability decisions are made by human maintainers. Propose a mapping instead (propose_mapping; REST: POST /api/v1/projects/{key}/mapping-proposals).',
+  'working_agreement.edit': WORKING_AGREEMENT_AGENT_HINT,
 };
 
 /** Permissions no agent ever has, with the hint telling the agent what to do instead. */

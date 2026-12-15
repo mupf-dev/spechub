@@ -27,6 +27,9 @@ import {
   getControl,
   getDecision,
   getMe,
+  getProject,
+  getReview,
+  getWorkingAgreement,
   getSpec,
   getTask,
   listCatalogs,
@@ -116,6 +119,7 @@ export const TOOL_NAMES = [
   'list_open_questions',
   'request_review',
   'record_human_decision',
+  'get_working_agreement',
 ] as const;
 
 const json = (value: unknown) => JSON.stringify(value, null, 2);
@@ -260,6 +264,10 @@ function proposalSummary(p: ApplicabilityProposalView, currentStatus: string): s
     .join(' ');
 }
 
+/** Who was asked to review, for request_review results (default reviewers, REQ-1.32). */
+const reviewersLine = (reviewers: { displayName: string }[]) =>
+  `Requested reviewers: ${reviewers.map((r) => r.displayName).join(', ')}.`;
+
 /** Builds a fresh MCP server for one request, bound to the authenticated agent. */
 export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestId?: string) {
   const ctx: ServiceContext = { db, actor, requestId };
@@ -267,7 +275,7 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
     { name: 'spechub', version: '0.1.0' },
     {
       instructions:
-        'SpecHub is the binding source of specs, decisions, plans, tasks and compliance catalogs. Start a task with get_context_bundle (it includes the controls that apply). Agents propose (decisions, spec changes, catalog changes, control mappings, questions) and work on tasks; approvals, accepting decisions and mapping proposals, and approving deviations are done by humans only.',
+        'SpecHub is the binding source of specs, decisions, plans, tasks and compliance catalogs. Follow the working agreement of the project: read it with get_working_agreement (project optional; without it the workspace default) before you start, and suggest changes with ask_question – agents never edit it. Start a task with get_context_bundle (it includes the working agreement in short form and the controls that apply). Agents propose (decisions, spec changes, catalog changes, control mappings, questions) and work on tasks; approvals, accepting decisions and mapping proposals, and approving deviations are done by humans only.',
     },
   );
 
@@ -1087,7 +1095,7 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
       title: 'Request a review of a draft',
       readOnly: false,
       description:
-        'Submits a draft revision for review. Spec drafts (from propose_spec_change): give project, spec and revision, optionally human reviewers (user ids); for a spec revision already in review it sets the reviewers. Catalog drafts (from propose_catalog_change, your own drafts only, catalog scope "propose"): give catalog and revision, without project and reviewers; compliance managers review them. This is the right way to get a spec or catalog revision approved. It does NOT approve anything: approval is done by humans (maintainers, compliance managers).',
+        'Submits a draft revision for review. Spec drafts (from propose_spec_change): give project, spec and revision, optionally human reviewers (user ids); without reviewers the project default reviewers (project setting defaultReviewers) are requested automatically. For a spec revision already in review it sets the reviewers (or, without reviewers and without an open request, the default reviewers). Catalog drafts (from propose_catalog_change, your own drafts only, catalog scope "propose"): give catalog and revision, without project and reviewers; compliance managers review them. This is the right way to get a spec or catalog revision approved. It does NOT approve anything: approval is done by humans (maintainers, compliance managers).',
       inputSchema: z.object({
         project: project.optional().describe('Project key (spec drafts only)'),
         spec: specKeySchema.optional().describe('Spec key (spec drafts; with project)'),
@@ -1139,11 +1147,19 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
       const current = await getSpec(ctx, a.project, a.spec, { revision: a.revision });
       if (current.revision.status === 'in_review') {
         if (!a.reviewers) {
-          throw new DomainError(
-            'INVALID_TRANSITION',
-            `${a.spec} revision ${a.revision} is already in review.`,
-            { hint: 'Wait for a human maintainer to approve it, or name reviewers.' },
-          );
+          const [open, p] = await Promise.all([
+            getReview(ctx, a.project, a.spec, a.revision),
+            getProject(ctx, a.project),
+          ]);
+          if (open?.open || p.defaultReviewers.length === 0) {
+            throw new DomainError(
+              'INVALID_TRANSITION',
+              `${a.spec} revision ${a.revision} is already in review.`,
+              { hint: 'Wait for a human maintainer to approve it, or name reviewers.' },
+            );
+          }
+          const r = await requestReview(ctx, a.project, a.spec, a.revision, []);
+          return text(reviewersLine(r.reviewers), json(r));
         }
         return text(json(await requestReview(ctx, a.project, a.spec, a.revision, a.reviewers)));
       }
@@ -1155,9 +1171,46 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
         a.expectedVersion ?? current.revision.version,
         a.reviewers ? { reviewers: a.reviewers } : {},
       );
+      const review = a.reviewers
+        ? null
+        : await getReview(ctx, a.project, a.spec, s.revision.number);
       return text(
-        `${s.key} revision ${s.revision.number} is now in review. A human maintainer approves it.`,
+        `${s.key} revision ${s.revision.number} is now in review. A human maintainer approves it.` +
+          (review?.open ? ` ${reviewersLine(review.reviewers)}` : ''),
         json(s),
+      );
+    },
+  );
+
+  tool(
+    'get_working_agreement',
+    {
+      title: 'Get the working agreement',
+      readOnly: true,
+      description:
+        'Returns the working agreement (Markdown): how agents and humans work together in a project – specs, reviews, tasks, evidence, decisions. With project: the project agreement, or the workspace default if the project has none (field source). Without project: the workspace default. Read it before you start working and follow it. It does NOT let you change the agreement: agents never edit it; suggest a change with ask_question.',
+      inputSchema: z.object({
+        project: project.optional().describe('Project key; omit for the workspace default'),
+      }),
+    },
+    async (a) => {
+      const w = await getWorkingAgreement(ctx, a.project);
+      const where =
+        w.source === 'project'
+          ? `Working agreement of project ${w.project}, version ${w.effectiveVersion}.`
+          : w.source === 'workspace'
+            ? `Workspace default working agreement, version ${w.effectiveVersion}${w.project ? ` (project ${w.project} has no own agreement)` : ''}.`
+            : 'No working agreement is set.';
+      return text(
+        `${where} Follow it; suggest changes with ask_question (agents cannot edit it).`,
+        w.text || '_None._',
+        json({
+          project: w.project,
+          source: w.source,
+          version: w.effectiveVersion,
+          updatedAt: w.updatedAt,
+          updatedBy: w.updatedBy,
+        }),
       );
     },
   );

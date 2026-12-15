@@ -1,3 +1,4 @@
+import type { Transaction } from 'kysely';
 import type { z } from 'zod';
 import type { ProjectRole } from '../actor.ts';
 import { appendAudit } from '../audit.ts';
@@ -5,6 +6,7 @@ import { checkVersion, membershipOf, projectFor, type ServiceContext } from '../
 import type {
   ApprovalMode,
   ChatDecisionsMode,
+  Database,
   DeviationApproval,
   ProjectRow,
 } from '../db/types.ts';
@@ -29,6 +31,11 @@ export type ProjectView = {
   deviationApproval: DeviationApproval;
   /** Days before a deviation deadline when `compliance.deviation_due` is emitted. */
   deviationReminderDays: number;
+  /**
+   * User ids of human members added as reviewers when a review is requested without reviewers
+   * (REQ-1.32).
+   */
+  defaultReviewers: string[];
   version: number;
   createdAt: string;
   myRole: ProjectRole | null;
@@ -52,6 +59,7 @@ function toView(p: ProjectRow, myRole: ProjectRole | null): ProjectView {
     chatDecisions: p.chat_decisions,
     deviationApproval: p.deviation_approval,
     deviationReminderDays: p.deviation_reminder_days,
+    defaultReviewers: p.default_reviewers,
     version: p.version,
     createdAt: p.created_at.toISOString(),
     myRole,
@@ -217,6 +225,10 @@ export async function updateProject(
         },
       );
     }
+    const defaultReviewers =
+      data.defaultReviewers === undefined
+        ? undefined
+        : await validDefaultReviewers(trx, before.id, key, data.defaultReviewers);
     const after = await trx
       .updateTable('projects')
       .set({
@@ -232,6 +244,7 @@ export async function updateProject(
         ...(data.deviationReminderDays !== undefined && {
           deviation_reminder_days: data.deviationReminderDays,
         }),
+        ...(defaultReviewers !== undefined && { default_reviewers: defaultReviewers }),
         version: before.version + 1,
       })
       .where('id', '=', before.id)
@@ -248,6 +261,32 @@ export async function updateProject(
     });
     return toView(after, await myRole(tctx, after.id));
   });
+}
+
+/** Default reviewers must be human members with role contributor or higher (REQ-1.32). */
+async function validDefaultReviewers(
+  trx: Transaction<Database>,
+  projectId: string,
+  key: string,
+  ids: string[],
+): Promise<string[]> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return [];
+  const rows = await trx
+    .selectFrom('project_members')
+    .select(['user_id', 'role'])
+    .where('project_id', '=', projectId)
+    .where('user_id', 'in', unique)
+    .execute();
+  const ok = new Set(rows.filter((r) => r.role !== 'reader').map((r) => r.user_id));
+  const bad = unique.find((id) => !ok.has(id));
+  if (bad) {
+    throw validation(
+      `defaultReviewers: ${bad} is not a member of project ${key} with role contributor or higher.`,
+      { issues: [{ path: 'defaultReviewers', message: `${bad}: not a contributor+ member` }] },
+    );
+  }
+  return unique;
 }
 
 export async function listMembers(ctx: ServiceContext, key: string): Promise<MemberView[]> {

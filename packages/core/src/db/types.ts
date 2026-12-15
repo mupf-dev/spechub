@@ -128,9 +128,25 @@ export interface ProjectsTable {
   deviation_approval: Generated<DeviationApproval>;
   /** Days before the deadline when `compliance.deviation_due` is emitted. */
   deviation_reminder_days: Generated<number>;
+  /** Human members added as reviewers when a review is requested without reviewers (REQ-1.32). */
+  default_reviewers: Generated<string[]>;
   version: Generated<number>;
   created_at: Timestamp;
   archived_at: NullableTimestamp;
+}
+
+/** One saved version of a working agreement (REQ-1.32); project_id null = workspace default. */
+export interface WorkingAgreementVersionsTable {
+  id: Generated<string>;
+  workspace_id: string;
+  project_id: string | null;
+  version: number;
+  text: string;
+  note: Generated<string>;
+  author_kind: 'human' | 'system';
+  author_user_id: string | null;
+  author_label: string;
+  created_at: Generated<Date>;
 }
 
 export interface ProjectMembersTable {
@@ -854,6 +870,7 @@ export interface Database {
   requirements: RequirementsTable;
   acceptance_criteria: AcceptanceCriteriaTable;
   audit_log: AuditLogTable;
+  working_agreement_versions: WorkingAgreementVersionsTable;
   decisions: DecisionsTable;
   external_refs: ExternalRefsTable;
   spec_search: SpecSearchTable;
@@ -912,6 +929,7 @@ export type DomainEventRow = Selectable<DomainEventsTable>;
 export type AgentMandateRow = Selectable<AgentMandatesTable>;
 export type ChatDecisionRow = Selectable<ChatDecisionsTable>;
 export type WorkspaceRow = Selectable<WorkspacesTable>;
+export type WorkingAgreementVersionRow = Selectable<WorkingAgreementVersionsTable>;
 export type CatalogRow = Selectable<CatalogsTable>;
 export type CatalogRevisionRow = Selectable<CatalogRevisionsTable>;
 export type CatalogGroupRow = Selectable<CatalogGroupsTable>;

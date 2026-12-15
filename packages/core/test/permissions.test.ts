@@ -38,6 +38,7 @@ const PERMS: Permission[] = [
   'compliance.manage',
   'compliance.propose',
   'deviation.approve',
+  'working_agreement.edit',
 ];
 
 const CONTRIBUTE: Permission[] = [
@@ -89,6 +90,7 @@ const expected: Record<string, Permission[]> = {
     'compliance.manage',
     'compliance.propose',
     'deviation.approve',
+    'working_agreement.edit',
   ],
   // Recording chat decisions is agent-only (REQ-1.29, ADR-21).
   admin: PERMS.filter((p) => p !== 'chat_decision.record'),

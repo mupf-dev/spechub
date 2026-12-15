@@ -35,6 +35,7 @@ Markdown layout (headings fixed, English, deterministic order):
 > Spec SPEC-n · revision r (approved YYYY-MM-DD) · project KEY · generated <iso>
 > ⚠ STALE: … (only if the task is stale; lists changed keys and says to rebase / ask a human)
 > ⚠ NOT APPROVED (only for explicit draft revisions)
+## Working agreement (REQ-1.32: short form of the project agreement or workspace default; `_None._` without)
 ## Task            (task target only: key, title, status, assignee, description, notes, dependencies with status, evidence)
 ## Requirements    (linked requirements verbatim with priority; for spec target all)
 ## Acceptance criteria (linked criteria verbatim, grouped by requirement)

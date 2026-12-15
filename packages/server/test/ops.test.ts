@@ -227,6 +227,13 @@ describe('OpenAPI (AC-1.19.2)', () => {
     ['delete', '/api/v1/catalogs/{catalog}/update-source'],
     ['post', '/api/v1/catalogs/{catalog}/update-source/check'],
     ['get', '/api/v1/projects/{key}/compliance/soa'],
+    // Working agreement (REQ-1.32)
+    ['get', '/api/v1/projects/{key}/working-agreement'],
+    ['put', '/api/v1/projects/{key}/working-agreement'],
+    ['get', '/api/v1/projects/{key}/working-agreement/history'],
+    ['get', '/api/v1/workspace/working-agreement'],
+    ['put', '/api/v1/workspace/working-agreement'],
+    ['get', '/api/v1/workspace/working-agreement/history'],
   ];
 
   it('documents exactly the /api/v1 routes of the contract, all registered', async () => {

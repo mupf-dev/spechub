@@ -36,6 +36,13 @@ export const updateProjectSchema = z.object({
     .max(180)
     .optional()
     .describe('Days before a deviation deadline when the reminder event is emitted (default 14)'),
+  defaultReviewers: z
+    .array(z.uuid())
+    .max(20)
+    .optional()
+    .describe(
+      'User ids of human members (contributor+) added as reviewers when a review is requested without reviewers (REQ-1.32); [] clears',
+    ),
 });
 
 /** Override of open points on an approval in solo mode (REQ-1.28, ADR-20). */

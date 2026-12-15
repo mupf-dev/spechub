@@ -118,6 +118,9 @@ export const projectView = o({
     .number()
     .int()
     .describe('Days before a deviation deadline when compliance.deviation_due is emitted'),
+  defaultReviewers: z
+    .array(z.string())
+    .describe('User ids requested as reviewers when a review is requested without reviewers'),
   version: z.number().int(),
   createdAt: ts,
   myRole: role.nullable(),
