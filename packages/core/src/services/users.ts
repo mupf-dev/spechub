@@ -65,6 +65,17 @@ export async function upsertOidcUser(
     !!p.email &&
     p.email.trim().toLowerCase() === p.bootstrapAdminEmail.trim().toLowerCase();
   const displayName = p.displayName.trim() || p.email || p.subject;
+  const erased = await db
+    .selectFrom('users')
+    .select('id')
+    .where('issuer', '=', p.issuer)
+    .where('subject', '=', erasedSubject(p.issuer, p.subject))
+    .executeTakeFirst();
+  if (erased) {
+    throw new DomainError('FORBIDDEN', 'The personal data of this account was erased.', {
+      hint: 'Ask a workspace admin to invite you again.',
+    });
+  }
   return db
     .insertInto('users')
     .values({
@@ -79,7 +90,8 @@ export async function upsertOidcUser(
     .onConflict((oc) =>
       oc.columns(['issuer', 'subject']).doUpdateSet({
         email: (eb) => eb.ref('excluded.email'),
-        display_name: (eb) => eb.ref('excluded.display_name'),
+        // A name the user corrected in SpecHub wins over the identity provider (REQ-1.38).
+        display_name: sql<string>`case when users.display_name_set_by_user then users.display_name else excluded.display_name end`,
         last_login_at: (eb) => eb.ref('excluded.last_login_at'),
         is_workspace_admin: sql<boolean>`users.is_workspace_admin or excluded.is_workspace_admin`,
       }),
@@ -87,6 +99,10 @@ export async function upsertOidcUser(
     .returningAll()
     .executeTakeFirstOrThrow();
 }
+
+/** One-way marker of an erased OIDC/dev identity (blocks sign-in, reveals nothing; ADR-26). */
+export const erasedSubject = (issuer: string, subject: string) =>
+  `erased:${createHash('sha256').update(`${issuer}\n${subject}`).digest('hex')}`;
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 

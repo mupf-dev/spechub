@@ -253,6 +253,14 @@ export function registerAuthRoutes(
               .boolean()
               .describe('Local login without an admin yet: use the setup link from the log'),
             mcpUrl: z.string().optional().describe('Public MCP endpoint for agents'),
+            privacyUrl: z
+              .string()
+              .optional()
+              .describe("Operator's privacy notice (PRIVACY_URL), linked on login and footer"),
+            imprintUrl: z
+              .string()
+              .optional()
+              .describe("Operator's imprint (IMPRINT_URL), linked on login and footer"),
           }),
         },
       },
@@ -264,6 +272,8 @@ export function registerAuthRoutes(
       devLogin: config.DEV_LOGIN,
       setupRequired: config.localEnabled && (await setupRequired(db)),
       ...(config.MCP_PUBLIC_URL && { mcpUrl: config.MCP_PUBLIC_URL }),
+      ...(config.PRIVACY_URL && { privacyUrl: config.PRIVACY_URL }),
+      ...(config.IMPRINT_URL && { imprintUrl: config.IMPRINT_URL }),
     }),
   );
 

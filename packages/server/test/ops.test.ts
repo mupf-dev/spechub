@@ -171,6 +171,9 @@ describe('OpenAPI (AC-1.19.2)', () => {
     ['post', '/api/v1/me/api-keys/{keyId}/revoke'],
     ['get', '/api/v1/admin/users/{id}/api-keys'],
     ['post', '/api/v1/admin/users/{id}/api-keys/{keyId}/revoke'],
+    // Correction and erasure of personal data (REQ-1.38, ADR-26)
+    ['patch', '/api/v1/me'],
+    ['post', '/api/v1/admin/users/{id}/erase'],
     // Phase 7, catalogs (docs/contracts/phase7.md, milestone 1)
     ['get', '/api/v1/workspace/settings'],
     ['patch', '/api/v1/workspace/settings'],

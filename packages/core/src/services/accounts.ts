@@ -13,9 +13,10 @@ import {
   PASSWORD_MAX_LENGTH,
   verifyPassword,
 } from '../passwords.ts';
+import { erasedPersonLabel, shredPersonKey } from '../personal-data.ts';
 import { revokeAllApiKeys } from './api-keys.ts';
 import { iso, parseInput } from './input.ts';
-import { ensureDefaultWorkspace } from './users.ts';
+import { ensureDefaultWorkspace, erasedSubject } from './users.ts';
 
 /**
  * Local accounts and user management (ADR-25, docs/contracts/accounts.md): password sign-in
@@ -42,6 +43,8 @@ export type AdminUserView = {
   disabled: boolean;
   /** Local account whose invitation has not been accepted yet (no password set). */
   pending: boolean;
+  /** Personal data erased (REQ-1.38): name and e-mail are placeholders. */
+  erased: boolean;
   lockedUntil: string | null;
   lastLoginAt: string | null;
   createdAt: string;
@@ -75,10 +78,26 @@ export const updateUserSchema = z
   .strictObject({
     disabled: z.boolean().optional().describe('Disable (true) or re-enable (false) the user'),
     isWorkspaceAdmin: z.boolean().optional().describe('Grant or revoke workspace admin rights'),
+    email: emailSchema
+      .optional()
+      .describe('Correct the e-mail address of a local account (REQ-1.38); browser session only'),
+    currentPassword: passwordSchema
+      .optional()
+      .describe('Your own password: re-authentication for an e-mail change (local admins)'),
   })
-  .refine((v) => v.disabled !== undefined || v.isWorkspaceAdmin !== undefined, {
-    message: 'Give disabled and/or isWorkspaceAdmin',
-  });
+  .refine(
+    (v) => v.disabled !== undefined || v.isWorkspaceAdmin !== undefined || v.email !== undefined,
+    { message: 'Give disabled, isWorkspaceAdmin and/or email' },
+  );
+export const updateOwnProfileSchema = z.strictObject({
+  displayName: nameSchema.describe('Your display name (REQ-1.38)'),
+});
+export const eraseUserSchema = z.strictObject({
+  confirm: z
+    .string()
+    .max(200)
+    .describe('Strong confirmation: the current display name of the user, exactly'),
+});
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 const newSecret = () => randomBytes(32).toString('base64url');
@@ -99,7 +118,8 @@ export function adminUserView(u: UserRow): AdminUserView {
     method: userMethod(u.issuer),
     isWorkspaceAdmin: u.is_workspace_admin,
     disabled: u.disabled_at !== null,
-    pending: u.issuer === LOCAL_ISSUER && u.password_hash === null,
+    pending: u.issuer === LOCAL_ISSUER && u.password_hash === null && u.erased_at === null,
+    erased: u.erased_at !== null,
     lockedUntil: iso(locked),
     lastLoginAt: iso(u.last_login_at),
     createdAt: u.created_at.toISOString(),
@@ -758,6 +778,7 @@ export async function updateWorkspaceUser(
 ): Promise<AdminUserView> {
   const admin = requireWorkspaceAdmin(ctx);
   const data = parseInput(updateUserSchema, input);
+  if (data.email !== undefined) await reauthenticate(ctx.db, admin, data.currentPassword);
   return ctx.db.transaction().execute(async (trx) => {
     await lockAdmins(trx);
     const before = await workspaceUser(trx, admin, userId, true);
@@ -765,6 +786,13 @@ export async function updateWorkspaceUser(
     const enable = data.disabled === false && before.disabled_at !== null;
     const grant = data.isWorkspaceAdmin === true && !before.is_workspace_admin;
     const revoke = data.isWorkspaceAdmin === false && before.is_workspace_admin;
+    const changeEmail = data.email !== undefined && data.email !== before.email;
+    if (before.erased_at !== null && (enable || grant || changeEmail)) {
+      throw new DomainError('INVALID_TRANSITION', 'The personal data of this user was erased.', {
+        hint: 'Invite the person again as a new user.',
+      });
+    }
+    if (changeEmail) await assertEmailChangeAllowed(trx, before, data.email!);
     if (disable && before.id === admin.userId) {
       throw new DomainError('INVALID_TRANSITION', 'You cannot disable your own account.', {
         hint: 'Ask another workspace admin.',
@@ -785,10 +813,11 @@ export async function updateWorkspaceUser(
         });
       }
     }
-    if (!disable && !enable && !grant && !revoke) return adminUserView(before);
+    if (!disable && !enable && !grant && !revoke && !changeEmail) return adminUserView(before);
     const after = await trx
       .updateTable('users')
       .set({
+        ...(changeEmail && { email: data.email!, subject: data.email! }),
         ...(disable && { disabled_at: new Date() }),
         ...(enable && { disabled_at: null, failed_logins: 0, locked_until: null }),
         ...((grant || revoke) && { is_workspace_admin: grant }),
@@ -822,6 +851,241 @@ export async function updateWorkspaceUser(
         userSnapshot(before),
       );
     }
+    if (changeEmail) {
+      // Correction (REQ-1.38, DSGVO Art. 16); both addresses are encrypted with the person key.
+      await auditUser(
+        trx,
+        admin,
+        'user.email_changed',
+        before.id,
+        { email: after.email },
+        ctx.requestId,
+        { email: before.email },
+      );
+    }
+    return adminUserView(after);
+  });
+}
+
+/**
+ * Re-authentication for sensitive admin changes: a local admin confirms with the own password;
+ * OIDC and dev-login admins are confirmed by their browser session (checked by the route).
+ */
+async function reauthenticate(db: Db, admin: HumanActor, password: string | undefined) {
+  const self = await loadSelf(db, admin);
+  if (self.issuer !== LOCAL_ISSUER || !self.password_hash) return;
+  if (!password || !(await verifyPassword(password, self.password_hash))) {
+    throw validation('Confirm the change with your current password.', {
+      issues: [{ path: 'currentPassword', message: 'wrong or missing password' }],
+    });
+  }
+}
+
+async function assertEmailChangeAllowed(trx: Trx, user: UserRow, email: string) {
+  if (user.issuer !== LOCAL_ISSUER) {
+    throw new DomainError('INVALID_TRANSITION', 'Only local accounts have an editable e-mail.', {
+      hint:
+        user.issuer === DEV_ISSUER
+          ? 'Dev-login users sign in with their e-mail; invite the address as a new user instead.'
+          : 'The e-mail of OIDC users comes from the identity provider; correct it there.',
+    });
+  }
+  const clash = await trx
+    .selectFrom('users')
+    .select('id')
+    .where('workspace_id', '=', user.workspace_id)
+    .where((eb) =>
+      eb.or([
+        eb('email', '=', email),
+        eb.and([eb('issuer', '=', LOCAL_ISSUER), eb('subject', '=', email)]),
+      ]),
+    )
+    .where('id', '!=', user.id)
+    .executeTakeFirst();
+  if (clash) throw new DomainError('CONFLICT', `${email} is already used by another user.`);
+}
+
+/**
+ * Users correct their own display name (REQ-1.38, DSGVO Art. 16). OIDC sign-ins no longer
+ * overwrite a corrected name. Audited as `user.display_name_changed` (encrypted).
+ */
+export async function updateOwnProfile(
+  ctx: ServiceContext,
+  input: z.input<typeof updateOwnProfileSchema>,
+): Promise<{ id: string; displayName: string }> {
+  const me = requireHumanActor(ctx, 'edit profiles');
+  const data = parseInput(updateOwnProfileSchema, input);
+  return ctx.db.transaction().execute(async (trx) => {
+    const before = await trx
+      .selectFrom('users')
+      .selectAll()
+      .where('id', '=', me.userId)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!before) throw new DomainError('UNAUTHENTICATED', 'Unknown user.');
+    if (before.display_name === data.displayName) {
+      return { id: before.id, displayName: before.display_name };
+    }
+    const after = await trx
+      .updateTable('users')
+      .set({ display_name: data.displayName, display_name_set_by_user: true })
+      .where('id', '=', before.id)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    await auditUser(
+      trx,
+      { ...me, displayName: after.display_name },
+      'user.display_name_changed',
+      before.id,
+      { displayName: after.display_name },
+      ctx.requestId,
+      { displayName: before.display_name },
+    );
+    return { id: after.id, displayName: after.display_name };
+  });
+}
+
+/**
+ * Columns that copy a person's name next to the person's id (labels of authors, deciders,
+ * reviewers …). Erasure replaces the label with the placeholder.
+ */
+const LABEL_COLUMNS: [table: string, idColumn: string, labelColumn: string][] = [
+  ['working_agreement_versions', 'author_user_id', 'author_label'],
+  ['specs', 'owner_user_id', 'owner_label'],
+  ['spec_revisions', 'author_user_id', 'author_label'],
+  ['decisions', 'decider_user_id', 'decider_label'],
+  ['decisions', 'origin_user_id', 'origin_actor'],
+  ['external_refs', 'created_by_user_id', 'created_by_label'],
+  ['review_requests', 'requested_by_user_id', 'requested_by_label'],
+  ['comment_threads', 'resolved_by_user_id', 'resolved_by_label'],
+  ['comments', 'author_user_id', 'author_label'],
+  ['questions', 'asked_by_user_id', 'asked_by_label'],
+  ['questions', 'answered_by_user_id', 'answered_by_label'],
+  ['plans', 'created_by_user_id', 'created_by_label'],
+  ['tasks', 'created_by_user_id', 'created_by_label'],
+  ['task_evidence', 'added_by_user_id', 'added_by_label'],
+  ['catalog_revisions', 'author_user_id', 'author_label'],
+  ['applicability_proposals', 'proposed_by_user_id', 'proposed_by_label'],
+];
+/** Name-only label columns (no person id stored): replaced where they equal the old name. */
+const NAME_ONLY_COLUMNS: [table: string, labelColumn: string][] = [
+  ['catalogs', 'created_by_label'],
+  ['control_applicability', 'updated_by_label'],
+  ['applicability_proposals', 'decided_by_label'],
+];
+
+/**
+ * Erases the personal data of a disabled user (REQ-1.38, DSGVO Art. 17, ADR-26): the person
+ * key is destroyed (crypto-shredding), so names and e-mail addresses in the audit log become
+ * unreadable while the hash chain stays intact. Name and e-mail of the user row become
+ * placeholders, labels copied into other tables are replaced, sessions, one-time links, API
+ * keys and agent mandates are revoked. Irreversible. Audited without clear text.
+ */
+export async function eraseWorkspaceUser(
+  ctx: ServiceContext,
+  userId: string,
+  input: z.input<typeof eraseUserSchema>,
+): Promise<AdminUserView> {
+  const admin = requireWorkspaceAdmin(ctx);
+  const data = parseInput(eraseUserSchema, input);
+  return ctx.db.transaction().execute(async (trx) => {
+    await lockAdmins(trx);
+    const u = await workspaceUser(trx, admin, userId, true);
+    if (u.id === admin.userId) {
+      throw new DomainError('INVALID_TRANSITION', 'You cannot erase your own account.', {
+        hint: 'Ask another workspace admin.',
+      });
+    }
+    if (u.erased_at !== null) {
+      throw new DomainError('CONFLICT', 'The personal data of this user is already erased.');
+    }
+    if (u.disabled_at === null) {
+      throw new DomainError('INVALID_TRANSITION', 'Only disabled users can be erased.', {
+        hint: 'Disable the user first; erasure is irreversible.',
+      });
+    }
+    if (data.confirm.trim() !== u.display_name.trim()) {
+      throw validation('Type the exact display name of the user to confirm the erasure.', {
+        issues: [{ path: 'confirm', message: 'does not match the display name' }],
+      });
+    }
+    const placeholder = erasedPersonLabel(u.id);
+    const oldName = u.display_name;
+    // OIDC identities keep a one-way marker so the erased account cannot sign in as new user.
+    const subject =
+      u.issuer === LOCAL_ISSUER ? `erased:${u.id}` : erasedSubject(u.issuer, u.subject);
+    const after = await trx
+      .updateTable('users')
+      .set({
+        display_name: placeholder,
+        email: null,
+        subject,
+        password_hash: null,
+        password_changed_at: null,
+        failed_logins: 0,
+        locked_until: null,
+        display_name_set_by_user: false,
+        erased_at: new Date(),
+      })
+      .where('id', '=', u.id)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    const ended = await endSessions(trx, u.id);
+    await trx.deleteFrom('account_tokens').where('user_id', '=', u.id).execute();
+    const keys = await revokeAllApiKeys(trx, u.id, admin.userId);
+    const mandates = await trx
+      .updateTable('agent_mandates')
+      .set({ revoked_at: new Date(), revoked_by: admin.userId })
+      .where('user_id', '=', u.id)
+      .where('revoked_at', 'is', null)
+      .executeTakeFirst();
+    for (const [table, idColumn, labelColumn] of LABEL_COLUMNS) {
+      await sql`update ${sql.table(table)} set ${sql.ref(labelColumn)} = ${placeholder}
+        where ${sql.ref(idColumn)} = ${u.id} and ${sql.ref(labelColumn)} is not null`.execute(trx);
+    }
+    await sql`update tasks set assignee_label = ${placeholder}
+      where assignee_kind = 'human' and assignee_id = ${u.id}`.execute(trx);
+    for (const [table, labelColumn] of NAME_ONLY_COLUMNS) {
+      await sql`update ${sql.table(table)} set ${sql.ref(labelColumn)} = ${placeholder}
+        where ${sql.ref(labelColumn)} = ${oldName}`.execute(trx);
+    }
+    // Approver names (arrays of labels) where an approval of this user is recorded.
+    await sql`update spec_revisions
+      set approved_by = array_replace(approved_by, ${oldName}, ${placeholder})
+      where id in (select revision_id from revision_approvals where user_id = ${u.id})
+        and ${oldName} = any(approved_by)`.execute(trx);
+    await sql`update catalog_revisions
+      set approved_by = array_replace(approved_by, ${oldName}, ${placeholder})
+      where id in (select revision_id from catalog_revision_approvals where user_id = ${u.id})
+        and ${oldName} = any(approved_by)`.execute(trx);
+    await sql`update control_applicability
+      set approved_by = array_replace(approved_by, ${oldName}, ${placeholder}),
+          deviation_approvals = (
+            select coalesce(jsonb_agg(case when a->>'userId' = ${u.id}
+              then jsonb_set(a, '{label}', to_jsonb(${placeholder}::text)) else a end), '[]'::jsonb)
+            from jsonb_array_elements(deviation_approvals) a)
+      where deviation_approvals @> ${JSON.stringify([{ userId: u.id }])}::jsonb`.execute(trx);
+    // Outbox payloads name the actor; replace the label of events this person caused.
+    await sql`update domain_events
+      set payload = jsonb_set(payload, '{actor,label}', to_jsonb(${placeholder}::text))
+      where payload->'actor'->>'id' = ${u.id}`.execute(trx);
+    // Audited before the key is destroyed; the entry carries no clear text of the person
+    // (the admin's own label is encrypted with the admin's key).
+    await auditUser(
+      trx,
+      admin,
+      'user.erased',
+      u.id,
+      {
+        erased: true,
+        method: userMethod(u.issuer),
+        endedSessions: ended,
+        revokedApiKeys: keys,
+        revokedMandates: Number(mandates.numUpdatedRows),
+      },
+      ctx.requestId,
+    );
+    await shredPersonKey(trx, u.id);
     return adminUserView(after);
   });
 }
