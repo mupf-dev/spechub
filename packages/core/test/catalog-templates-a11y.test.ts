@@ -97,7 +97,7 @@ function expectTemplate(key: string, licence: RegExp) {
   expect(manifest.source.attribution).not.toBe('');
   const notice = readNotice(key);
   expect(notice).toMatch(/SHA-256/);
-  expect(notice).toMatch(/retrieved 2026-12-15/);
+  expect(notice).toMatch(/retrieved\s+2026-12-15/);
   expect(notice).toMatch(licence);
   for (const c of walkControls(doc)) {
     if (!c.withdrawn) expect(c.statement, c.id).not.toBe('');
@@ -128,7 +128,9 @@ describe('catalog template WCAG22', () => {
     const sc = find(doc, 'SC.2.5.8');
     expect(sc).toMatchObject({ label: '2.5.8', title: 'Target Size (Minimum)' });
     expect(prop(sc, 'conformance-level')).toBe('AA');
-    expect(sc!.statement).toMatch(/^The size of the target for pointer inputs is at least 24 by 24/);
+    expect(sc!.statement).toMatch(
+      /^The size of the target for pointer inputs is at least 24 by 24/,
+    );
     expect(sc!.statement).toContain('- **Spacing:** Undersized targets');
     // Notes are informative and left out.
     expect(sc!.statement).not.toContain('sliders, color pickers');
