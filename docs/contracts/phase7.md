@@ -363,6 +363,69 @@ deviation?: { owner, deadline, state? } }] }] }`. Props in `urn:spechub:oscal` b
     `applicability` values use hyphens (`not-applicable`); prop values are single-line, so the
     full justification is also in the implemented requirement's `description`. Component and
     requirement UUIDs are v5 (stable across exports).
+- Notes from the implementation of OSCAL wiring, update sources and templates (agent B2,
+  T-7.9 catalog part, T-7.10, T-7.11; `services/catalog-oscal.ts`, `services/soa-oscal.ts`):
+  - `importCatalog(ctx, { catalog?, oscal, title?, description?, source?, note? })` (`oscal`
+    as JSON value or text) parses with `parseOscalCatalog`, validates with
+    `catalogDocumentSchema` but stores the parsed document itself (the schema trims titles;
+    NIST has a title with a trailing space), creates the catalog when the key is new (key
+    absent: a free key from the first word of the title, e.g. `ANWENDERKA`; `kind: external`;
+    `source.edition`/`publishedAt` from the metadata, given `source` fields win) and always a
+    draft revision based on the latest approved one. One audit entry `catalog.imported`
+    (`CATALOG/<KEY>/r<n>`, `after` with the revision summary, `catalogCreated`, `oscal: {
+title, version, oscalVersion, sha256 }`, `template` for installations). Compliance managers
+    only (agents: `FORBIDDEN`). Returns the revision without content. Extra:
+    `previewCatalogImport` (`POST /api/v1/catalogs/import/preview`: title, version, counts,
+    `suggestedKey`, `catalog`, `exists`, `sha256`) for the UI's preview before import.
+    Measured on the build box: NIST import 0.8 s, BSI 0.5 s through the database.
+  - `exportCatalog(ctx, key, revision, format, { asTemplate? })` returns `{ catalog, revision,
+format, contentType, filename, body }` (REST streams `body` as a download
+    `<KEY>-r<n>.oscal.json` / `.md`). OSCAL: `metadata.last-modified` = approval (or creation)
+    time; attribution (REQ-2.9) as metadata props `source-licence` and `source-attribution` in
+    `urn:spechub:oscal` (single line) and a link `rel: source`, each only when set, so an import
+    without source exports unchanged (AC-2.7.1 verified through the database for small, NIST
+    and BSI). `asTemplate` on a `textRestricted` catalog with statement/guidance text →
+    `CONFLICT` with `details.controls`.
+  - Update sources: `PUT …/update-source` (`{ url, interval: daily|weekly (default weekly),
+kind?, format? }`, https only unless `WEBHOOK_ALLOW_PRIVATE`; a new URL resets
+    `lastCheckedAt`/`last_sha256`), `DELETE` (204), `POST …/update-source/check` →
+    `{ catalog, changed, revision?, status, summary? }`. Audit `catalog.update_source_set`,
+    `catalog.update_source_removed` (not in the action list above) and one
+    `catalog.update_checked` per check (`CATALOG/<KEY>/r<n>` when a draft was created, else
+    `CATALOG/<KEY>`; `after` has the diff summary and the changed IDs/fields; the texts via
+    `GET …/diff`). `lastStatus`: `unchanged` (same SHA-256), `unchanged content` (new bytes,
+    same content as the approved revision), `draft revision N created`, `pending: update
+draft revision N is still open` (the open update draft is the one with author kind
+    `system`; the new SHA-256 is not remembered so the next check after the decision
+    proposes again), `error: …` (HTTP status, SSRF block, timeout, parse errors). The first
+    check of a catalog without approved revision creates a draft with the full content.
+    Scheduler: `runCatalogUpdateChecks(db, { now?, fetch? })` claims each due source with a
+    conditional update of `last_checked_at` (several instances never check twice);
+    `startCatalogUpdateWorker` runs it hourly (`CATALOG_UPDATE_INTERVAL_MS`). The update draft's
+    author is the system actor "SpecHub catalog update check".
+  - Event `catalog.update_available` is in `DOMAIN_EVENT_TYPES`; payload data `{ catalog,
+revision, basedOn, version, summary }`, one event per project subscribed to the catalog.
+    Subscriptions do not exist yet: `subscribedProjects` reads `catalog_subscriptions(project_id,
+catalog_id)` only when that table exists (TODO(M2): typed query) and the event test is an
+    `it.todo`. The web UI (agent C) still needs the event in `WEBHOOK_EVENTS` and i18n.
+  - Templates live in `packages/core/templates/catalogs/<KEY>/` (not `templates/catalogs/` at
+    the repository root, so the image's `COPY packages` ships them) with `catalog.json.gz`,
+    `template.json` (key, title, description, language, source) and `NOTICE.md`: `BSIGSPP`,
+    `EUAIACT` (English), `EUAIACTDE` (German), `NIST80053`. The AI Act is built from the
+    Official Journal XHTML (Cellar, CELEX 32024R1689) by `scripts/build-eu-ai-act-template.py`:
+    13 chapters and 16 sections as groups (`Ch.III`, `Ch.III.Sec.2`), 113 articles (`Art.13`,
+    label `Article 13`/`Artikel 13`) and 13 annexes (`Annex.III`, group `Annexes`) with full
+    text. `GET /api/v1/catalogs/templates` → `{ key, title, description, language, source,
+notice, installed }` (every human; agents with a catalog scope);
+    `POST /api/v1/catalogs/templates/{key}/install` (`{ catalog? }`, compliance managers) →
+    draft revision 1, `CONFLICT` if the key exists. No seeding.
+  - SoA OSCAL (REQ-2.17): milestone 2 was not merged, so `exportSoaOscal(ctx, projectKey, {
+load? })` renders a `StatementOfApplicability` from an injectable loader; the default
+    loader throws `NOT_CONFIGURED`. The route `GET /api/v1/projects/:key/compliance/soa`
+    (`format` required) is registered in `routes-catalogs.ts` and answers 503 until then.
+    TODO(M2): move the route to milestone 2's compliance routes (one registration only), let
+    `exportStatementOfApplicability(ctx, key, 'oscal')` call `exportSoaOscal` with the SoA
+    loader, and turn the two `it.todo` AC-2.17.1 tests into real ones.
 - Integration (real Postgres): AC-2.1.1, AC-2.2.1, AC-2.3.1, AC-2.4.1, AC-2.4.2, AC-2.5.1,
   AC-2.6.1, AC-2.8.1 (local HTTP server serving a changed fixture), AC-2.9.1, AC-2.10.1,
   AC-2.11.1, AC-2.12.1/2, AC-2.13.1–3 (deviation job with injected `now`), AC-2.14.1/2,
