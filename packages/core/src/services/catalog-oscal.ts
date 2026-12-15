@@ -88,6 +88,8 @@ type PreparedImport = {
   content: CatalogContent;
   counts: CatalogImportCounts;
   sha256: string;
+  /** `catalog.uuid` of the source (not stored, ADR-24; used for the key suggestion). */
+  sourceUuid: string | null;
 };
 
 const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
@@ -110,6 +112,15 @@ function prepareImport(oscal: unknown, raw?: Buffer): PreparedImport {
       details: { issues: [{ path: 'oscal', message: 'Too large' }] },
     });
   }
+  // Parse JSON text once here (invalid JSON is left to parseOscalCatalog for its error path),
+  // so the source document's uuid is available for the key suggestion.
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value) as unknown;
+    } catch {
+      // parseOscalCatalog reports the syntax error with path `$`.
+    }
+  }
   const parsed = parseOscalCatalog(value);
   // The interchange shape has the same limits as documents sent to createCatalogRevision; the
   // parsed document itself is stored (not the schema output, which trims titles: AC-2.7.1).
@@ -125,19 +136,108 @@ function prepareImport(oscal: unknown, raw?: Buffer): PreparedImport {
       withdrawn: content.controls.filter((x) => x.withdrawn).length,
     },
     sha256: sha256(text),
+    sourceUuid: oscalUuidOf(value),
   };
 }
 
-/** A catalog key derived from a title: the first word (A–Z, 0–9), at most 10 characters. */
+/** `catalog.uuid` of a parsed OSCAL document (lower case), if any. */
+function oscalUuidOf(value: unknown): string | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const cat = (value as { catalog?: unknown }).catalog;
+  if (typeof cat !== 'object' || cat === null) return null;
+  const uuid = (cat as { uuid?: unknown }).uuid;
+  return typeof uuid === 'string' ? uuid.toLowerCase() : null;
+}
+
+/**
+ * Well-known standards and the keys SpecHub uses for them (the template keys where a template
+ * exists). Checked in order against the document title, so specific patterns come first.
+ */
+const KNOWN_STANDARDS: { pattern: RegExp; key: string }[] = [
+  { pattern: /\bSP\s*800-53\b|\b800-53\s*Rev/i, key: 'NIST80053' },
+  { pattern: /\bSP\s*800-171\b/i, key: 'NIST800171' },
+  {
+    pattern: /\bSP\s*800-218\b|\bSSDF\b|Secure Software Development Framework/i,
+    key: 'NISTSSDF',
+  },
+  { pattern: /\bAI\s*RMF\b|AI Risk Management Framework/i, key: 'NISTAIRMF' },
+  { pattern: /\bCybersecurity Framework\b|\bNIST\s+CSF\b/i, key: 'NISTCSF2' },
+  { pattern: /Grundschutz/i, key: 'BSIGSPP' },
+  { pattern: /\bBSI-Gesetz\b|\bBSIG\b/i, key: 'BSIG2025' },
+  { pattern: /\b2024\/1689\b|\bAI Act\b|\bKI-Verordnung\b/i, key: 'EUAIACT' },
+  { pattern: /Datenschutz-Grundverordnung|\bDSGVO\b/i, key: 'DSGVO' },
+  { pattern: /\b2016\/679\b|\bGDPR\b|General Data Protection Regulation/i, key: 'GDPR' },
+  { pattern: /\b2022\/2555\b|\bNIS\s*-?\s*2\b/i, key: 'NIS2' },
+  { pattern: /\b2024\/2847\b|Cyber\s*Resilience|Cyberresilienz/i, key: 'CRA' },
+  { pattern: /\b2022\/2554\b|\bDORA\b|Digital Operational Resilience/i, key: 'DORA' },
+  { pattern: /\bASVS\b|Application Security Verification Standard/i, key: 'OWASPASVS' },
+  { pattern: /\bOWASP\b.*\bLLM\b|\bLLM\b.*\bOWASP\b/i, key: 'OWASPLLM10' },
+  { pattern: /\bWCAG\s*2\.2\b/i, key: 'WCAG22' },
+  { pattern: /\bISO\/IEC\s*27001\b/i, key: 'ISO27001' },
+  { pattern: /\bISO\/IEC\s*27002\b/i, key: 'ISO27002' },
+  { pattern: /\bISO\/IEC\s*42001\b/i, key: 'ISO42001' },
+  { pattern: /\bPCI\s*DSS\b/i, key: 'PCIDSS' },
+  { pattern: /\bCIS\s+(Critical\s+Security\s+)?Controls\b/i, key: 'CISCONTROLS' },
+  { pattern: /\bFedRAMP\b/i, key: 'FEDRAMP' },
+  { pattern: /\bHIPAA\b/i, key: 'HIPAA' },
+  { pattern: /\bSOC\s*2\b/i, key: 'SOC2' },
+];
+
+/** Words without meaning in a key: articles, prepositions and generic catalog words. */
+const STOP_WORDS = new Set(
+  [
+    'a an and as at by for from in of on or the to with',
+    'der des die das dem den ein eine einer fuer fur und von zu zur zum mit uber ueber',
+    'catalog catalogue katalog control controls version edition rev revision oscal electronic',
+  ]
+    .join(' ')
+    .split(' '),
+);
+
+/**
+ * An acronym of the significant title words: words written in capitals (NIST, SP, ISMS) are
+ * kept whole, numbers keep their digits, other words give their first letter; at most 10
+ * characters (room for a counter). A single letter falls back to the first significant word,
+ * nothing usable to `CATALOG`.
+ */
 export function catalogKeyFromTitle(title: string): string {
   const words = title
     .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .split(/[^A-Za-z0-9]+/)
+    .filter((w) => w.length > 0 && !STOP_WORDS.has(w.toLowerCase()));
+  let key = '';
+  for (const w of words) {
+    if (/^[0-9]+$/.test(w) || (w.length >= 2 && w === w.toUpperCase())) key += w;
+    else key += w[0]!;
+  }
+  key = key
     .toUpperCase()
-    .split(/[^A-Z0-9]+/)
-    .filter((w) => w.length >= 2);
-  let key = (words.find((w) => /^[A-Z]/.test(w)) ?? 'CATALOG').slice(0, 10);
+    .replace(/^[0-9]+/, '')
+    .slice(0, 10);
+  if (key.length < 2) {
+    const word = words.find((w) => /^[A-Za-z]/.test(w));
+    key = word ? word.toUpperCase().slice(0, 10) : '';
+  }
   if (!/^[A-Z][A-Z0-9]{1,11}$/.test(key)) key = 'CATALOG';
   return key;
+}
+
+const normTitle = (t: string) => t.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * The key to suggest for an imported document, before it is made free in the workspace: the
+ * key of a shipped template with the same OSCAL uuid or title, else the key of a well-known
+ * standard named in the title, else an acronym of the title.
+ */
+export function suggestCatalogKey(document: CatalogDocument, sourceUuid?: string | null): string {
+  const title = document.metadata.title;
+  const n = normTitle(title);
+  for (const t of templateIdentities()) {
+    if ((sourceUuid && t.uuid === sourceUuid) || t.titles.includes(n)) return t.key;
+  }
+  for (const s of KNOWN_STANDARDS) if (s.pattern.test(title)) return s.key;
+  return catalogKeyFromTitle(title);
 }
 
 async function freeCatalogKey(db: Db | Trx, workspaceId: string, base: string): Promise<string> {
@@ -188,7 +288,7 @@ export async function previewCatalogImport(
   const suggestedKey = await freeCatalogKey(
     ctx.db,
     ws,
-    catalogKeyFromTitle(p.document.metadata.title),
+    suggestCatalogKey(p.document, p.sourceUuid),
   );
   const key = data.catalog ?? suggestedKey;
   const exists = await ctx.db
@@ -232,7 +332,7 @@ async function importPrepared(
     await assertCatalogPermission(tctx, 'catalog.edit', null);
     const ws = await workspaceIdOf(trx, ctx.actor);
     const key =
-      t.catalog ?? (await freeCatalogKey(trx, ws, catalogKeyFromTitle(p.document.metadata.title)));
+      t.catalog ?? (await freeCatalogKey(trx, ws, suggestCatalogKey(p.document, p.sourceUuid)));
     let catalog = await trx
       .selectFrom('catalogs')
       .selectAll()
@@ -969,6 +1069,33 @@ function loadTemplates(): { manifest: TemplateManifest; notice: string; dir: URL
   list.sort((a, b) => a.manifest.key.localeCompare(b.manifest.key));
   templateCache = list;
   return list;
+}
+
+type TemplateIdentity = { key: string; uuid: string | null; titles: string[] };
+let templateIdentityCache: TemplateIdentity[] | null = null;
+
+/**
+ * OSCAL uuid and titles (template title and document title, normalised) of every shipped
+ * template, read once per process for the import key suggestion.
+ */
+function templateIdentities(): TemplateIdentity[] {
+  if (templateIdentityCache) return templateIdentityCache;
+  templateIdentityCache = loadTemplates().map((t) => {
+    const titles = [normTitle(t.manifest.title)];
+    let uuid: string | null = null;
+    try {
+      const doc = JSON.parse(
+        gunzipSync(readFileSync(new URL('catalog.json.gz', t.dir))).toString('utf8'),
+      ) as { catalog?: { metadata?: { title?: unknown } } };
+      uuid = oscalUuidOf(doc);
+      const title = doc.catalog?.metadata?.title;
+      if (typeof title === 'string') titles.push(normTitle(title));
+    } catch {
+      // A broken template fails its own tests; here it only means no match by uuid or title.
+    }
+    return { key: t.manifest.key, uuid, titles };
+  });
+  return templateIdentityCache;
 }
 
 /** The shipped catalog templates (every human of the workspace; agents with a catalog scope). */

@@ -19,6 +19,7 @@ import {
   removeCatalogUpdateSource,
   runCatalogUpdateChecks,
   setCatalogUpdateSource,
+  suggestCatalogKey,
 } from '../src/services/catalog-oscal.ts';
 import {
   approveCatalogRevision,
@@ -201,7 +202,7 @@ describe('OSCAL import and export through the database (REQ-2.7)', () => {
       oscalVersion: '1.1.2',
       exists: false,
     });
-    expect(preview.suggestedKey).toMatch(/^SPECHUB\d*$/);
+    expect(preview.suggestedKey).toMatch(/^SST\d*$/);
     const key = catalogKey();
     const { entries } = await auditOf(() =>
       importCatalog(ctx(cm), {
@@ -247,10 +248,66 @@ describe('OSCAL import and export through the database (REQ-2.7)', () => {
     await expectCode(importCatalog(ctx(cm), { oscal: '{"profile":{}}' }), 'VALIDATION_FAILED');
   });
 
-  it('derives keys from titles', () => {
-    expect(catalogKeyFromTitle('Anwenderkatalog Grundschutz++')).toBe('ANWENDERKA');
-    expect(catalogKeyFromTitle('NIST SP 800-53')).toBe('NIST');
+  it('derives acronym keys from titles', () => {
+    expect(catalogKeyFromTitle('SpecHub Small Test Catalog')).toBe('SST');
+    expect(catalogKeyFromTitle('Information Security Management System Controls')).toBe('ISMS');
+    expect(catalogKeyFromTitle('Richtlinie für die Sicherheit von Cloud-Diensten')).toBe('RSCD');
+    expect(catalogKeyFromTitle('ACME ISMS Policy 2026')).toBe('ACMEISMSP2');
+    expect(catalogKeyFromTitle('2026 Hosting rules')).toBe('HR');
+    expect(catalogKeyFromTitle('Anwenderkatalog')).toBe('ANWENDERKA');
+    expect(catalogKeyFromTitle('Catalog of the Controls')).toBe('CATALOG');
     expect(catalogKeyFromTitle('§ 1')).toBe('CATALOG');
+  });
+
+  it('suggests template keys, then known standards, then acronyms', () => {
+    const docTitled = (title: string) =>
+      ({ metadata: { title }, groups: [], controls: [], extra: {} }) as unknown as Parameters<
+        typeof suggestCatalogKey
+      >[0];
+    // Shipped template: same OSCAL uuid, or the same document/template title.
+    const nist = readJson('nist-sp800-53-rev5-catalog.json.gz') as {
+      catalog: { uuid: string; metadata: { title: string } };
+    };
+    expect(suggestCatalogKey(docTitled('Anything'), nist.catalog.uuid)).toBe('NIST80053');
+    expect(suggestCatalogKey(docTitled('Anwenderkatalog Grundschutz++'))).toBe('BSIGSPP');
+    expect(suggestCatalogKey(docTitled('  NIST Cybersecurity Framework (CSF) 2.0 '))).toBe(
+      'NISTCSF2',
+    );
+    expect(
+      suggestCatalogKey(docTitled('Verordnung (EU) 2016/679 – Datenschutz-Grundverordnung')),
+    ).toBe('DSGVO');
+    // Known standards named in a title of another edition.
+    expect(
+      suggestCatalogKey(docTitled(nist.catalog.metadata.title.replace('5.2.0', '5.3.0'))),
+    ).toBe('NIST80053');
+    expect(suggestCatalogKey(docTitled('NIST SP 800-53 Rev. 5 moderate baseline'))).toBe(
+      'NIST80053',
+    );
+    expect(suggestCatalogKey(docTitled('IT-Grundschutz-Kompendium Edition 2023'))).toBe('BSIGSPP');
+    expect(suggestCatalogKey(docTitled('ISO/IEC 27001:2022 Annex A (skeleton)'))).toBe('ISO27001');
+    expect(suggestCatalogKey(docTitled('PCI DSS v4.0.1'))).toBe('PCIDSS');
+    expect(suggestCatalogKey(docTitled('Regulation (EU) 2022/2554 (DORA)'))).toBe('DORA');
+    // Otherwise the acronym.
+    expect(suggestCatalogKey(docTitled('Internal Hosting Rules'), 'no-such-uuid')).toBe('IHR');
+  });
+
+  it('previews imports with the suggested key, free in the workspace', async () => {
+    const bsi = readJson('bsi-grundschutzpp-resolved-catalog.json.gz');
+    const p1 = await previewCatalogImport(ctx(cm), { oscal: bsi });
+    expect(p1.suggestedKey).toMatch(/^BSIGSPP\d*$/);
+    // Another document whose key is taken gets a counter.
+    const small = readJson('small-catalog.json') as {
+      catalog: { uuid: string; metadata: { title: string } };
+    };
+    const copy = structuredClone(small);
+    copy.catalog.uuid = '9d2a3c7e-3a57-4f0e-9a51-6d1a51c0f001';
+    copy.catalog.metadata.title = `Quarterly Uptime Review ${randomBytes(2).toString('hex')}`;
+    const p2 = await previewCatalogImport(ctx(cm), { oscal: JSON.stringify(copy) });
+    expect(p2.suggestedKey).toMatch(/^QUR/);
+    await importCatalog(ctx(cm), { oscal: copy });
+    const p3 = await previewCatalogImport(ctx(cm), { oscal: copy });
+    expect(p3.suggestedKey).not.toBe(p2.suggestedKey);
+    expect(p3.suggestedKey.startsWith(p2.suggestedKey.slice(0, 3))).toBe(true);
   });
 
   it('exports with source and licence attribution, as Markdown, and guards text-restricted templates', async () => {

@@ -487,7 +487,9 @@ it existed and are still in the outbox. No adapters ship yet; external reference
 
 - **Import/export** (REQ-2.7, ADR-24): compliance managers upload OSCAL catalog JSON
   (`oscal-version` 1.0–1.2.x, up to 64 MiB) with `POST /api/v1/catalogs/import` (preview:
-  `…/import/preview`); every import is a draft revision. `GET
+  `…/import/preview`, which suggests a free key: the template key when the document is a
+  shipped template, else the key of a known standard named in the title, else an acronym of the
+  title); every import is a draft revision. `GET
 /api/v1/catalogs/{key}/revisions/{n|approved|latest}/export?format=oscal|markdown` writes OSCAL
   1.2.3 with the catalog's licence and attribution (`urn:spechub:oscal` props).
 - **Templates** (REQ-2.9, ADR-19): `packages/core/templates/catalogs/` ships the EU AI Act,
