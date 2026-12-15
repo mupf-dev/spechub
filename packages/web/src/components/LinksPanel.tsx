@@ -516,7 +516,8 @@ export function PanelControls({
           <span className="muted small">r{c.revision}</span>
           {c.status === 'deviation' && c.deviationState ? (
             <span className={`badge devstate devstate-${c.deviationState}`}>
-              {t('compliance.status.deviation')}: {t(`compliance.devState.${c.deviationState}` as const)}
+              {t('compliance.status.deviation')}:{' '}
+              {t(`compliance.devState.${c.deviationState}` as const)}
             </span>
           ) : (
             c.scope === 'project' && (
