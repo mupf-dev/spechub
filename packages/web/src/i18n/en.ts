@@ -794,6 +794,7 @@ export const en: Catalogue = {
   'webhooks.event.decision.accepted': 'Decision accepted',
   'webhooks.event.decision.rejected': 'Decision rejected',
   'webhooks.event.task.status_changed': 'Task status changed',
+  'webhooks.event.catalog.update_available': 'Catalog: new edition available as a draft',
   'webhooks.event.webhook.ping': 'Test (ping)',
   'webhooks.secretTitle': 'Secret for {url}',
   'webhooks.secretWarning': 'This secret is shown only now, exactly once.',

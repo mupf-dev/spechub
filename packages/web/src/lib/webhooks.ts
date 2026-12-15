@@ -9,6 +9,7 @@ export const WEBHOOK_EVENTS = [
   'decision.accepted',
   'decision.rejected',
   'task.status_changed',
+  'catalog.update_available',
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 

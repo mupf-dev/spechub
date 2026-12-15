@@ -462,3 +462,11 @@ describe('catalog messages', () => {
     }
   });
 });
+
+describe('catalog wording', () => {
+  it('calls the control statement „Vorgabe“, not „Anforderung“ (spec requirements)', () => {
+    expect(de['catalog.control.statement']).toBe('Vorgabe');
+    expect(de['catalog.diff.field.statement']).toBe('Vorgabe');
+    expect(en['catalog.control.statement']).toBe('Statement');
+  });
+});
