@@ -5,13 +5,7 @@ import type { AgentActor, AgentScope, HumanActor, ProjectRole } from '../actor.t
 import { appendAudit } from '../audit.ts';
 import { projectFor, type ServiceContext } from '../context.ts';
 import type { Db } from '../db/index.ts';
-import type {
-  AgentRow,
-  AgentTokenRow,
-  Database,
-  ProjectRow,
-  WorkspaceRole,
-} from '../db/types.ts';
+import type { AgentRow, AgentTokenRow, Database, ProjectRow, WorkspaceRole } from '../db/types.ts';
 import { DomainError, validation } from '../errors.ts';
 import {
   agentScopeSchema,
@@ -525,9 +519,7 @@ export async function listAgents(
     ctx.db,
     rows.map((r) => r.id),
   );
-  return rows.map((r) =>
-    agentView(r, scopes.get(r.id) ?? [], catalogScopes.get(r.id) ?? []),
-  );
+  return rows.map((r) => agentView(r, scopes.get(r.id) ?? [], catalogScopes.get(r.id) ?? []));
 }
 
 export async function getAgent(ctx: ServiceContext, id: string): Promise<AgentView> {

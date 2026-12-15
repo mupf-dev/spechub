@@ -238,16 +238,63 @@ tools; `unknownToolHint` covers `approve_catalog*`/`approve_deviation*`.
 
 ## Migration outline
 
-- `0009_catalogs`: `workspace_roles`, workspace settings columns (`catalog_approval_mode`,
+- `0011_catalogs`: `workspace_roles`, workspace settings columns (`catalog_approval_mode`,
   `catalog_required_approvals`, `catalog_chat_decisions`), `catalogs`, `catalog_revisions`,
   `catalog_groups`, `catalog_controls` (unique `(revision_id, control_id)`, tsvector + GIN),
   `catalog_revision_approvals` (override jsonb, via_chat jsonb), `agent_catalog_scopes`,
   `catalog_update_sources`; comment threads gain target `catalog_revision`; `agent_mandates`
   and `chat_decisions` get nullable `project_id` and the catalog target kind; counters.
-- `0010_compliance`: `catalog_subscriptions`, `control_applicability` (deviation columns,
+- `0012_compliance`: `catalog_subscriptions`, `control_applicability` (deviation columns,
   stale, version), `applicability_proposals`, project column `deviation_reminder_days`,
   indexes for the deviation job (`deadline`, `state`).
-- Both migrations are additive; phase 1–6 data stays valid (ADR-17).
+- Both migrations are additive; phase 1–6 data stays valid (ADR-17). The numbers 0009 and
+  0010 went to local accounts and API keys (ADR-25), hence 0011 and 0012.
+
+### Notes from the implementation of M1 (agent A)
+
+- Tables: `workspaces` gained the three settings plus `version` (ETag of
+  `/api/v1/workspace/settings`). `catalog_groups.group_id` / `catalog_controls.control_id`
+  share one ID space per revision (as in OSCAL); siblings are ordered by `position`, nested
+  controls carry the group of their parent. `comment_threads`: `project_id`/`revision_id`
+  nullable, `catalog_revision_id`, check constraint per target. `chat_decisions` and
+  `agent_mandates` gained `workspace_id` (backfilled) and nullable `project_id`; the action
+  `catalog.approve` is only allowed without project. `catalog_update_sources` exists for
+  agent B (`check_interval`, `last_sha256`, `last_status`).
+- Core: `catalog-schemas.ts` (input schemas incl. `catalogEditsSchema`,
+  `catalogDocumentSchema` accepting the `CatalogDocument` of `oscal/types.ts`),
+  `catalog-model.ts` (pure flatten/nest, `applyCatalogEdits`, `diffCatalogContent`),
+  `services/workspace.ts`, `services/catalogs.ts`, `services/catalog-comments.ts`; catalog
+  permissions `canCatalog`/`assertCanCatalog` in `permissions.ts`. The lifecycle functions
+  take `expectedVersion` like the spec functions:
+  `approveCatalogRevision(ctx, key, n, expectedVersion, { override? })`. `importCatalog`
+  should call `createCatalogRevision(ctx, key, { document })` (inside `inTransaction`);
+  `CatalogDocument.extra` is stored as `oscalExtra`, group/control `extra` per item.
+  `getCatalogDocument` returns the nested document of a revision for exports.
+- Rules decided in M1: every human of the workspace reads catalogs; compliance managers do
+  everything else (create, edit any draft, submit, withdraw, approve, reject, comment, resolve
+  any thread, catalog scopes, catalog mandates). `propose` agents create drafts only from
+  edits (with `note`), edit/submit/withdraw their own drafts and comment; `read` agents read.
+  A new draft is always based on the latest approved revision (`basedOn` otherwise →
+  `BASE_OUTDATED`). `remove_group`/`remove_control` refuse non-empty items (`CONFLICT` with a
+  hint to move/remove children or set `withdrawn`). Partial approvals are audited as
+  `catalog.approval_added`, withdrawals as `catalog.revision_withdrawn`, comments as
+  `comment.*` with ids below `CATALOG/<KEY>/r<n>/`.
+- Chat decisions for catalogs: `POST /api/v1/chat-decisions` (agents, body
+  `{ humanUserId|humanEmail, action: 'catalog.approve', target: { catalog, revision },
+payload?: { overrideReason }, quote }`), confirmation/discard through the existing routes
+  (discard: the named human or a workspace admin); mandates `POST /api/v1/mandates`
+  (compliance managers, `{ agentId, expiresInDays|expiresAt }`) and
+  `DELETE /api/v1/mandates/{id}`. Views: `project` is null, `target.catalog` is set.
+- Extra routes: `GET /api/v1/workspace/roles`, `GET /api/v1/catalogs/{catalog}/history`,
+  comments (`GET/POST …/revisions/{n}/comments`, `PATCH …/comments/{id}`,
+  `POST …/comment-threads/{id}/resolve`), `DELETE /api/v1/agents/{id}/catalog-scope?catalog=`.
+  `GET …/revisions/{n}` accepts `approved|latest|<n>` and `content=false`; lifecycle
+  transitions return the revision without content.
+- `GET /me`: humans gain `workspaceRoles`, agents `catalogScopes`; agent views gain
+  `catalogScopes`. Search hits: `project` is nullable, control hits carry `catalog` and
+  `revision`; controls are only searched without a project filter (subscribed controls in a
+  project follow with M2). Domain event `catalog.revision.approved` follows with
+  subscriptions in M2.
 
 ## Test plan
 
@@ -311,8 +358,8 @@ deviation?: { owner, deadline, state? } }] }] }`. Props in `urn:spechub:oscal` b
 
 | Agent               | Scope                                                                                                                                                                                                            | Depends on                                                                                |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| A – backend catalog | M1: migration 0009, workspace roles/settings, catalogs, revisions, edits, diff, approval (solo, chat), comments target, agent catalog scopes, REST for catalogs, audit, search                                   | phase 6 merged, migration 0008 (chat decisions) merged                                    |
-|                     | M2: migration 0010, subscriptions, applicability, proposals, deviations + job, staleness, coverage, SoA (CSV/JSON/Markdown), context bundle section, requirement trace, REST for projects, events                | M1                                                                                        |
+| A – backend catalog | M1: migration 0011, workspace roles/settings, catalogs, revisions, edits, diff, approval (solo, chat), comments target, agent catalog scopes, REST for catalogs, audit, search                                   | phase 6 merged, migration 0008 (chat decisions) merged                                    |
+|                     | M2: migration 0012, subscriptions, applicability, proposals, deviations + job, staleness, coverage, SoA (CSV/JSON/Markdown), context bundle section, requirement trace, REST for projects, events                | M1                                                                                        |
 | B – OSCAL           | `packages/core/src/oscal/` pure parse/render against `CatalogDocument` (starts at once), fixtures + schema tests; then `importCatalog`/`exportCatalog`, SoA OSCAL, update sources, templates (NIST, BSI, AI Act) | contract only for the pure module; A-M1 for wiring; A-M2 for SoA OSCAL                    |
 | C – web UI          | catalog area, workspace admin, project tab "Compliance", trace/bundle/search additions, i18n; works against the contract with UI notes like earlier phases                                                       | A-M1 routes for catalogs, A-M2 routes for projects                                        |
 | D – MCP             | four tools, `request_review` for catalogs, unknown-tool hints, MCP integration tests                                                                                                                             | A-M1 (`get_control`, `propose_catalog_change`), A-M2 (`list_controls`, `propose_mapping`) |

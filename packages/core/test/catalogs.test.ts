@@ -146,7 +146,10 @@ describe('workspace roles and settings', () => {
     await expectCode(createCatalog(ctx(admin), { key: catalogKey(), title: 'X' }), 'FORBIDDEN');
 
     const s = await getWorkspaceSettings(ctx(member));
-    await expectCode(updateWorkspaceSettings(ctx(cm), { catalogApprovalMode: 'solo' }, s.version), 'FORBIDDEN');
+    await expectCode(
+      updateWorkspaceSettings(ctx(cm), { catalogApprovalMode: 'solo' }, s.version),
+      'FORBIDDEN',
+    );
     await expectCode(
       updateWorkspaceSettings(ctx(admin), { catalogChatDecisions: 'delegation' }, s.version),
       'VALIDATION_FAILED',
@@ -160,7 +163,10 @@ describe('workspace roles and settings', () => {
     );
     expect(e2).toHaveLength(1);
     expect(e2[0]).toMatchObject({ action: 'workspace.settings_updated', project_id: null });
-    expect(e2[0]!.after).toMatchObject({ catalogApprovalMode: 'solo', catalogChatDecisions: 'delegation' });
+    expect(e2[0]!.after).toMatchObject({
+      catalogApprovalMode: 'solo',
+      catalogChatDecisions: 'delegation',
+    });
   });
 });
 
@@ -218,7 +224,10 @@ describe('catalogs and revisions', () => {
       [{ op: 'add_control', id: 'A.8.24', groupId: 'A.8', title: 'Duplicate' }],
       r.version,
     );
-    await expect(e).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('A.8.24') });
+    await expect(e).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: expect.stringContaining('A.8.24'),
+    });
     const dupDoc = { ...doc, controls: [{ id: 'A.8.24', title: 'Top-level duplicate' }] };
     await expectCode(createCatalogRevision(ctx(cm), key, { document: dupDoc }), 'CONFLICT');
   });
@@ -276,7 +285,11 @@ describe('catalogs and revisions', () => {
     const byId = Object.fromEntries(d.controls.map((c) => [c.id, c]));
     expect(byId['A.8.24']).toMatchObject({ change: 'changed', fields: ['statement'] });
     expect(byId['A.8.24']!.before!.statement).toBe('Rules for cryptography.');
-    expect(byId['A.8.27']).toMatchObject({ change: 'renamed', previousId: 'A.8.25', fields: ['title'] });
+    expect(byId['A.8.27']).toMatchObject({
+      change: 'renamed',
+      previousId: 'A.8.25',
+      fields: ['title'],
+    });
     expect(byId['A.8.25.1']).toMatchObject({ change: 'removed' });
     expect(byId['A.8.26']).toMatchObject({ change: 'added' });
     // The approved revision is unchanged.
@@ -410,7 +423,9 @@ describe('agents (REQ-2.2, REQ-2.11, REQ-2.16)', () => {
     await expectCode(getCatalog(ctx(none), key), 'FORBIDDEN');
     expect(await listCatalogs(ctx(none))).toEqual([]);
     expect((await listCatalogs(ctx(reader))).map((c) => c.key)).toEqual([key]);
-    expect((await getControl(ctx(reader), key, 'A.8.24')).control.title).toBe('Use of cryptography');
+    expect((await getControl(ctx(reader), key, 'A.8.24')).control.title).toBe(
+      'Use of cryptography',
+    );
     await expectCode(getCatalog(ctx(reader), other), 'FORBIDDEN');
     const edits = [{ op: 'update_control' as const, id: 'A.8.24', title: 'Crypto' }];
     await expectCode(proposeCatalogChange(ctx(reader), key, { edits }), 'SCOPE_INSUFFICIENT');
@@ -420,7 +435,10 @@ describe('agents (REQ-2.2, REQ-2.11, REQ-2.16)', () => {
       addCatalogComment(ctx(reader), key, 1, { anchor: { kind: 'catalog' }, body: 'Hi' }),
       'SCOPE_INSUFFICIENT',
     );
-    await expectCode(setAgentCatalogScope(ctx(member), reader.agentId, key, 'propose'), 'FORBIDDEN');
+    await expectCode(
+      setAgentCatalogScope(ctx(member), reader.agentId, key, 'propose'),
+      'FORBIDDEN',
+    );
     // All-catalogs scope.
     const all = await catalogAgent('read', null);
     expect((await listCatalogs(ctx(all))).map((c) => c.key)).toEqual(
@@ -460,7 +478,11 @@ describe('agents (REQ-2.2, REQ-2.11, REQ-2.16)', () => {
       'Rules for cryptography.',
     );
     const r2 = await getCatalogRevision(ctx(bot), key, 2);
-    expect(r2).toMatchObject({ status: 'draft', authorKind: 'agent', note: 'Align with 2026 edition' });
+    expect(r2).toMatchObject({
+      status: 'draft',
+      authorKind: 'agent',
+      note: 'Align with 2026 edition',
+    });
     // The agent submits (request review) its own draft; edits of other drafts are refused.
     const sub = await submitCatalogRevision(ctx(bot), key, 2, r2.version);
     expect(sub.status).toBe('in_review');
@@ -471,7 +493,11 @@ describe('agents (REQ-2.2, REQ-2.11, REQ-2.16)', () => {
     );
     const hist = await getCatalogHistory(ctx(cm), key);
     expect(hist.map((h) => h.action)).toEqual(
-      expect.arrayContaining(['catalog.created', 'catalog.revision_created', 'catalog.revision_approved']),
+      expect.arrayContaining([
+        'catalog.created',
+        'catalog.revision_created',
+        'catalog.revision_approved',
+      ]),
     );
     await expectCode(getCatalogHistory(ctx(member), key), 'FORBIDDEN');
   });
@@ -526,7 +552,10 @@ describe('chat decisions for catalogs (REQ-2.15)', () => {
       quote: 'Freigeben, passt so.',
     };
     await expectCode(recordCatalogChatDecision(ctx(bot), input), 'FORBIDDEN');
-    await expectCode(grantCatalogMandate(ctx(member), { agentId: bot.agentId, expiresInDays: 7 }), 'FORBIDDEN');
+    await expectCode(
+      grantCatalogMandate(ctx(member), { agentId: bot.agentId, expiresInDays: 7 }),
+      'FORBIDDEN',
+    );
     const m = await grantCatalogMandate(ctx(cm), { agentId: bot.agentId, expiresInDays: 7 });
     expect(m).toMatchObject({ project: null, actions: ['catalog.approve'], status: 'active' });
     const { entries } = await auditOf(() => recordCatalogChatDecision(ctx(bot), input));
@@ -552,14 +581,22 @@ describe('search', () => {
     const key = catalogKey();
     await createCatalog(ctx(cm), { key, title: 'Search' });
     await createCatalogRevision(ctx(cm), key, {
-      document: { controls: [{ id: 'S-1', title: 'Searchable', statement: `About ${word} things` }] },
+      document: {
+        controls: [{ id: 'S-1', title: 'Searchable', statement: `About ${word} things` }],
+      },
     });
     expect(await search(ctx(member), null, word)).toEqual([]);
     await submitCatalogRevision(ctx(cm), key, 1, 1);
     await approveCatalogRevision(ctx(cm2), key, 1, 2);
     const hits = await search(ctx(member), null, word);
     expect(hits).toEqual([
-      expect.objectContaining({ type: 'control', key: 'S-1', catalog: key, revision: 1, project: null }),
+      expect.objectContaining({
+        type: 'control',
+        key: 'S-1',
+        catalog: key,
+        revision: 1,
+        project: null,
+      }),
     ]);
     const none = await catalogAgent(null, null);
     expect(await search(ctx(none), null, word)).toEqual([]);

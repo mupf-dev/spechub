@@ -89,9 +89,9 @@ migration 0008 (chat decisions) merged.
 
 | Task   | Title                                                                                                              | Requirements                        | Depends on            | Status |
 | ------ | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------- | --------------------- | ------ |
-| T-7.1  | Migration 0009, workspace roles and settings, catalog model, revisions, edits, diff, comments on catalog revisions | REQ-2.1, REQ-2.2                    | –                     | Todo   |
+| T-7.1  | Migration 0011, workspace roles and settings, catalog model, revisions, edits, diff, comments on catalog revisions | REQ-2.1, REQ-2.2                    | –                     | Todo   |
 | T-7.2  | Catalog approval: team/solo with override, chat decisions and catalog mandates, agent catalog scopes               | REQ-2.2, REQ-2.14, REQ-2.15         | T-7.1                 | Todo   |
-| T-7.3  | Migration 0010, subscriptions, applicability (scope, requirement mapping), mapping proposals, bidirectional trace  | REQ-2.3, REQ-2.4, REQ-2.12          | T-7.1                 | Todo   |
+| T-7.3  | Migration 0012, subscriptions, applicability (scope, requirement mapping), mapping proposals, bidirectional trace  | REQ-2.3, REQ-2.4, REQ-2.12          | T-7.1                 | Todo   |
 | T-7.4  | Deviations: fields, human approval, daily reminder/overdue job, events                                             | REQ-2.13, REQ-2.15                  | T-7.3                 | Todo   |
 | T-7.5  | Staleness on subscription upgrade and on spec approvals that change mapped requirements                            | REQ-2.6                             | T-7.3                 | Todo   |
 | T-7.6  | Compliance coverage view, statement of applicability (CSV, JSON, Markdown)                                         | REQ-2.5, REQ-2.13                   | T-7.4                 | Todo   |

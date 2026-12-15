@@ -40,7 +40,12 @@ import type {
 } from '../db/types.ts';
 import { DomainError, validation } from '../errors.ts';
 import { approvalOverrideSchema } from '../schemas.ts';
-import { assertCanCatalog, canCatalog, type CatalogPermission, type CatalogStanding } from '../permissions.ts';
+import {
+  assertCanCatalog,
+  canCatalog,
+  type CatalogPermission,
+  type CatalogStanding,
+} from '../permissions.ts';
 import { toAuditEntryView, type AuditEntryView } from './audit-log.ts';
 import { iso, isUniqueViolation, parseInput } from './input.ts';
 import {
@@ -197,7 +202,8 @@ export async function catalogStanding(
   actor: Actor,
   catalogId: string | null,
 ): Promise<CatalogStanding> {
-  if (actor.kind === 'human') return { complianceManager: await isComplianceManager(db, actor.userId) };
+  if (actor.kind === 'human')
+    return { complianceManager: await isComplianceManager(db, actor.userId) };
   return { agentScope: await agentCatalogScopeOf(db, actor.agentId, catalogId) };
 }
 
@@ -323,7 +329,10 @@ export async function selectCatalogRevision(
   return loadCatalogRevision(db, catalog, approved);
 }
 
-export async function loadCatalogContent(db: Exec, rev: CatalogRevisionRow): Promise<CatalogContent> {
+export async function loadCatalogContent(
+  db: Exec,
+  rev: CatalogRevisionRow,
+): Promise<CatalogContent> {
   const [groups, controls] = await Promise.all([
     db.selectFrom('catalog_groups').selectAll().where('revision_id', '=', rev.id).execute(),
     db
@@ -611,7 +620,10 @@ export async function buildCatalogRevisionView(
   };
 }
 
-async function updateSourceOf(db: Exec, catalogId: string): Promise<CatalogUpdateSourceView | null> {
+async function updateSourceOf(
+  db: Exec,
+  catalogId: string,
+): Promise<CatalogUpdateSourceView | null> {
   const s = await db
     .selectFrom('catalog_update_sources')
     .selectAll()
@@ -756,7 +768,10 @@ const authorColumns = (a: Actor) => ({
 // Catalogs
 
 /** Compliance managers create a catalog (without revision; add one or import content). */
-export async function createCatalog(ctx: ServiceContext, input: CatalogInput): Promise<CatalogView> {
+export async function createCatalog(
+  ctx: ServiceContext,
+  input: CatalogInput,
+): Promise<CatalogView> {
   const data = parseInput(createCatalogSchema, input);
   return inTransaction(ctx.db, async (trx) => {
     const tctx = { ...ctx, db: trx };
@@ -980,9 +995,14 @@ export async function createCatalogRevision(
       .returningAll()
       .executeTakeFirstOrThrow();
     await writeCatalogContent(trx, row.id, null, content);
-    const view = await buildCatalogRevisionView(trx, { ...catalog, revision_counter: number }, row, {
-      content: false,
-    });
+    const view = await buildCatalogRevisionView(
+      trx,
+      { ...catalog, revision_counter: number },
+      row,
+      {
+        content: false,
+      },
+    );
     const { groups: _g, controls: _c, ...summary } = view;
     await appendAudit(trx, ctx.actor, {
       projectId: null,
@@ -1110,7 +1130,10 @@ export async function submitCatalogRevision(
       .where('id', '=', w.rev.id)
       .returningAll()
       .executeTakeFirstOrThrow();
-    await w.trx.deleteFrom('catalog_revision_approvals').where('revision_id', '=', w.rev.id).execute();
+    await w.trx
+      .deleteFrom('catalog_revision_approvals')
+      .where('revision_id', '=', w.rev.id)
+      .execute();
     await auditCatalogRevision(
       ctx,
       w,
@@ -1139,7 +1162,10 @@ export async function withdrawCatalogRevision(
       .where('id', '=', w.rev.id)
       .returningAll()
       .executeTakeFirstOrThrow();
-    await w.trx.deleteFrom('catalog_revision_approvals').where('revision_id', '=', w.rev.id).execute();
+    await w.trx
+      .deleteFrom('catalog_revision_approvals')
+      .where('revision_id', '=', w.rev.id)
+      .execute();
     await auditCatalogRevision(
       ctx,
       w,
@@ -1402,12 +1428,12 @@ export async function getControl(
   const groups = new Map(content.groups.map((g) => [g.id, g]));
   const controls = new Map(content.controls.map((x) => [x.id, x]));
   const groupPath: { id: string; title: string }[] = [];
-  for (let g = control.groupId ? groups.get(control.groupId) : undefined; g; ) {
+  for (let g = control.groupId ? groups.get(control.groupId) : undefined; g;) {
     groupPath.unshift({ id: g.id, title: g.title });
     g = g.parentId ? groups.get(g.parentId) : undefined;
   }
   const parents: ControlView['parents'] = [];
-  for (let p = control.parentControlId ? controls.get(control.parentControlId) : undefined; p; ) {
+  for (let p = control.parentControlId ? controls.get(control.parentControlId) : undefined; p;) {
     parents.unshift({ id: p.id, label: p.label, title: p.title });
     p = p.parentControlId ? controls.get(p.parentControlId) : undefined;
   }
@@ -1434,14 +1460,21 @@ export async function getCatalogDocument(
 ) {
   const { catalog } = await catalogFor(ctx, key, 'catalog.read');
   const r = await selectCatalogRevision(ctx.db, catalog, revision);
-  return { catalog, revision: r, document: catalogContentToDocument(await loadCatalogContent(ctx.db, r)) };
+  return {
+    catalog,
+    revision: r,
+    document: catalogContentToDocument(await loadCatalogContent(ctx.db, r)),
+  };
 }
 
 /**
  * Audit history of a catalog (catalog, revisions, comments), oldest first. Compliance managers
  * and workspace admins.
  */
-export async function getCatalogHistory(ctx: ServiceContext, key: string): Promise<AuditEntryView[]> {
+export async function getCatalogHistory(
+  ctx: ServiceContext,
+  key: string,
+): Promise<AuditEntryView[]> {
   const { catalog, standing } = await catalogFor(ctx, key, 'catalog.read');
   const admin = ctx.actor.kind === 'human' && ctx.actor.isWorkspaceAdmin;
   if (!standing.complianceManager && !admin) {

@@ -81,7 +81,8 @@ export function duplicateIdError(id: string, existing: 'group' | 'control'): Dom
   );
 }
 
-const nn = (v: string | null | undefined): string | null => (v === undefined || v === '' ? null : v);
+const nn = (v: string | null | undefined): string | null =>
+  v === undefined || v === '' ? null : v;
 const extraOf = (v: unknown): unknown => (v === undefined ? null : v);
 
 /** Nested document → flat content. Duplicate IDs are rejected with CONFLICT. */
@@ -512,7 +513,12 @@ export function diffCatalogContent(a: CatalogContent, b: CatalogContent): Catalo
     const prev = ga.get(g.id);
     if (!prev) groups.push({ id: g.id, change: 'added', before: null, after: groupFields(g) });
     else if (JSON.stringify(groupFields(prev)) !== JSON.stringify(groupFields(g))) {
-      groups.push({ id: g.id, change: 'changed', before: groupFields(prev), after: groupFields(g) });
+      groups.push({
+        id: g.id,
+        change: 'changed',
+        before: groupFields(prev),
+        after: groupFields(g),
+      });
     }
   }
   for (const g of oa.groups) {

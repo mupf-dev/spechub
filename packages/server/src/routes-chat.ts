@@ -146,8 +146,7 @@ export function registerChatDecisionRoutes(
         response: { 201: chatDecisionView },
       },
     },
-    async (req, reply) =>
-      reply.code(201).send(await recordCatalogChatDecision(ctx(req), req.body)),
+    async (req, reply) => reply.code(201).send(await recordCatalogChatDecision(ctx(req), req.body)),
   );
   r.get(
     '/api/v1/chat-decisions',

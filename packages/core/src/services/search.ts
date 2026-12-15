@@ -6,13 +6,7 @@ import { agentCatalogScopeOf } from './catalogs.ts';
 import { workspaceIdOf } from './workspace.ts';
 
 export type SearchType =
-  | 'spec'
-  | 'decision'
-  | 'requirement'
-  | 'task'
-  | 'criterion'
-  | 'plan'
-  | 'control';
+  'spec' | 'decision' | 'requirement' | 'task' | 'criterion' | 'plan' | 'control';
 
 /**
  * One search result. `snippet` is HTML: all text escaped, matched terms wrapped in

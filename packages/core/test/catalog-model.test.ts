@@ -62,7 +62,10 @@ describe('flatten / document', () => {
 
   it('rejects duplicate IDs across groups and controls (AC-2.1.1)', () => {
     expect(() =>
-      flattenCatalogDocument({ groups: [{ id: 'X', title: 'g' }], controls: [{ id: 'X', title: 'c' }] }),
+      flattenCatalogDocument({
+        groups: [{ id: 'X', title: 'g' }],
+        controls: [{ id: 'X', title: 'c' }],
+      }),
     ).toThrow(expect.objectContaining({ code: 'CONFLICT', message: expect.stringContaining('X') }));
   });
 });
@@ -118,7 +121,10 @@ describe('catalogEditsSchema and applyCatalogEdits', () => {
     fail([{ op: 'remove_group', id: 'GC.1' }], 'CONFLICT');
     fail([{ op: 'remove_control', id: 'GC.1.2' }], 'CONFLICT');
     fail([{ op: 'move_control', id: 'GC.1.2', parentControlId: 'GC.1.2.1' }], 'VALIDATION_FAILED');
-    fail([{ op: 'move_control', id: 'GC.1.1', groupId: 'GC.1', before: 'TOP' }], 'VALIDATION_FAILED');
+    fail(
+      [{ op: 'move_control', id: 'GC.1.1', groupId: 'GC.1', before: 'TOP' }],
+      'VALIDATION_FAILED',
+    );
   });
 });
 
@@ -129,7 +135,14 @@ describe('diffCatalogContent', () => {
       a,
       edits([
         { op: 'remove_control', id: 'GC.1.1' },
-        { op: 'add_control', id: 'GC.1.9', groupId: 'GC.1', title: 'One', statement: 'S1', altId: 'u1' },
+        {
+          op: 'add_control',
+          id: 'GC.1.9',
+          groupId: 'GC.1',
+          title: 'One',
+          statement: 'S1',
+          altId: 'u1',
+        },
         { op: 'update_control', id: 'TOP', withdrawn: true },
         { op: 'remove_control', id: 'GC.1.2.1' },
         { op: 'add_control', id: 'NEW', title: 'New' },
@@ -150,14 +163,23 @@ describe('diffCatalogContent', () => {
       after: { withdrawn: true },
     });
     expect(d.groups).toEqual([
-      expect.objectContaining({ id: 'GC', change: 'changed', after: expect.objectContaining({ title: 'Governance 2' }) }),
+      expect.objectContaining({
+        id: 'GC',
+        change: 'changed',
+        after: expect.objectContaining({ title: 'Governance 2' }),
+      }),
     ]);
     expect(diffCatalogContent(a, a)).toMatchObject({ groups: [], controls: [] });
   });
 });
 
 describe('catalog permission matrix', () => {
-  const human: HumanActor = { kind: 'human', userId: 'u', displayName: 'H', isWorkspaceAdmin: true };
+  const human: HumanActor = {
+    kind: 'human',
+    userId: 'u',
+    displayName: 'H',
+    isWorkspaceAdmin: true,
+  };
   const agent: AgentActor = { kind: 'agent', agentId: 'a', tokenId: 't', displayName: 'A' };
   const perms: CatalogPermission[] = [
     'catalog.read',

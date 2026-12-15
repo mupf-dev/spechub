@@ -25,11 +25,7 @@ import {
   MAX_MANDATE_DAYS,
   recordChatDecisionSchema,
 } from '../schemas.ts';
-import {
-  approveCatalogRevision,
-  catalogStanding,
-  loadCatalogRevision,
-} from './catalogs.ts';
+import { approveCatalogRevision, catalogStanding, loadCatalogRevision } from './catalogs.ts';
 import { resolveThread } from './comments.ts';
 import { acceptDecision, parseDecisionKey, rejectDecision } from './decisions.ts';
 import { iso, parseInput } from './input.ts';

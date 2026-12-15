@@ -645,8 +645,7 @@ export function registerCatalogRoutes(
         response: { 200: catalogDiff },
       },
     },
-    async (req) =>
-      diffCatalogRevisions(ctx(req), req.params.catalog, req.query.from, req.query.to),
+    async (req) => diffCatalogRevisions(ctx(req), req.params.catalog, req.query.from, req.query.to),
   );
   r.get(
     `${C}/controls/:control`,
@@ -768,7 +767,8 @@ export function registerCatalogRoutes(
     {
       schema: {
         tags: ['agents'],
-        summary: 'Remove the catalog scope of an agent (?catalog=KEY; absent = the all-catalogs scope)',
+        summary:
+          'Remove the catalog scope of an agent (?catalog=KEY; absent = the all-catalogs scope)',
         params: agentParams,
         querystring: z.object({ catalog: z.string().min(1).max(64).optional() }),
         response: { 200: agentCatalogScopeChange },
