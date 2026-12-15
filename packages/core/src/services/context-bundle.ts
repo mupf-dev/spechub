@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import type { ServiceContext } from '../context.ts';
 import { PRIORITY_LABEL } from '../model.ts';
 import { contextTargetSchema } from '../schemas.ts';
+import { controlsSectionFor } from './compliance.ts';
 import { getDecision, listDecisions, type DecisionView } from './decisions.ts';
 import { listExternalRefs, type ExternalRefView } from './external-refs.ts';
 import { parseInput } from './input.ts';
@@ -24,6 +25,11 @@ export type ContextBundleMeta = {
   approvedAt: string | null;
   stale: boolean;
   generatedAt: string;
+  /**
+   * Controls in the `## Controls` section as `<CATALOG>/<controlId>` (phase 7); the section
+   * and this list exist only when the project subscribes to a catalog.
+   */
+  controls: string[];
 };
 
 export type ContextBundle = { markdown: string; meta: ContextBundleMeta };
@@ -113,6 +119,9 @@ async function taskBundle(
   ];
   const deps = await Promise.all(task.dependsOn.map((k) => getTask(ctx, projectKey, k)));
 
+  const controls = await controlsSectionFor(ctx, projectKey, [
+    ...new Set([...task.requirements, ...task.criteria.map(reqOfCriterion)]),
+  ]);
   const header = headerLines(task.key, spec, projectKey, generatedAt);
   if (task.stale) header.push(staleLine(task, spec.revision.number));
   const md = [
@@ -123,6 +132,7 @@ async function taskBundle(
     ...criteriaSection([...groups.values()]),
     ...specSections(spec),
     ...decisionSection(decisions),
+    ...controls.lines,
     ...questionSection(questions),
     ...referenceSection(refs),
   ];
@@ -134,6 +144,7 @@ async function taskBundle(
       approvedAt: spec.revision.approvedAt,
       stale: task.stale,
       generatedAt,
+      controls: controls.keys,
     },
   };
 }
@@ -165,6 +176,11 @@ async function specBundle(
   );
   const questions = await listQuestions(ctx, projectKey, { spec: spec.key, status: 'answered' });
   const refs = await listExternalRefs(ctx, projectKey, { spec: spec.key });
+  const controls = await controlsSectionFor(
+    ctx,
+    projectKey,
+    spec.content.requirements.map((r) => r.key),
+  );
 
   const md = [
     ...headerLines(spec.key, spec, projectKey, generatedAt),
@@ -173,6 +189,7 @@ async function specBundle(
     ...criteriaSection(groups),
     ...specSections(spec),
     ...decisionSection(decisions),
+    ...controls.lines,
     ...questionSection(questions),
     ...referenceSection(refs),
   ];
@@ -184,6 +201,7 @@ async function specBundle(
       approvedAt: spec.revision.approvedAt,
       stale: false,
       generatedAt,
+      controls: controls.keys,
     },
   };
 }

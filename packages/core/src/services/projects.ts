@@ -2,7 +2,12 @@ import type { z } from 'zod';
 import type { ProjectRole } from '../actor.ts';
 import { appendAudit } from '../audit.ts';
 import { checkVersion, membershipOf, projectFor, type ServiceContext } from '../context.ts';
-import type { ApprovalMode, ChatDecisionsMode, ProjectRow } from '../db/types.ts';
+import type {
+  ApprovalMode,
+  ChatDecisionsMode,
+  DeviationApproval,
+  ProjectRow,
+} from '../db/types.ts';
 import { DomainError, validation } from '../errors.ts';
 import { createProjectSchema, roleSchema, updateProjectSchema } from '../schemas.ts';
 import { isUniqueViolation, parseInput } from './input.ts';
@@ -20,6 +25,10 @@ export type ProjectView = {
    * (recorded as pending, the human confirms) or `delegation` (solo mode only, with mandate).
    */
   chatDecisions: ChatDecisionsMode;
+  /** Who approves compliance deviations (ADR-23). */
+  deviationApproval: DeviationApproval;
+  /** Days before a deviation deadline when `compliance.deviation_due` is emitted. */
+  deviationReminderDays: number;
   version: number;
   createdAt: string;
   myRole: ProjectRole | null;
@@ -41,6 +50,8 @@ function toView(p: ProjectRow, myRole: ProjectRole | null): ProjectView {
     authorMayApprove: p.author_may_approve,
     approvalMode: p.approval_mode,
     chatDecisions: p.chat_decisions,
+    deviationApproval: p.deviation_approval,
+    deviationReminderDays: p.deviation_reminder_days,
     version: p.version,
     createdAt: p.created_at.toISOString(),
     myRole,
@@ -215,6 +226,12 @@ export async function updateProject(
         ...(data.authorMayApprove !== undefined && { author_may_approve: data.authorMayApprove }),
         ...(data.approvalMode !== undefined && { approval_mode: data.approvalMode }),
         ...(data.chatDecisions !== undefined && { chat_decisions: data.chatDecisions }),
+        ...(data.deviationApproval !== undefined && {
+          deviation_approval: data.deviationApproval,
+        }),
+        ...(data.deviationReminderDays !== undefined && {
+          deviation_reminder_days: data.deviationReminderDays,
+        }),
         version: before.version + 1,
       })
       .where('id', '=', before.id)

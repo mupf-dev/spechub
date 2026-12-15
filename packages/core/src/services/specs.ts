@@ -35,6 +35,7 @@ import {
 import { iso, isUniqueViolation, parseInput } from './input.ts';
 import { applySpecEdits } from './spec-edits.ts';
 import { markStaleOnApproval } from './plans.ts';
+import { markApplicabilityStaleOnApproval } from './compliance.ts';
 import {
   approvalBlockedError,
   approvalBlockers,
@@ -1127,6 +1128,15 @@ export async function approveRevision(
     // one `plan.marked_stale` entry per affected plan after the approval entry.
     if (complete) {
       await markStaleOnApproval(w.trx, actor, ctx.requestId, w.project, w.spec, updated.number);
+      await markApplicabilityStaleOnApproval(
+        w.trx,
+        actor,
+        ctx.requestId,
+        w.project,
+        w.spec,
+        superseded,
+        updated.number,
+      );
     }
     return buildView(w.trx, w.spec, updated);
   });

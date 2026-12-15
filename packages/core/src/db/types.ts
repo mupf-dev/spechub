@@ -15,7 +15,12 @@ export type ApprovalMode = 'team' | 'solo';
 /** Decisions taken in a chat with an agent (REQ-1.29, ADR-21). */
 export type ChatDecisionsMode = 'off' | 'confirm' | 'delegation';
 export type ChatDecisionAction =
-  'approve_revision' | 'accept_decision' | 'reject_decision' | 'resolve_thread' | 'answer_question';
+  | 'approve_revision'
+  | 'accept_decision'
+  | 'reject_decision'
+  | 'resolve_thread'
+  | 'answer_question'
+  | 'deviation.approve';
 export type ChatDecisionStatus = 'pending' | 'confirmed' | 'discarded' | 'applied';
 /** Workspace-level chat decision actions (catalogs, REQ-2.15); stored without project. */
 export type CatalogChatDecisionAction = 'catalog.approve';
@@ -37,6 +42,8 @@ export type ChatDecisionTargetJson = {
   thread?: string;
   question?: string;
   catalog?: string;
+  /** `deviation.approve`: control ID in `catalog`. */
+  control?: string;
 };
 export type ChatDecisionPayloadJson = {
   overrideReason?: string;
@@ -117,6 +124,10 @@ export interface ProjectsTable {
   author_may_approve: Generated<boolean>;
   approval_mode: Generated<ApprovalMode>;
   chat_decisions: Generated<ChatDecisionsMode>;
+  /** Who approves deviations (ADR-23). */
+  deviation_approval: Generated<DeviationApproval>;
+  /** Days before the deadline when `compliance.deviation_due` is emitted. */
+  deviation_reminder_days: Generated<number>;
   version: Generated<number>;
   created_at: Timestamp;
   archived_at: NullableTimestamp;
@@ -709,6 +720,125 @@ export interface CatalogUpdateSourcesTable {
   updated_at: Timestamp;
 }
 
+// Phase 7, milestone 2: subscriptions and applicability (REQ-2.3–2.6, REQ-2.12, REQ-2.13)
+
+export type DeviationApproval = 'maintainer' | 'compliance_manager' | 'both';
+export type ApplicabilityStatus = 'applicable' | 'not_applicable' | 'deviation';
+export type ApplicabilityScope = 'requirements' | 'project';
+export type DeviationState = 'proposed' | 'approved' | 'overdue' | 'closed';
+export type SubscriptionSelectionJson = { all: true } | { groups: string[]; controls: string[] };
+
+/** One approval of a deviation (ADR-23); `roles` = the roles it counts for. */
+export type DeviationApprovalJson = {
+  userId: string;
+  label: string;
+  roles: ('maintainer' | 'compliance_manager' | 'owner')[];
+  at: string;
+  viaChat?: ChatOriginJson | null;
+};
+
+export type ControlDiffFieldsJson = {
+  label: string | null;
+  title: string;
+  statement: string;
+  guidance: string;
+  withdrawn: boolean;
+};
+
+/**
+ * Why an applicability row is stale (REQ-2.6, ADR-15): its control changed in a subscription
+ * upgrade, or a mapped requirement changed or vanished in a spec approval.
+ */
+export type ApplicabilityStaleChangeJson =
+  | {
+      kind: 'control';
+      control: string;
+      /** `renamed`: matched by alt-identifier; the row moved to the new ID. */
+      change: 'changed' | 'removed' | 'renamed';
+      previousId: string | null;
+      fromRevision: number;
+      toRevision: number;
+      before: ControlDiffFieldsJson | null;
+      after: ControlDiffFieldsJson | null;
+    }
+  | {
+      kind: 'requirement';
+      requirement: string;
+      change: 'changed' | 'removed';
+      fromRevision: number;
+      toRevision: number;
+      before: { text: string; priority?: Priority } | null;
+      after: { text: string; priority?: Priority } | null;
+    };
+
+export interface CatalogSubscriptionsTable {
+  id: Generated<string>;
+  project_id: string;
+  catalog_id: string;
+  revision_id: string;
+  selection: ColumnType<SubscriptionSelectionJson, string | undefined, string>;
+  version: Generated<number>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface ControlApplicabilityTable {
+  id: Generated<string>;
+  project_id: string;
+  catalog_id: string;
+  control_id: string;
+  status: ApplicabilityStatus;
+  scope: ApplicabilityScope | null;
+  requirements: ColumnType<string[], string[] | undefined, string[]>;
+  justification: Generated<string>;
+  decision: string | null;
+  deviation_owner: string | null;
+  deviation_deadline: ColumnType<string | null, string | null | undefined, string | null>;
+  follow_up_task: string | null;
+  deviation_state: DeviationState | null;
+  deviation_approvals: ColumnType<DeviationApprovalJson[], string | undefined, string>;
+  approved_by: ColumnType<string[], string[] | undefined, string[]>;
+  approved_at: NullableTimestamp;
+  reminded_at: NullableTimestamp;
+  stale: Generated<boolean>;
+  stale_since: NullableTimestamp;
+  stale_changes: ColumnType<ApplicabilityStaleChangeJson[], string | undefined, string>;
+  archived_at: NullableTimestamp;
+  updated_by_label: string;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+  version: Generated<number>;
+}
+
+/** Proposed applicability (`ApplicabilityInput`, stored as given after validation). */
+export type ApplicabilityInputJson = {
+  status: ApplicabilityStatus;
+  scope?: ApplicabilityScope | null;
+  requirements?: string[];
+  justification?: string;
+  decision?: string | null;
+  deviation?: { owner: string; deadline: string; followUpTask?: string | null } | null;
+};
+
+export interface ApplicabilityProposalsTable {
+  id: Generated<string>;
+  project_id: string;
+  catalog_id: string;
+  control_id: string;
+  proposed: ColumnType<ApplicabilityInputJson, string, string>;
+  note: Generated<string>;
+  state: Generated<'open' | 'accepted' | 'rejected'>;
+  proposed_by_kind: 'human' | 'agent';
+  proposed_by_user_id: string | null;
+  proposed_by_agent_id: string | null;
+  proposed_by_label: string;
+  created_at: Timestamp;
+  decided_at: NullableTimestamp;
+  decided_by_label: string | null;
+  reason: string | null;
+  version: Generated<number>;
+}
+
 export interface Database {
   workspaces: WorkspacesTable;
   users: UsersTable;
@@ -754,6 +884,9 @@ export interface Database {
   catalog_revision_approvals: CatalogRevisionApprovalsTable;
   agent_catalog_scopes: AgentCatalogScopesTable;
   catalog_update_sources: CatalogUpdateSourcesTable;
+  catalog_subscriptions: CatalogSubscriptionsTable;
+  control_applicability: ControlApplicabilityTable;
+  applicability_proposals: ApplicabilityProposalsTable;
 }
 
 export type ProjectRow = Selectable<ProjectsTable>;
@@ -784,3 +917,6 @@ export type CatalogRevisionRow = Selectable<CatalogRevisionsTable>;
 export type CatalogGroupRow = Selectable<CatalogGroupsTable>;
 export type CatalogControlRow = Selectable<CatalogControlsTable>;
 export type CatalogUpdateSourceRow = Selectable<CatalogUpdateSourcesTable>;
+export type CatalogSubscriptionRow = Selectable<CatalogSubscriptionsTable>;
+export type ControlApplicabilityRow = Selectable<ControlApplicabilityTable>;
+export type ApplicabilityProposalRow = Selectable<ApplicabilityProposalsTable>;

@@ -46,7 +46,9 @@ import {
   type CatalogPermission,
   type CatalogStanding,
 } from '../permissions.ts';
+import { emitProjectEvent } from '../integrations/events.ts';
 import { toAuditEntryView, type AuditEntryView } from './audit-log.ts';
+import { getProjectControl, subscribedProjects, type ProjectControlInfo } from './compliance.ts';
 import { iso, isUniqueViolation, parseInput } from './input.ts';
 import {
   effectiveCatalogRequiredApprovals,
@@ -152,6 +154,8 @@ export type ControlView = {
   parents: { id: string; label: string | null; title: string }[];
   /** IDs of the direct sub-controls. */
   children: string[];
+  /** Only with `project`: the control in that project. */
+  project?: ProjectControlInfo;
 };
 
 export type AgentCatalogScopeView = { catalog: string | null; scope: AgentScope };
@@ -1384,6 +1388,22 @@ export async function approveCatalogRevision(
         ...(override && { override }),
       },
     );
+    // "Upgrade available" for every subscribed project; subscriptions stay pinned (AC-2.3.1).
+    if (complete) {
+      for (const p of await subscribedProjects(w.trx, w.catalog.id)) {
+        await emitProjectEvent(w.trx, actor, {
+          projectId: p.projectId,
+          projectKey: p.projectKey,
+          type: 'catalog.revision.approved',
+          data: {
+            catalog: key,
+            revision: n,
+            supersededRevision: superseded,
+            subscribedRevision: p.revision,
+          },
+        });
+      }
+    }
     return buildCatalogRevisionView(w.trx, w.catalog, updated, { content: false, workspace: ws });
   });
 }
@@ -1401,15 +1421,46 @@ export async function diffCatalogRevisions(
   return { catalog: key, from, to, ...diffCatalogContent(a, b) };
 }
 
-/** One control with its catalog revision, source and licence (default: latest approved). */
+/**
+ * One control with its catalog revision, source and licence (default: latest approved). With
+ * `project`: the subscribed revision by default, plus the project's applicability, coverage,
+ * mapped requirements and open proposals (AC-2.4.2); subscribed controls need only the project
+ * scope.
+ */
 export async function getControl(
   ctx: ServiceContext,
   key: string,
   controlId: string,
-  opts: { revision?: CatalogRevisionSelector | undefined } = {},
+  opts: { revision?: CatalogRevisionSelector | undefined; project?: string | undefined } = {},
 ): Promise<ControlView> {
+  if (opts.project !== undefined) {
+    return getProjectControl(ctx, opts.project, key, controlId, opts.revision, (rev) =>
+      controlOf(ctx, key, controlId, rev),
+    );
+  }
   const { catalog } = await catalogFor(ctx, key, 'catalog.read');
-  const r = await selectCatalogRevision(ctx.db, catalog, opts.revision ?? 'approved');
+  return readControl(ctx, catalog, key, controlId, opts.revision ?? 'approved');
+}
+
+/** Reads a control without a permission check (callers checked catalog or project access). */
+async function controlOf(
+  ctx: ServiceContext,
+  key: string,
+  controlId: string,
+  revision: CatalogRevisionSelector,
+): Promise<ControlView> {
+  const ws = await workspaceIdOf(ctx.db, ctx.actor);
+  return readControl(ctx, await loadCatalogRow(ctx.db, ws, key), key, controlId, revision);
+}
+
+async function readControl(
+  ctx: ServiceContext,
+  catalog: CatalogRow,
+  key: string,
+  controlId: string,
+  revision: CatalogRevisionSelector,
+): Promise<ControlView> {
+  const r = await selectCatalogRevision(ctx.db, catalog, revision);
   const row = await ctx.db
     .selectFrom('catalog_controls')
     .select('control_id')

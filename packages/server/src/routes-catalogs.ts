@@ -49,6 +49,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { auditEntryView, pageOf } from './responses.ts';
+import { projectControlInfo } from './routes-compliance.ts';
 import { ifMatch } from './routes.ts';
 
 /** Compliance catalogs at workspace level (SPEC-2, docs/contracts/phase7.md, milestone 1). */
@@ -243,6 +244,9 @@ export const controlView = o({
   groups: z.array(o({ id: z.string(), title: z.string() })),
   parents: z.array(o({ id: z.string(), label: z.string().nullable(), title: z.string() })),
   children: z.array(z.string()),
+  project: projectControlInfo
+    .optional()
+    .describe('With ?project=: the control in that project (applicability, coverage, proposals)'),
 });
 
 export const catalogCommentView = o({
@@ -652,7 +656,8 @@ export function registerCatalogRoutes(
     {
       schema: {
         tags,
-        summary: 'One control (URL-encoded ID) of the latest approved or the given revision',
+        summary:
+          'One control (URL-encoded ID) of the latest approved or the given revision; with project: the subscribed revision plus applicability, coverage and mapped requirements',
         params: catalogParams.extend({ control: z.string().min(1).max(100) }),
         querystring: z.object({
           revision: z
@@ -660,6 +665,12 @@ export function registerCatalogRoutes(
             .regex(/^(approved|latest|[1-9]\d*)$/)
             .optional()
             .describe('approved (default), latest or a number'),
+          project: z
+            .string()
+            .min(1)
+            .max(64)
+            .optional()
+            .describe('Project key: subscribed controls are readable with the project scope'),
         }),
         response: { 200: controlView },
       },
@@ -667,6 +678,7 @@ export function registerCatalogRoutes(
     async (req) =>
       getControl(ctx(req), req.params.catalog, req.params.control, {
         revision: req.query.revision ? toRef(req.query.revision) : undefined,
+        project: req.query.project,
       }),
   );
 

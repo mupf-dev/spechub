@@ -16,7 +16,7 @@ import {
 } from '../schemas.ts';
 import { agentCatalogScopes, type AgentCatalogScopeView } from './catalogs.ts';
 import { iso, isUniqueViolation, parseInput } from './input.ts';
-import { workspaceRolesOf } from './workspace.ts';
+import { isComplianceManager, workspaceRolesOf } from './workspace.ts';
 
 /**
  * Agents, their project scopes and bearer tokens (REQ-1.17, ADR-6, docs/contracts/phase5.md).
@@ -248,6 +248,8 @@ async function canManage(db: Exec, user: HumanActor, agent: AgentRow): Promise<b
 
 async function canSee(db: Exec, user: HumanActor, agent: AgentRow): Promise<boolean> {
   if (await canManage(db, user, agent)) return true;
+  // Compliance managers see every agent of the workspace to grant catalog scopes (phase 7).
+  if (await isComplianceManager(db, user.userId)) return true;
   const hit = await db
     .selectFrom('agent_project_scopes')
     .select('agent_id')
@@ -457,6 +459,7 @@ export async function listAgents(
   const user = requireHuman(ctx, 'list agents');
   const workspaceId = await workspaceOf(ctx.db, user.userId);
   const project = opts.project ? await projectFor(ctx, opts.project, 'project.read') : null;
+  const complianceManager = await isComplianceManager(ctx.db, user.userId);
   const memberOf = projectsWithRole(ctx.db, user.userId, [
     'admin',
     'maintainer',
@@ -478,7 +481,7 @@ export async function listAgents(
         ),
       ),
     )
-    .$if(project === null && !user.isWorkspaceAdmin, (q) =>
+    .$if(project === null && !user.isWorkspaceAdmin && !complianceManager, (q) =>
       q.where(({ or, and, eb, exists, not, selectFrom }) =>
         or([
           eb('a.created_by', '=', user.userId),
