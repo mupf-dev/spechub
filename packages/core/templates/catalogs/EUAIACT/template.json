@@ -1,0 +1,15 @@
+{
+  "key": "EUAIACT",
+  "title": "EU AI Act (Regulation (EU) 2024/1689)",
+  "description": "Regulation (EU) 2024/1689 laying down harmonised rules on artificial intelligence (Artificial Intelligence Act): chapters, sections, all 113 articles and the 13 annexes with their text (English), as published in the Official Journal.",
+  "language": "en",
+  "source": {
+    "publisher": "European Union (Publications Office of the European Union, EUR-Lex)",
+    "url": "http://data.europa.eu/eli/reg/2024/1689/oj",
+    "edition": "OJ L, 2024/1689, 12.7.2024",
+    "publishedAt": "2024-07-12",
+    "licence": "EU legislation; reuse authorised under Commission Decision 2011/833/EU",
+    "attribution": "© European Union, https://eur-lex.europa.eu/ – Regulation (EU) 2024/1689, OJ L, 2024/1689, 12.7.2024. Layout converted to OSCAL/Markdown by SpecHub; only the legislation published in the Official Journal is authentic.",
+    "textRestricted": false
+  }
+}

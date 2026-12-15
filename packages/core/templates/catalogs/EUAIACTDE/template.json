@@ -1,0 +1,15 @@
+{
+  "key": "EUAIACTDE",
+  "title": "KI-Verordnung (Verordnung (EU) 2024/1689)",
+  "description": "Verordnung (EU) 2024/1689 zur Festlegung harmonisierter Vorschriften für künstliche Intelligenz (KI-Verordnung): Kapitel, Abschnitte, alle 113 Artikel und die 13 Anhänge mit Text (Deutsch), wie im Amtsblatt veröffentlicht.",
+  "language": "de",
+  "source": {
+    "publisher": "Europäische Union (Amt für Veröffentlichungen der Europäischen Union, EUR-Lex)",
+    "url": "http://data.europa.eu/eli/reg/2024/1689/oj",
+    "edition": "ABl. L, 2024/1689, 12.7.2024",
+    "publishedAt": "2024-07-12",
+    "licence": "EU-Rechtsvorschrift; Weiterverwendung gestattet nach Beschluss 2011/833/EU der Kommission",
+    "attribution": "© Europäische Union, https://eur-lex.europa.eu/ – Verordnung (EU) 2024/1689, ABl. L, 2024/1689, 12.7.2024. Layout von SpecHub in OSCAL/Markdown umgesetzt; verbindlich ist nur die im Amtsblatt veröffentlichte Fassung.",
+    "textRestricted": false
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "key": "BSIGSPP",
+  "title": "BSI Grundschutz++ (Anwenderkatalog)",
+  "description": "Anwenderkatalog Grundschutz++ der Stand-der-Technik-Bibliothek des Bundesamts für Sicherheit in der Informationstechnik (BSI), aufgelöster OSCAL-Katalog.",
+  "language": "de",
+  "source": {
+    "publisher": "Bundesamt für Sicherheit in der Informationstechnik (BSI)",
+    "url": "https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek/blob/685defc38c3ecbe5534bee922244c4b105c7d218/control_layer/Grundschutz%2B%2B/Grundschutz%2B%2B-resolved_catalog.json",
+    "edition": "2026-12-04T02:58:12.236022+00:00",
+    "publishedAt": "2026-12-04",
+    "licence": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)",
+    "attribution": "„Anwenderkatalog Grundschutz++“ by the Bundesamt für Sicherheit in der Informationstechnik (BSI), Stand-der-Technik-Bibliothek, licensed under CC BY-SA 4.0. Unmodified; adaptations must be shared under CC BY-SA 4.0.",
+    "textRestricted": false
+  }
+}
