@@ -4,11 +4,7 @@
  * Contract: docs/contracts/phase7.md (notes of agent B2).
  */
 import { ApiError } from '../api/client';
-import type {
-  CatalogControl,
-  CatalogRevisionSummary,
-  CatalogSummary,
-} from '../api/catalog-types';
+import type { CatalogControl, CatalogRevisionSummary, CatalogSummary } from '../api/catalog-types';
 import { getLocale, t, type MessageKey } from '../i18n';
 
 /** Upper bound of the server (64 MiB OSCAL document, contract phase 7). */
@@ -111,8 +107,9 @@ export function exportConflictControls(err: unknown): string[] | null {
 }
 
 /** IDs of controls with statement or guidance text (what a template export must not carry). */
-export const controlsWithText = (controls: Pick<CatalogControl, 'id' | 'statement' | 'guidance'>[]) =>
-  controls.filter((c) => c.statement.trim() !== '' || c.guidance.trim() !== '').map((c) => c.id);
+export const controlsWithText = (
+  controls: Pick<CatalogControl, 'id' | 'statement' | 'guidance'>[],
+) => controls.filter((c) => c.statement.trim() !== '' || c.guidance.trim() !== '').map((c) => c.id);
 
 /** File name for a downloaded export: server name or `<KEY>-r<n>.oscal.json` / `.md`. */
 export const exportFilename = (

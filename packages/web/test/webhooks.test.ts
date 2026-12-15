@@ -18,7 +18,11 @@ describe('webhooks tab (REQ-1.24)', () => {
 
   it('offers exactly the event types of the API', () => {
     expect([...WEBHOOK_EVENTS].sort()).toEqual([
+      'catalog.revision.approved',
       'catalog.update_available',
+      'compliance.applicability_proposed',
+      'compliance.deviation_due',
+      'compliance.deviation_overdue',
       'decision.accepted',
       'decision.rejected',
       'spec.revision.approved',
