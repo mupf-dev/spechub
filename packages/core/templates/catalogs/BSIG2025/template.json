@@ -1,0 +1,15 @@
+{
+  "key": "BSIG2025",
+  "title": "BSI-Gesetz (BSIG) nach NIS-2-Umsetzung",
+  "description": "Gesetz über das Bundesamt für Sicherheit in der Informationstechnik und über die Sicherheit in der Informationstechnik von Einrichtungen (BSI-Gesetz, BSIG) in der Fassung des NIS-2-Umsetzungs- und Cybersicherheitsstärkungsgesetzes (Artikel 1, BGBl. 2025 I Nr. 301), konsolidierte Fassung von gesetze-im-internet.de (Stand: zuletzt geändert durch Art. 2 G v. 30.11.2026 I Nr. 364): Teile, Kapitel, alle Paragraphen und die Anlagen 1 und 2 mit Text.",
+  "language": "de",
+  "source": {
+    "publisher": "Bundesministerium der Justiz und für Verbraucherschutz / juris GmbH (gesetze-im-internet.de)",
+    "url": "https://www.gesetze-im-internet.de/bsig_2025/",
+    "edition": "Konsolidierte Fassung, zuletzt geändert durch Art. 2 G v. 30.11.2026 I Nr. 364 (Datenstand 2026-12-02)",
+    "publishedAt": "2025-12-02",
+    "licence": "Amtliches Werk, gemeinfrei nach § 5 Abs. 1 UrhG (Gesetz)",
+    "attribution": "BSI-Gesetz (BSIG) vom 2.12.2025 (BGBl. 2025 I Nr. 301), Quelle: Bundesministerium der Justiz und für Verbraucherschutz, https://www.gesetze-im-internet.de/bsig_2025/ (Datenstand 2026-12-02). Layout von SpecHub in OSCAL/Markdown umgesetzt; verbindlich ist nur die im Bundesgesetzblatt verkündete Fassung.",
+    "textRestricted": false
+  }
+}
