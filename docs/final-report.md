@@ -138,35 +138,44 @@ Contract and implementation notes: [`contracts/phase7.md`](contracts/phase7.md);
 
 ### What was built
 
-| Area                | Content                                                                                                                                                                                                                                                                                                                                  |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Catalogs            | Workspace-level catalogs (migration 0011) with revisions, draft edits, diff (incl. `altId` renames), comments anchored at catalog/group/control, approval in team or solo mode (override reason), chat decisions and catalog mandates, compliance manager role, agent catalog scopes (`read`/`propose`), search over approved controls. |
-| Compliance          | Subscriptions per project (migration 0012, pinned revision, selection, upgrade with staleness), applicability (applicable with requirement or project scope, not applicable, deviation), mapping proposals, deviations with owner/deadline, human approval per `deviationApproval`, daily reminder/overdue job, coverage, SoA (CSV, JSON, Markdown, OSCAL). |
-| Traceability        | `## Controls` section in context bundles (ADR-22), controls on the requirement trace and control page, staleness when a spec approval changes a mapped requirement.                                                                                                                                                                     |
-| OSCAL               | Pure parse/render module (ADR-24 subset + passthrough), import with preview and key suggestion, export (OSCAL 1.2.3, Markdown) with licence attribution, SoA as OSCAL component definition, update sources with scheduled draft creation.                                                                                                |
-| Templates           | 21 templates in `packages/core/templates/catalogs/`: EU AI Act, GDPR, NIS 2, CRA (EN/DE), BSIG 2025, BSI Grundschutz++, NIST SP 800-53, CSF 2.0, SSDF, AI RMF, OWASP ASVS, LLM Top 10, Secure Coding Practices, WCAG 2.2, BFSG, BFSGV, BITV 2.0; each with `NOTICE.md`.                                                                    |
-| REST / MCP / UI     | REST + OpenAPI for all of the above; MCP tools `list_catalogs`, `list_controls`, `get_control`, `propose_catalog_change`, `propose_mapping`, `request_review` for catalogs (no approve tools, hints for approve-like names); web area "Kataloge", workspace admin (compliance managers, approval settings, agent catalog scopes), project tab "Compliance". |
-| Audit / events      | Every catalog, subscription, applicability and deviation write audited (REQ-2.11); domain events `catalog.revision.approved`, `catalog.update_available`, `compliance.deviation_due`, `compliance.deviation_overdue`, `compliance.applicability_proposed`.                                                                              |
+| Area            | Content                                                                                                                                                                                                                                                                                                                                                     |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Catalogs        | Workspace-level catalogs (migration 0011) with revisions, draft edits, diff (incl. `altId` renames), comments anchored at catalog/group/control, approval in team or solo mode (override reason), chat decisions and catalog mandates, compliance manager role, agent catalog scopes (`read`/`propose`), search over approved controls.                     |
+| Compliance      | Subscriptions per project (migration 0012, pinned revision, selection, upgrade with staleness), applicability (applicable with requirement or project scope, not applicable, deviation), mapping proposals, deviations with owner/deadline, human approval per `deviationApproval`, daily reminder/overdue job, coverage, SoA (CSV, JSON, Markdown, OSCAL). |
+| Traceability    | `## Controls` section in context bundles (ADR-22), controls on the requirement trace and control page, staleness when a spec approval changes a mapped requirement.                                                                                                                                                                                         |
+| OSCAL           | Pure parse/render module (ADR-24 subset + passthrough), import with preview and key suggestion, export (OSCAL 1.2.3, Markdown) with licence attribution, SoA as OSCAL component definition, update sources with scheduled draft creation.                                                                                                                   |
+| Templates       | 21 templates in `packages/core/templates/catalogs/`: EU AI Act, GDPR, NIS 2, CRA (EN/DE), BSIG 2025, BSI Grundschutz++, NIST SP 800-53, CSF 2.0, SSDF, AI RMF, OWASP ASVS, LLM Top 10, Secure Coding Practices, WCAG 2.2, BFSG, BFSGV, BITV 2.0; each with `NOTICE.md`.                                                                                     |
+| REST / MCP / UI | REST + OpenAPI for all of the above; MCP tools `list_catalogs`, `list_controls`, `get_control`, `propose_catalog_change`, `propose_mapping`, `request_review` for catalogs (no approve tools, hints for approve-like names); web area "Kataloge", workspace admin (compliance managers, approval settings, agent catalog scopes), project tab "Compliance". |
+| Audit / events  | Every catalog, subscription, applicability and deviation write audited (REQ-2.11); domain events `catalog.revision.approved`, `catalog.update_available`, `compliance.deviation_due`, `compliance.deviation_overdue`, `compliance.applicability_proposed`.                                                                                                  |
 
 ### Acceptance flow (T-7.16)
 
 `packages/server/test/compliance-acceptance.test.ts`: real app and real MCP server on HTTP
 listeners, real Postgres, MCP SDK client with a `propose` token. 8 steps, all passing:
 
-| Step | Check                                                                                                                                                                  |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | Import preview of the BSI Grundschutz++ fixture (160 groups, 1001 controls, suggested key `BSIGSPP…`), import as draft revision 1                                      |
-| 2    | Catalog solo mode: approve blocked (`APPROVAL_BLOCKED`) by an open control comment, approved by the author with an override reason (stored on the approval)            |
-| 3    | Project with an approved spec subscribes to groups `GC.1` and `GC.2`; all controls unmapped                                                                             |
-| 4    | Agent via MCP: `list_controls`, `propose_mapping` (GC.1.1 → REQ-1.1); the control stays unmapped; no accept tool                                                       |
-| 5    | Maintainer accepts the proposal; the task's context bundle (MCP) now contains GC.1.1 in `## Controls` (not before); coverage `covered`                                 |
+| Step | Check                                                                                                                                                                                    |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | Import preview of the BSI Grundschutz++ fixture (160 groups, 1001 controls, suggested key `BSIGSPP…`), import as draft revision 1                                                        |
+| 2    | Catalog solo mode: approve blocked (`APPROVAL_BLOCKED`) by an open control comment, approved by the author with an override reason (stored on the approval)                              |
+| 3    | Project with an approved spec subscribes to groups `GC.1` and `GC.2`; all controls unmapped                                                                                              |
+| 4    | Agent via MCP: `list_controls`, `propose_mapping` (GC.1.1 → REQ-1.1); the control stays unmapped; no accept tool                                                                         |
+| 5    | Maintainer accepts the proposal; the task's context bundle (MCP) now contains GC.1.1 in `## Controls` (not before); coverage `covered`                                                   |
 | 6    | Deviation on GC.1.2 approved by the project admin; the deviation job with `now` = deadline + 1 day marks it overdue (`compliance.deviation_overdue`, system actor); bundle shows OVERDUE |
-| 7    | Coverage: GC.1.2 `deviation_overdue`, counted in `gaps`                                                                                                                 |
-| 8    | SoA export `format=oscal` validates against the OSCAL 1.2.3 component definition schema; applicability and deviation state as props                                    |
+| 7    | Coverage: GC.1.2 `deviation_overdue`, counted in `gaps`                                                                                                                                  |
+| 8    | SoA export `format=oscal` validates against the OSCAL 1.2.3 component definition schema; applicability and deviation state as props                                                      |
 
 ### Tests
 
-TEST_NUMBERS
+- Full `vitest` run from the root (real Postgres 18, includes web unit tests): 931 tests in 62
+  files, all green in two consecutive runs on the build box (2026-12-15, after merging main).
+- Phase 7 suites: core `catalog-model`, `catalog-oscal`, `catalogs`, `compliance`,
+  `compliance-model`, `oscal`, `catalog-templates-a11y`; server `catalogs`, `catalog-oscal`,
+  `compliance`, `compliance-acceptance`; MCP `mcp.test.ts` (catalog and project compliance
+  tools over HTTP); web `catalogs`, `catalog-io`, `compliance`.
+- `tsc -b`, `prettier --check`, `eslint` (0 errors, 3 pre-existing warnings in the web UI): clean.
+- The flaky staleness test (`compliance.test.ts`) was not reproducible (2 full runs, 4 and 8
+  concurrent runs); its likely cause – overrunning hooks writing into the next test's audit
+  window – is fixed in the test helpers (contract notes, "phase 7 wrap-up").
 
 ### Deviations from the contract
 
