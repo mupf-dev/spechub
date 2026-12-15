@@ -322,13 +322,29 @@ describe('OSCAL import and export through the database (REQ-2.7)', () => {
 });
 
 describe('catalog templates (REQ-2.9, ADR-19)', () => {
-  it('lists EU AI Act (en, de), BSI Grundschutz++ and NIST with source and licence; no ISO', async () => {
+  it('lists the EU, German, NIST and OWASP templates with source and licence; no ISO', async () => {
     const list = await listCatalogTemplates(ctx(member));
     expect(list.map((t) => t.key)).toEqual(
       expect.arrayContaining(['BSIGSPP', 'EUAIACT', 'EUAIACTDE', 'NIST80053']),
     );
     expect(list.map((t) => t.key)).toEqual(
       expect.arrayContaining(['BFSG', 'BFSGV', 'BITV20', 'OWASPSCP', 'WCAG22']),
+    );
+    expect(list.map((t) => t.key)).toEqual(
+      expect.arrayContaining([
+        'BSIG2025',
+        'CRA',
+        'CRADE',
+        'DSGVO',
+        'GDPR',
+        'NIS2',
+        'NIS2DE',
+        'NISTAIRMF',
+        'NISTCSF2',
+        'NISTSSDF',
+        'OWASPASVS',
+        'OWASPLLM10',
+      ]),
     );
     for (const t of list) {
       expect(t.source.licence).not.toBe('');
@@ -339,6 +355,17 @@ describe('catalog templates (REQ-2.9, ADR-19)', () => {
     }
     expect(list.find((t) => t.key === 'BSIGSPP')!.source.licence).toContain('CC BY-SA 4.0');
     expect(list.find((t) => t.key === 'EUAIACT')!.source.licence).toContain('2011/833/EU');
+    for (const key of ['GDPR', 'DSGVO', 'NIS2', 'NIS2DE', 'CRA', 'CRADE']) {
+      expect(list.find((t) => t.key === key)!.source.licence).toContain('2011/833/EU');
+    }
+    expect(list.find((t) => t.key === 'BSIG2025')!.source.licence).toContain('§ 5 Abs. 1 UrhG');
+    for (const key of ['NISTCSF2', 'NISTSSDF', 'NISTAIRMF']) {
+      expect(list.find((t) => t.key === key)!.source.licence).toContain('17 U.S.C. § 105');
+    }
+    for (const key of ['OWASPASVS', 'OWASPLLM10']) {
+      expect(list.find((t) => t.key === key)!.source.licence).toContain('CC BY-SA 4.0');
+      expect(list.find((t) => t.key === key)!.notice).toContain('SHA-256');
+    }
     expect(JSON.stringify(list)).not.toMatch(/ISO\/IEC 27001 skeleton/);
   });
 
@@ -398,6 +425,28 @@ describe('catalog templates (REQ-2.9, ADR-19)', () => {
     const rev = await installCatalogTemplate(ctx(cm), 'BSIGSPP', { catalog: bsi });
     expect(rev.counts).toMatchObject({ controls: 1001 });
     expect((await getCatalog(ctx(member), bsi)).source.licence).toContain('CC BY-SA 4.0');
+  }, 60_000);
+
+  it('installs the CRA with Annex I requirements, the BSIG and NIST CSF 2.0 as drafts', async () => {
+    const cra = catalogKey();
+    const rev = await installCatalogTemplate(ctx(cm), 'CRA', { catalog: cra });
+    expect(rev.counts).toEqual({ groups: 12, controls: 100, withdrawn: 0 });
+    const req = await getControl(ctx(member), cra, 'Annex.I.Part.I.2.a', { revision: 1 });
+    expect(req.control.label).toBe('Annex I Part I (2)(a)');
+    expect(req.groups.map((g) => g.id)).toEqual(['Annex.I', 'Annex.I.Part.I']);
+    expect((await getCatalog(ctx(member), cra)).source).toMatchObject({
+      url: 'http://data.europa.eu/eli/reg/2024/2847/oj',
+      licence: expect.stringContaining('2011/833/EU'),
+    });
+    const bsig = catalogKey();
+    await installCatalogTemplate(ctx(cm), 'BSIG2025', { catalog: bsig });
+    const p30 = await getControl(ctx(member), bsig, 'Par.30', { revision: 1 });
+    expect(p30.control.label).toBe('§ 30');
+    expect(p30.groups.map((g) => g.id)).toEqual(['Teil.3', 'Teil.3.Kap.2']);
+    const csf = catalogKey();
+    await installCatalogTemplate(ctx(cm), 'NISTCSF2', { catalog: csf });
+    const out = JSON.parse((await exportCatalog(ctx(member), csf, 1, 'oscal')).body) as unknown;
+    expectSchemaValid(out);
   }, 60_000);
 
   it('installs the accessibility and secure coding templates (WCAG, BFSG, BFSGV, BITV, OWASP SCP)', async () => {

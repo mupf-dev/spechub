@@ -1,0 +1,15 @@
+{
+  "key": "NIS2",
+  "title": "NIS 2 Directive (Directive (EU) 2022/2555)",
+  "description": "Directive (EU) 2022/2555 on measures for a high common level of cybersecurity across the Union (NIS 2 Directive): chapters, all 46 articles and the 3 annexes with their text (English), as published in the Official Journal. A directive addresses the Member States; for obligations of German entities see the BSIG2025 template.",
+  "language": "en",
+  "source": {
+    "publisher": "European Union (Publications Office of the European Union, EUR-Lex)",
+    "url": "http://data.europa.eu/eli/dir/2022/2555/oj",
+    "edition": "OJ L 333, 27.12.2022, p. 80–152",
+    "publishedAt": "2022-12-27",
+    "licence": "EU legislation; reuse authorised under Commission Decision 2011/833/EU",
+    "attribution": "© European Union, https://eur-lex.europa.eu/ – Directive (EU) 2022/2555, OJ L 333, 27.12.2022, p. 80–152. Layout converted to OSCAL/Markdown by SpecHub; only the legislation published in the Official Journal is authentic.",
+    "textRestricted": false
+  }
+}

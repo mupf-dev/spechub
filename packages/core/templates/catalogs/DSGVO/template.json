@@ -1,0 +1,15 @@
+{
+  "key": "DSGVO",
+  "title": "DSGVO (Verordnung (EU) 2016/679)",
+  "description": "Verordnung (EU) 2016/679 zum Schutz natürlicher Personen bei der Verarbeitung personenbezogener Daten, zum freien Datenverkehr und zur Aufhebung der Richtlinie 95/46/EG (Datenschutz-Grundverordnung): Kapitel, Abschnitte und alle 99 Artikel mit Text (Deutsch), wie im Amtsblatt veröffentlicht.",
+  "language": "de",
+  "source": {
+    "publisher": "Europäische Union (Amt für Veröffentlichungen der Europäischen Union, EUR-Lex)",
+    "url": "http://data.europa.eu/eli/reg/2016/679/oj",
+    "edition": "ABl. L 119 vom 4.5.2016, S. 1–88",
+    "publishedAt": "2016-05-04",
+    "licence": "EU-Rechtsvorschrift; Weiterverwendung gestattet nach Beschluss 2011/833/EU der Kommission",
+    "attribution": "© Europäische Union, https://eur-lex.europa.eu/ – Verordnung (EU) 2016/679, ABl. L 119 vom 4.5.2016, S. 1–88. Layout von SpecHub in OSCAL/Markdown umgesetzt; verbindlich ist nur die im Amtsblatt veröffentlichte Fassung.",
+    "textRestricted": false
+  }
+}

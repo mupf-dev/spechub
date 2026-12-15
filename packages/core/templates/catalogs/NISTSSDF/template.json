@@ -1,0 +1,15 @@
+{
+  "key": "NISTSSDF",
+  "title": "NIST SP 800-218 Secure Software Development Framework (SSDF) 1.1",
+  "description": "NIST SP 800-218 Secure Software Development Framework (SSDF) Version 1.1: 4 practice groups, 19 practices and 42 tasks with the notional implementation examples and references, from the NIST Cybersecurity and Privacy Reference Tool (CPRT).",
+  "language": "en",
+  "source": {
+    "publisher": "National Institute of Standards and Technology (NIST), U.S. Department of Commerce",
+    "url": "https://doi.org/10.6028/NIST.SP.800-218",
+    "edition": "SP 800-218 Version 1.1, CPRT SP_800_218_1_1_0",
+    "publishedAt": "2022-02-03",
+    "licence": "Public domain in the United States: work of the U.S. Government (17 U.S.C. § 105)",
+    "attribution": "NIST SP 800-218, Secure Software Development Framework (SSDF) Version 1.1, National Institute of Standards and Technology, U.S. Department of Commerce, https://doi.org/10.6028/NIST.SP.800-218; data from the NIST Cybersecurity and Privacy Reference Tool (CPRT).",
+    "textRestricted": false
+  }
+}

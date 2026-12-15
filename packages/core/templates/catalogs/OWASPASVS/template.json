@@ -1,0 +1,15 @@
+{
+  "key": "OWASPASVS",
+  "title": "OWASP Application Security Verification Standard (ASVS) 5.0.0",
+  "description": "OWASP Application Security Verification Standard 5.0.0: 17 chapters, 80 sections and 345 requirements with their verification level (1–3), from the official JSON export of the 5.0.0 release.",
+  "language": "en",
+  "source": {
+    "publisher": "OWASP Foundation (OWASP Application Security Verification Standard project)",
+    "url": "https://github.com/OWASP/ASVS/releases/tag/v5.0.0_release",
+    "edition": "5.0.0 (release v5.0.0_release, commit 5cf9b03)",
+    "publishedAt": "2025-05-30",
+    "licence": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)",
+    "attribution": "OWASP Application Security Verification Standard 5.0.0 by the OWASP Foundation, https://owasp.org/www-project-application-security-verification-standard/, licensed under CC BY-SA 4.0. Converted to OSCAL by SpecHub (structure only, text unchanged); adaptations must be shared under CC BY-SA 4.0.",
+    "textRestricted": false
+  }
+}

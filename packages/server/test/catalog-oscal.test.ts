@@ -164,6 +164,9 @@ describe('OSCAL REST (REQ-2.7)', () => {
     expect(items.map((t) => t.key)).toEqual(
       expect.arrayContaining(['BFSG', 'BFSGV', 'BITV20', 'OWASPSCP', 'WCAG22']),
     );
+    expect(items.map((t) => t.key)).toEqual(
+      expect.arrayContaining(['BSIG2025', 'CRA', 'GDPR', 'NIS2', 'NISTCSF2', 'OWASPASVS']),
+    );
     expect(items.every((t) => t.source.licence !== '' && t.notice !== '')).toBe(true);
     const key = newKey();
     expectProblem(

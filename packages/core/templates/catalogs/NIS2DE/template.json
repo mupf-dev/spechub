@@ -1,0 +1,15 @@
+{
+  "key": "NIS2DE",
+  "title": "NIS-2-Richtlinie (Richtlinie (EU) 2022/2555)",
+  "description": "Richtlinie (EU) 2022/2555 über Maßnahmen für ein hohes gemeinsames Cybersicherheitsniveau in der Union (NIS-2-Richtlinie): Kapitel, alle 46 Artikel und die 3 Anhänge mit Text (Deutsch), wie im Amtsblatt veröffentlicht. Die Richtlinie richtet sich an die Mitgliedstaaten; die Pflichten deutscher Einrichtungen regelt das BSIG (Template BSIG2025).",
+  "language": "de",
+  "source": {
+    "publisher": "Europäische Union (Amt für Veröffentlichungen der Europäischen Union, EUR-Lex)",
+    "url": "http://data.europa.eu/eli/dir/2022/2555/oj",
+    "edition": "ABl. L 333 vom 27.12.2022, S. 80–152",
+    "publishedAt": "2022-12-27",
+    "licence": "EU-Rechtsvorschrift; Weiterverwendung gestattet nach Beschluss 2011/833/EU der Kommission",
+    "attribution": "© Europäische Union, https://eur-lex.europa.eu/ – Richtlinie (EU) 2022/2555, ABl. L 333 vom 27.12.2022, S. 80–152. Layout von SpecHub in OSCAL/Markdown umgesetzt; verbindlich ist nur die im Amtsblatt veröffentlichte Fassung.",
+    "textRestricted": false
+  }
+}
