@@ -12,6 +12,7 @@ import * as m0007 from './migrations/0007_outbox_webhooks.ts';
 import * as m0008 from './migrations/0008_chat_decisions.ts';
 import * as m0009 from './migrations/0009_local_accounts.ts';
 import * as m0010 from './migrations/0010_user_api_keys.ts';
+import * as m0011 from './migrations/0011_catalogs.ts';
 
 export type Db = Kysely<Database>;
 
@@ -36,6 +37,7 @@ const migrations: Record<string, Migration> = {
   '0008_chat_decisions': m0008,
   '0009_local_accounts': m0009,
   '0010_user_api_keys': m0010,
+  '0011_catalogs': m0011,
 };
 
 class StaticProvider implements MigrationProvider {
