@@ -197,7 +197,9 @@ lists it exactly once.
 A project can record a temporary non-compliance as applicability status `deviation` with a
 mandatory justification, an owner (a human project member), a deadline (a date at most 365
 days ahead) and optional links to an ADR and a follow-up task. A deviation takes effect only
-after a human maintainer approves it; agents may propose but not approve. Before the
+after a human approves it; who approves is a project setting `deviationApproval`
+(`maintainer` default, `compliance_manager`, or `both` for four eyes, ADR-23); agents may
+propose but not approve. Before the
 deadline a reminder event is emitted (default 14 days ahead); when the deadline passes
 without the control being set to `applicable` or the deadline being extended by a new
 approval, the deviation becomes `overdue`. Coverage and the statement of applicability show
