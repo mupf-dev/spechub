@@ -393,6 +393,7 @@ export function CatalogPage() {
                 goto(v.number);
               }}
               onReload={() => void refreshAll()}
+              onReveal={(a) => a.kind === 'control' && select(a.key)}
             />
             {r.status === 'draft' && (
               <p className="muted small">

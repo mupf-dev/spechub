@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { api, ApiError } from '../../api/client';
-import type { CatalogRevisionView } from '../../api/catalog-types';
+import type { CatalogAnchor, CatalogRevisionView } from '../../api/catalog-types';
 import { ChatBadge } from '../../components/chat';
 import { ConflictOrError } from '../../components/common';
 import { formatDate, t } from '../../i18n';
@@ -27,12 +27,15 @@ export function CatalogReviewPanel({
   cm,
   onApproved,
   onReload,
+  onReveal,
 }: {
   rev: CatalogRevisionView;
   meId: string | undefined;
   cm: boolean;
   onApproved: (v: CatalogRevisionView) => Promise<void>;
   onReload: () => void;
+  /** Opens the control of an anchor in the tree (its threads render with the detail). */
+  onReveal?: (anchor: CatalogAnchor) => void;
 }) {
   const [overriding, setOverriding] = useState(false);
   const [missing, setMissing] = useState<string | null>(null);
@@ -133,7 +136,13 @@ export function CatalogReviewPanel({
                         commentDomId(c.id),
                         ...(c.anchor ? [catalogAnchorDomId(c.anchor)] : []),
                       ];
-                      setMissing(focusFirst(ids) ? null : label);
+                      if (c.anchor && onReveal) {
+                        onReveal(c.anchor);
+                        // The detail renders on the next frame.
+                        requestAnimationFrame(() =>
+                          requestAnimationFrame(() => setMissing(focusFirst(ids) ? null : label)),
+                        );
+                      } else setMissing(focusFirst(ids) ? null : label);
                     }}
                   >
                     {label}
