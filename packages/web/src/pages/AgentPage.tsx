@@ -16,10 +16,13 @@ import {
   tokenState,
 } from '../lib/agents';
 import { AgentStatus, ScopeChips } from './AgentsPage';
+import { useCatalogAccess } from './catalog/access';
+import { AgentCatalogScopes } from './catalog/AgentCatalogScopes';
 
 export function AgentPage() {
   const { id = '' } = useParams();
   const agent = useQuery({ queryKey: ['agent', id], queryFn: () => api.agent(id) });
+  const { cm } = useCatalogAccess();
 
   if (agent.isPending) return <Loading />;
   if (agent.error) return <ErrorBox error={agent.error} onRetry={() => void agent.refetch()} />;
@@ -55,6 +58,13 @@ export function AgentPage() {
           <ScopeChips agent={a} />
         </dd>
       </dl>
+      <section aria-labelledby="agent-catalogs">
+        <h2 id="agent-catalogs">{t('agentCatalog.title')}</h2>
+        <p className="muted small">
+          {cm ? t('agentCatalog.intro') : t('agentCatalog.introReader')}
+        </p>
+        <AgentCatalogScopes agent={a} cm={cm} />
+      </section>
       <EditAgent key={`${a.id}:${a.name}:${a.description}`} agent={a} />
       <Tokens agent={a} />
     </section>

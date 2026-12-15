@@ -1,0 +1,15 @@
+{
+  "key": "NIST80053",
+  "title": "NIST SP 800-53 Rev. 5",
+  "description": "Security and Privacy Controls for Information Systems and Organizations (NIST SP 800-53 Rev. 5.2.0) with the SP 800-53A assessment procedures, OSCAL catalog of usnistgov/oscal-content.",
+  "language": "en",
+  "source": {
+    "publisher": "National Institute of Standards and Technology (NIST), U.S. Department of Commerce",
+    "url": "https://github.com/usnistgov/oscal-content/blob/f0de6d8d8c059d374f15e0ae07508d82e370fc1d/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json",
+    "edition": "Rev. 5, catalog 5.2.0",
+    "publishedAt": "2026-10-22",
+    "licence": "Public domain: work of the U.S. Government (17 U.S.C. § 105), additionally CC0 1.0 Universal",
+    "attribution": "NIST SP 800-53 Rev. 5.2.0, National Institute of Standards and Technology, U.S. Department of Commerce; OSCAL content from github.com/usnistgov/oscal-content (commit f0de6d8).",
+    "textRestricted": false
+  }
+}

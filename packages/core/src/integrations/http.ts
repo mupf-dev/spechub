@@ -170,3 +170,73 @@ export function postJson(
     req.end(body);
   });
 }
+
+/**
+ * GETs a document with the same SSRF guard as webhooks (catalog update sources, REQ-2.8):
+ * resolves with the body, rejects with a short message on a blocked target, a status other
+ * than 200, a body over `maxBytes`, or a timeout. Redirects are not followed.
+ */
+export function getDocument(
+  rawUrl: string,
+  opts: { timeoutMs: number; allowPrivate: boolean; maxBytes: number },
+): Promise<Buffer> {
+  const problem = webhookUrlProblem(rawUrl, opts.allowPrivate);
+  if (problem) return Promise.reject(new Error(`blocked: ${problem}`));
+  const url = new URL(rawUrl);
+  const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const fail = (msg: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(hard);
+      reject(new Error(msg));
+    };
+    const req = send(
+      url,
+      {
+        method: 'GET',
+        headers: { Accept: 'application/json', 'User-Agent': 'SpecHub-CatalogUpdate/1' },
+        lookup: guardedLookup(opts.allowPrivate),
+        timeout: opts.timeoutMs,
+      },
+      (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          fail(`HTTP ${res.statusCode ?? '?'}`);
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let size = 0;
+        res.on('data', (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > opts.maxBytes) {
+            res.destroy();
+            fail(`document larger than ${opts.maxBytes} bytes`);
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(hard);
+          resolve(Buffer.concat(chunks));
+        });
+        res.on('error', (err) => fail(err.message.slice(0, 200)));
+      },
+    );
+    const hard = setTimeout(() => {
+      req.destroy(new Error(`timeout after ${opts.timeoutMs} ms`));
+    }, opts.timeoutMs);
+    req.on('timeout', () => req.destroy(new Error(`timeout after ${opts.timeoutMs} ms`)));
+    req.on('error', (err: Error & { code?: string }) => {
+      fail(
+        err instanceof BlockedTargetError
+          ? `blocked: ${err.message}`
+          : (err.code ?? err.message).slice(0, 200),
+      );
+    });
+    req.end();
+  });
+}

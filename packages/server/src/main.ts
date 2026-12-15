@@ -9,6 +9,8 @@ import {
   startDeviationJob,
   startOutboxWorker,
   type DeviationJob,
+  startCatalogUpdateWorker,
+  type CatalogUpdateWorker,
   type OutboxWorker,
 } from '@spechub/core';
 import { buildApp } from './app.ts';
@@ -87,6 +89,14 @@ async function main(): Promise<void> {
       log: (level, msg, extra) => app.log[level](extra ?? {}, msg),
     });
   }
+  // Catalog update sources (REQ-2.8): due sources are checked daily/weekly, drafts only.
+  let catalogUpdates: CatalogUpdateWorker | null = null;
+  if (config.CATALOG_UPDATE_INTERVAL_MS > 0) {
+    catalogUpdates = startCatalogUpdateWorker(db, {
+      intervalMs: config.CATALOG_UPDATE_INTERVAL_MS,
+      log: (level, msg, extra) => app.log[level](extra ?? {}, msg),
+    });
+  }
 
   // Deviation reminders and overdue marking (ADR-23); an advisory lock keeps it single.
   let deviations: DeviationJob | null = null;
@@ -108,6 +118,7 @@ async function main(): Promise<void> {
       await app.close();
       await worker?.stop();
       await deviations?.stop();
+      await catalogUpdates?.stop();
       await db.destroy();
       process.exit(0);
     } catch (err) {

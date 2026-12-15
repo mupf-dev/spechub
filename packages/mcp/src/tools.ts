@@ -1,9 +1,13 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import {
   addTaskEvidence,
+  agentCatalogScopes,
   anchorSchema,
+  catalogEditsSchema,
+  catalogItemIdSchema,
+  catalogKeySchema,
+  CHAT_DECISION_ACTIONS,
   askQuestion,
-  chatDecisionActionSchema,
   chatDecisionPayloadSchema,
   chatDecisionsModeFor,
   chatDecisionTargetSchema,
@@ -13,9 +17,12 @@ import {
   createSpecSchema,
   decisionInputSchema,
   decisionKeySchema,
+  diffCatalogRevisions,
   DomainError,
   evidenceInputSchema,
+  getCatalogRevision,
   getContextBundle,
+  getControl,
   getDecision,
   getMe,
   getSpec,
@@ -24,8 +31,11 @@ import {
   listProjects,
   listQuestions,
   listTasks,
+  loadWorkspace,
   projectKeySchema,
+  proposeCatalogChange,
   proposeDecision,
+  recordCatalogChatDecision,
   recordChatDecision,
   requestReview,
   requirementKeySchema,
@@ -35,11 +45,17 @@ import {
   specContentSchema,
   specEditsSchema,
   specKeySchema,
+  submitCatalogRevision,
   submitRevision,
   taskKeySchema,
   taskStatusSchema,
   updateTask,
+  workspaceIdOf,
   type AgentActor,
+  type CatalogRevisionSelector,
+  type CatalogRevisionView,
+  type RecordCatalogChatDecisionInput,
+  type RecordChatDecisionInput,
   type ChatDecisionsMode,
   type Db,
   type ServiceContext,
@@ -72,6 +88,9 @@ type ToolResult = {
 export const TOOL_NAMES = [
   'list_projects',
   'search',
+  'list_controls',
+  'get_control',
+  'propose_catalog_change',
   'get_spec',
   'list_decisions',
   'get_decision',
@@ -147,6 +166,26 @@ const expectedVersion = z
   .describe(
     'Version you last read (optimistic locking). If omitted, the current version is used and concurrent changes are not detected.',
   );
+const catalog = catalogKeySchema.describe(
+  'Catalog key, e.g. "NIST" (control search hits carry it: search with types ["control"])',
+);
+const catalogRevision = z
+  .number()
+  .int()
+  .positive()
+  .optional()
+  .describe('Explicit catalog revision number (may be a draft; marked NOT APPROVED)');
+const includeCatalogDrafts = z
+  .boolean()
+  .optional()
+  .describe('true: use the newest revision even if it is a draft or in review');
+const catalogSelector = (a: {
+  revision?: number | undefined;
+  include_drafts?: boolean | undefined;
+}): CatalogRevisionSelector =>
+  a.revision !== undefined ? a.revision : a.include_drafts ? 'latest' : 'approved';
+const catalogNotApproved = (r: CatalogRevisionView) =>
+  `⚠ NOT APPROVED: ${r.catalog} revision ${r.number} has status "${r.status}". It is not binding; the binding content is the latest approved revision.`;
 
 /** Builds a fresh MCP server for one request, bound to the authenticated agent. */
 export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestId?: string) {
@@ -155,7 +194,7 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
     { name: 'spechub', version: '0.1.0' },
     {
       instructions:
-        'SpecHub is the binding source of specs, decisions, plans and tasks. Start a task with get_context_bundle. Agents propose (decisions, spec changes, questions) and work on tasks; approvals and accepting decisions are done by humans only.',
+        'SpecHub is the binding source of specs, decisions, plans, tasks and compliance catalogs. Start a task with get_context_bundle. Agents propose (decisions, spec changes, catalog changes, questions) and work on tasks; approvals and accepting decisions are done by humans only.',
     },
   );
 
@@ -239,6 +278,158 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
         ...(a.limit !== undefined && { limit: a.limit }),
       });
       return text(json(hits));
+    },
+  );
+
+  tool(
+    'list_controls',
+    {
+      title: 'List the controls of a catalog',
+      readOnly: true,
+      description: [
+        'Lists the controls of a compliance catalog revision (e.g. NIST SP 800-53, BSI IT-Grundschutz) as an outline: id, label, title, group, parent control, withdrawn, plus the groups. By default the LATEST APPROVED revision, which is the binding one; drafts only with `revision` or `include_drafts: true`, then marked NOT APPROVED.',
+        'Use it to find control IDs (or search with types ["control"]), then read a control with get_control. Needs a catalog scope (read or propose) granted by a compliance manager.',
+        'It does NOT return control text (statement, guidance: use get_control), withdrawn controls (unless include_withdrawn) or project mappings, and it changes nothing.',
+      ].join('\n'),
+      inputSchema: z.object({
+        catalog,
+        revision: catalogRevision,
+        include_drafts: includeCatalogDrafts,
+        group: catalogItemIdSchema
+          .optional()
+          .describe('Only controls in this group and its sub-groups'),
+        include_withdrawn: z.boolean().optional().describe('Default false'),
+        offset: z.number().int().min(0).optional().describe('Skip this many controls (default 0)'),
+        limit: z.number().int().min(1).max(2000).optional().describe('Default 500'),
+      }),
+    },
+    async (a) => {
+      const r = await getCatalogRevision(ctx, a.catalog, catalogSelector(a));
+      let controls = r.controls;
+      if (a.group !== undefined) {
+        if (!r.groups.some((g) => g.id === a.group)) {
+          throw new DomainError(
+            'NOT_FOUND',
+            `Group ${a.group} not found in ${a.catalog} revision ${r.number}`,
+            { hint: 'Group IDs are case-sensitive; call list_controls without group to see them.' },
+          );
+        }
+        const inGroup = new Set([a.group]);
+        for (let grew = true; grew;) {
+          grew = false;
+          for (const g of r.groups) {
+            if (g.parentId !== null && inGroup.has(g.parentId) && !inGroup.has(g.id)) {
+              inGroup.add(g.id);
+              grew = true;
+            }
+          }
+        }
+        controls = controls.filter((x) => x.groupId !== null && inGroup.has(x.groupId));
+      }
+      if (!a.include_withdrawn) controls = controls.filter((x) => !x.withdrawn);
+      const offset = a.offset ?? 0;
+      const page = controls.slice(offset, offset + (a.limit ?? 500));
+      const approved = r.status === 'approved';
+      const body = json({
+        catalog: r.catalog,
+        revision: r.number,
+        status: r.status,
+        approved,
+        ...(!approved && { warning: catalogNotApproved(r) }),
+        groups: r.groups.map((g) => ({ id: g.id, parentId: g.parentId, title: g.title })),
+        total: controls.length,
+        offset,
+        nextOffset: offset + page.length < controls.length ? offset + page.length : null,
+        controls: page.map((x) => ({
+          id: x.id,
+          label: x.label,
+          title: x.title,
+          groupId: x.groupId,
+          parentControlId: x.parentControlId,
+          class: x.class,
+          withdrawn: x.withdrawn,
+        })),
+      });
+      return approved ? text(body) : text(catalogNotApproved(r), body);
+    },
+  );
+
+  tool(
+    'get_control',
+    {
+      title: 'Get a catalog control',
+      readOnly: true,
+      description: [
+        'Returns one control of a compliance catalog with its text (statement, guidance), props, links, group path, parent and sub-controls, plus the catalog revision and the source with publisher, edition and LICENCE (respect it when quoting). By default from the LATEST APPROVED revision; drafts only with `revision` or `include_drafts: true`, then marked NOT APPROVED.',
+        'Use it before proposing a catalog change or when a task refers to a control. Needs a catalog scope (read or propose).',
+        'It does NOT change the control (use propose_catalog_change) and does not show project applicability or mappings.',
+      ].join('\n'),
+      inputSchema: z.object({
+        catalog,
+        control: catalogItemIdSchema.describe(
+          'Control ID, case-sensitive, e.g. "ac-2.1" or "A.8.24"',
+        ),
+        revision: catalogRevision,
+        include_drafts: includeCatalogDrafts,
+      }),
+    },
+    async (a) => {
+      const c = await getControl(ctx, a.catalog, a.control, { revision: catalogSelector(a) });
+      const approved = c.revisionStatus === 'approved';
+      const warning = `⚠ NOT APPROVED: ${c.catalog} revision ${c.revision} has status "${c.revisionStatus}". This control text is not binding; the binding text is in the latest approved revision.`;
+      const body = json({ approved, ...(!approved && { warning }), ...c });
+      return approved ? text(body) : text(warning, body);
+    },
+  );
+
+  tool(
+    'propose_catalog_change',
+    {
+      title: 'Propose a catalog change',
+      readOnly: false,
+      description: [
+        'Creates a NEW DRAFT revision of a compliance catalog based on its latest approved revision, with your control and group edits applied. It never modifies an approved revision and does NOT submit or approve anything: call request_review with {catalog, revision} afterwards; a compliance manager reviews and approves it. Needs catalog scope "propose".',
+        '`note` explains why (shown to the reviewers). `edits` is a list applied in order:',
+        '{op:"update_control", id, title?, statement?, guidance?, label?, class?, props?, links?, withdrawn?, altId?};',
+        '{op:"add_control", id, title, groupId? | parentControlId?, statement?, guidance?, label?, class?, props?, links?, withdrawn?, altId?};',
+        '{op:"remove_control", id} (only without sub-controls; prefer withdrawn: true in published catalogs); {op:"move_control", id, groupId? | parentControlId?, before?};',
+        '{op:"add_group", id, title, parentId?, class?}; {op:"update_group", id, title?, class?}; {op:"remove_group", id} (only empty groups);',
+        '{op:"set_metadata", title?, version?, published?, lastModified?}.',
+      ].join('\n'),
+      inputSchema: z.object({
+        catalog,
+        edits: catalogEditsSchema.describe('Targeted edits, applied in order'),
+        note: z
+          .string()
+          .trim()
+          .min(1)
+          .max(5000)
+          .describe('Why the change is proposed (shown to the reviewers)'),
+        basedOn: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe(
+            'The approved revision you read (default: the latest approved); BASE_OUTDATED if it is no longer the latest',
+          ),
+      }),
+    },
+    async (a) => {
+      const r = await proposeCatalogChange(ctx, a.catalog, {
+        edits: a.edits,
+        note: a.note,
+        ...(a.basedOn !== undefined && { basedOn: a.basedOn }),
+      });
+      const { groups: _g, controls: _c, ...summary } = r;
+      const changes =
+        r.basedOn === null ? null : await diffCatalogRevisions(ctx, a.catalog, r.basedOn, r.number);
+      const base =
+        r.basedOn === null ? '' : `, based on approved revision ${r.basedOn} (unchanged)`;
+      return text(
+        `Created ${r.catalog} revision ${r.number} as DRAFT (NOT APPROVED)${base}. Next step: request_review with catalog "${r.catalog}", revision ${r.number} and expectedVersion ${r.version}; a compliance manager approves it.`,
+        json({ revision: summary, changes }),
+      );
     },
   );
 
@@ -584,16 +775,55 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
       title: 'Request a review of a draft',
       readOnly: false,
       description:
-        'Submits a draft revision (e.g. from propose_spec_change) for review, optionally naming human reviewers (user ids); for a revision already in review it sets the reviewers. This is the right way to get a spec approved. It does NOT approve anything: approval is done by human maintainers.',
+        'Submits a draft revision for review. Spec drafts (from propose_spec_change): give project, spec and revision, optionally human reviewers (user ids); for a spec revision already in review it sets the reviewers. Catalog drafts (from propose_catalog_change, your own drafts only, catalog scope "propose"): give catalog and revision, without project and reviewers; compliance managers review them. This is the right way to get a spec or catalog revision approved. It does NOT approve anything: approval is done by humans (maintainers, compliance managers).',
       inputSchema: z.object({
-        project,
-        spec: specKeySchema,
+        project: project.optional().describe('Project key (spec drafts only)'),
+        spec: specKeySchema.optional().describe('Spec key (spec drafts; with project)'),
+        catalog: catalogKeySchema
+          .optional()
+          .describe('Catalog key (catalog drafts; instead of spec)'),
         revision: z.number().int().positive(),
-        reviewers: reviewersSchema.optional().describe('User ids of human reviewers'),
+        reviewers: reviewersSchema
+          .optional()
+          .describe('User ids of human reviewers (spec drafts only)'),
         expectedVersion,
       }),
     },
     async (a) => {
+      if (a.catalog !== undefined) {
+        if (a.spec !== undefined || a.project !== undefined || a.reviewers !== undefined) {
+          throw new DomainError(
+            'VALIDATION_FAILED',
+            'A catalog review takes catalog and revision only (no project, spec or reviewers).',
+            {
+              hint: 'Catalog revisions are workspace-level and reviewed by the compliance managers; drop project, spec and reviewers.',
+            },
+          );
+        }
+        const cur = await getCatalogRevision(ctx, a.catalog, a.revision, { content: false });
+        if (cur.status === 'in_review') {
+          throw new DomainError(
+            'INVALID_TRANSITION',
+            `${a.catalog} revision ${a.revision} is already in review.`,
+            { hint: 'Wait for a compliance manager to approve or reject it.' },
+          );
+        }
+        const r = await submitCatalogRevision(
+          ctx,
+          a.catalog,
+          a.revision,
+          a.expectedVersion ?? cur.version,
+        );
+        return text(
+          `${r.catalog} revision ${r.number} is now in review. A compliance manager approves it.`,
+          json(r),
+        );
+      }
+      if (a.spec === undefined || a.project === undefined) {
+        throw new DomainError('VALIDATION_FAILED', 'Give project and spec, or catalog.', {
+          hint: 'Spec draft: project, spec and revision. Catalog draft: catalog and revision.',
+        });
+      }
       const current = await getSpec(ctx, a.project, a.spec, { revision: a.revision });
       if (current.revision.status === 'in_review') {
         if (!a.reviewers) {
@@ -626,18 +856,26 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
       title: 'Record a decision the human took in this conversation',
       readOnly: false,
       description: [
-        'Records a decision that the HUMAN you are talking to EXPLICITLY took in this conversation: approve a spec revision, accept or reject a decision (ADR), resolve a comment thread, or answer a question. Use it ONLY when the human clearly said so (e.g. "ja, SPEC-3 Revision 2 abnehmen"); never infer, assume or suggest a decision, and never record your own opinion.',
+        'Records a decision that the HUMAN you are talking to EXPLICITLY took in this conversation: approve a spec revision, accept or reject a decision (ADR), resolve a comment thread, answer a question, or (compliance managers) approve a catalog revision. Use it ONLY when the human clearly said so (e.g. "ja, SPEC-3 Revision 2 abnehmen"); never infer, assume or suggest a decision, and never record your own opinion.',
         "`quote` must be the human's words from the conversation, VERBATIM (no paraphrase). Name the human with humanUserId or humanEmail.",
-        'Project mode `confirm` (default): the decision is stored as PENDING and takes effect only after the human confirms it in SpecHub ("Im Chat entschieden"); tell the human to do so. Mode `delegation` (solo projects): it takes effect at once if the human granted you an active mandate for this action; otherwise it is refused with a hint. Mode `off`: refused; the human must act in SpecHub.',
-        "target per action: approve_revision {spec, revision}; accept_decision / reject_decision {decision}; resolve_thread {thread}; answer_question {question}. payload: approve_revision {overrideReason?} (solo mode, only if the human gave a reason to approve despite open points); accept_decision {supersedes?}; reject_decision {reason?}; answer_question {answer} (the human's answer).",
+        'Mode `confirm` (default): the decision is stored as PENDING and takes effect only after the human confirms it in SpecHub ("Im Chat entschieden"); tell the human to do so. Mode `delegation` (solo mode): it takes effect at once if the human granted you an active mandate for this action; otherwise it is refused with a hint. Mode `off`: refused; the human must act in SpecHub. Project actions follow the project setting; catalog.approve follows the workspace setting for catalogs and needs catalog scope "propose".',
+        "project: required for all actions except catalog.approve (workspace-level, omit project). target per action: approve_revision {spec, revision}; accept_decision / reject_decision {decision}; resolve_thread {thread}; answer_question {question}; catalog.approve {catalog, revision} (a catalog revision in review). payload: approve_revision / catalog.approve {overrideReason?} (solo mode, only if the human gave a reason to approve despite open points); accept_decision {supersedes?}; reject_decision {reason?}; answer_question {answer} (the human's answer).",
         'All gates still apply (open comments, blocking questions, base check, permissions of the human).',
       ].join('\n'),
       inputSchema: z.object({
-        project,
+        project: project.optional().describe('Project key (all actions except catalog.approve)'),
         humanUserId: z.uuid().optional().describe('User id of the human who decided'),
         humanEmail: z.email().optional().describe('E-mail of the human (instead of humanUserId)'),
-        action: chatDecisionActionSchema,
-        target: chatDecisionTargetSchema,
+        action: z.enum([...CHAT_DECISION_ACTIONS, 'catalog.approve']),
+        target: chatDecisionTargetSchema.extend({
+          revision: z
+            .number()
+            .int()
+            .positive()
+            .optional()
+            .describe('approve_revision / catalog.approve: revision number'),
+          catalog: catalogKeySchema.optional().describe('catalog.approve: catalog key'),
+        }),
         payload: chatDecisionPayloadSchema.optional(),
         quote: z
           .string()
@@ -646,8 +884,35 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
           .describe("The human's statement from this conversation, verbatim"),
       }),
     },
-    async ({ project: p, ...input }) => {
-      const d = await recordChatDecision(ctx, p, input);
+    async ({ project: p, action, target, ...input }) => {
+      let d;
+      if (action === 'catalog.approve') {
+        if (p !== undefined) {
+          throw new DomainError(
+            'VALIDATION_FAILED',
+            'catalog.approve is workspace-level: omit project.',
+            {
+              hint: 'Call record_human_decision again without project, target {catalog, revision}.',
+            },
+          );
+        }
+        d = await recordCatalogChatDecision(ctx, {
+          ...input,
+          action,
+          target,
+        } as RecordCatalogChatDecisionInput);
+      } else {
+        if (p === undefined) {
+          throw new DomainError('VALIDATION_FAILED', `project is required for ${action}.`, {
+            hint: 'Pass the project key; only catalog.approve is recorded without project.',
+          });
+        }
+        d = await recordChatDecision(ctx, p, {
+          ...input,
+          action,
+          target,
+        } as RecordChatDecisionInput);
+      }
       const head =
         d.status === 'pending'
           ? `Recorded as PENDING chat decision ${d.id}: ${d.action} on ${d.targetLabel}. It has NO effect yet – ${d.human.displayName} must confirm it in SpecHub ("Im Chat entschieden").`
@@ -662,11 +927,16 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
     const name = String((request.params as { name?: unknown } | undefined)?.name ?? '');
     if (!(TOOL_NAMES as readonly string[]).includes(name)) {
       log({ tool: name.slice(0, 64), ok: false, code: 'UNKNOWN_TOOL', durationMs: 0 });
-      const args = (request.params as { arguments?: { project?: unknown } } | undefined)?.arguments;
+      const args = (
+        request.params as { arguments?: { project?: unknown; catalog?: unknown } } | undefined
+      )?.arguments;
       const projectKey = typeof args?.project === 'string' ? args.project.slice(0, 64) : undefined;
+      const catalogKey = typeof args?.catalog === 'string' ? args.catalog.slice(0, 64) : undefined;
       let mode: ChatDecisionsMode | null = null;
       if (HUMAN_ONLY_NAME.test(name)) {
-        mode = await chatDecisionsModeFor(ctx, projectKey).catch(() => null);
+        mode = CATALOG_NAME.test(name)
+          ? await catalogChatDecisionsModeFor(ctx, catalogKey).catch(() => null)
+          : await chatDecisionsModeFor(ctx, projectKey).catch(() => null);
       }
       return sdkToolError(
         'UNKNOWN_TOOL',
@@ -711,13 +981,45 @@ function sdkToolError(code: string, message: string, hint: string) {
 }
 
 const HUMAN_ONLY_NAME = /approve|accept|reject|decide|resolve|answer/i;
+const CATALOG_NAME = /catalog/i;
+const DEVIATION_NAME = /deviation/i;
+
+/**
+ * Catalog chat-decision mode for MCP hints: the workspace setting `catalogChatDecisions` if the
+ * agent has catalog scope `propose` (for the named catalog, or any catalog); otherwise null.
+ */
+async function catalogChatDecisionsModeFor(
+  ctx: ServiceContext,
+  catalogKey: string | undefined,
+): Promise<ChatDecisionsMode | null> {
+  if (ctx.actor.kind !== 'agent') return null;
+  const scopes = (await agentCatalogScopes(ctx.db, [ctx.actor.agentId])).get(ctx.actor.agentId);
+  const propose = (scopes ?? []).some(
+    (s) =>
+      s.scope === 'propose' &&
+      (catalogKey === undefined || s.catalog === null || s.catalog === catalogKey),
+  );
+  if (!propose) return null;
+  return (await loadWorkspace(ctx.db, await workspaceIdOf(ctx.db, ctx.actor)))
+    .catalog_chat_decisions;
+}
 
 /**
  * Approve/accept attempts get the human-approval hint, plus record_human_decision when the
  * project (or, without a project argument, any project of the agent) accepts chat decisions;
- * everything else the tool list.
+ * catalog names point to request_review for catalogs and the workspace catalog setting,
+ * deviation names to the humans who approve deviations; everything else the tool list.
  */
 export function unknownToolHint(name: string, mode: ChatDecisionsMode | null = null): string {
+  if (HUMAN_ONLY_NAME.test(name) && CATALOG_NAME.test(name)) {
+    const base =
+      'Catalog revisions are approved by compliance managers only. Use request_review with {catalog, revision} for your draft from propose_catalog_change.';
+    if (mode === null || mode === 'off') return base;
+    return `${base} If a compliance manager explicitly approved it in this conversation, record it with record_human_decision (action catalog.approve, target {catalog, revision}, no project), quoting their words verbatim${mode === 'confirm' ? '; the human then confirms it in SpecHub' : ''}.`;
+  }
+  if (HUMAN_ONLY_NAME.test(name) && DEVIATION_NAME.test(name)) {
+    return 'Deviations are approved by humans only (maintainer and/or compliance manager, per project setting). Tell the human to approve it in SpecHub (project tab "Compliance"), or ask a question.';
+  }
   if (HUMAN_ONLY_NAME.test(name)) {
     const base =
       'Approvals and accepting decisions are done by humans only. Use request_review for a spec revision or propose_decision, and ask a question if a human must decide.';

@@ -53,6 +53,8 @@ const schema = z.object({
   OUTBOX_INTERVAL_MS: z.coerce.number().int().min(0).default(2000),
   /** Interval of the deviation check (ADR-23) in the app process (0 disables it); hourly. */
   DEVIATION_CHECK_INTERVAL_MS: z.coerce.number().int().min(0).default(3_600_000),
+  /** How often the server looks for due catalog update sources (REQ-2.8; 0 disables the job). */
+  CATALOG_UPDATE_INTERVAL_MS: z.coerce.number().int().min(0).default(3_600_000),
   /** Requests per window and client IP on /auth/* (0 disables the limit). */
   RATE_LIMIT_AUTH_MAX: z.coerce.number().int().min(0).default(30),
   /** Writes per window and agent token on /api/v1 (0 disables the limit). */

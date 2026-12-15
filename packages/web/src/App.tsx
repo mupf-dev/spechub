@@ -14,6 +14,10 @@ import { AgentPage } from './pages/AgentPage';
 import { AgentsPage } from './pages/AgentsPage';
 import { DecisionPage } from './pages/DecisionPage';
 import { AuditPage } from './pages/AuditPage';
+import { CatalogDiffPage } from './pages/CatalogDiffPage';
+import { CatalogHistoryPage } from './pages/CatalogHistoryPage';
+import { CatalogPage } from './pages/CatalogPage';
+import { CatalogsPage } from './pages/CatalogsPage';
 import { ChatDecisionsPage } from './pages/ChatDecisionsPage';
 import { DiffPage } from './pages/DiffPage';
 import { HistoryPage } from './pages/HistoryPage';
@@ -26,6 +30,7 @@ import { ProjectsPage } from './pages/ProjectsPage';
 import { SpecPage } from './pages/SpecPage';
 import { TaskPage } from './pages/TaskPage';
 import { UsersPage } from './pages/UsersPage';
+import { WorkspacePage } from './pages/WorkspacePage';
 
 // CodeMirror is only needed in the editor; keep it out of the main chunk.
 const DraftEditorPage = lazy(() => import('./pages/DraftEditorPage'));
@@ -80,6 +85,11 @@ function SignedInApp() {
                 <Route path="/mandates" element={<MandatesPage />} />
                 <Route path="/agents" element={<AgentsPage />} />
                 <Route path="/agents/:id" element={<AgentPage />} />
+                <Route path="/catalogs" element={<CatalogsPage />} />
+                <Route path="/catalogs/:catalog" element={<CatalogPage />} />
+                <Route path="/catalogs/:catalog/diff" element={<CatalogDiffPage />} />
+                <Route path="/catalogs/:catalog/history" element={<CatalogHistoryPage />} />
+                <Route path="/workspace" element={<WorkspacePage />} />
                 <Route path="/users" element={<UsersPage me={me.data} />} />
                 <Route path="/account" element={<AccountPage me={me.data} />} />
                 <Route path="*" element={<NotFound />} />

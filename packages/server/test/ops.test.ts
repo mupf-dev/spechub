@@ -214,6 +214,15 @@ describe('OpenAPI (AC-1.19.2)', () => {
     ['post', '/api/v1/projects/{key}/mapping-proposals/{id}/accept'],
     ['post', '/api/v1/projects/{key}/mapping-proposals/{id}/reject'],
     ['get', '/api/v1/projects/{key}/compliance/coverage'],
+    // Phase 7: OSCAL import/export, templates, update sources, SoA OSCAL (agent B2)
+    ['post', '/api/v1/catalogs/import'],
+    ['post', '/api/v1/catalogs/import/preview'],
+    ['get', '/api/v1/catalogs/templates'],
+    ['post', '/api/v1/catalogs/templates/{template}/install'],
+    ['get', '/api/v1/catalogs/{catalog}/revisions/{n}/export'],
+    ['put', '/api/v1/catalogs/{catalog}/update-source'],
+    ['delete', '/api/v1/catalogs/{catalog}/update-source'],
+    ['post', '/api/v1/catalogs/{catalog}/update-source/check'],
     ['get', '/api/v1/projects/{key}/compliance/soa'],
   ];
 

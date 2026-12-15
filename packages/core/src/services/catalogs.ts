@@ -1,6 +1,6 @@
 import { sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
-import type { Actor, AgentScope } from '../actor.ts';
+import type { Actor, AgentScope, SystemActor } from '../actor.ts';
 import { appendAudit, canonicalJson } from '../audit.ts';
 import {
   applyCatalogEdits,
@@ -761,12 +761,103 @@ function assertCatalogStatus(
   );
 }
 
-const authorColumns = (a: Actor) => ({
+const authorColumns = (a: Actor | SystemActor) => ({
   author_kind: a.kind as ActorKind,
   author_user_id: a.kind === 'human' ? a.userId : null,
   author_agent_id: a.kind === 'agent' ? a.agentId : null,
   author_label: a.displayName,
 });
+
+/**
+ * Inserts a catalog row (no permission check, no audit): the caller checked `catalog.edit`
+ * and writes the one audit entry of its operation.
+ */
+export async function insertCatalogRow(
+  trx: Trx,
+  workspaceId: string,
+  data: z.output<typeof createCatalogSchema>,
+  createdBy: string,
+): Promise<CatalogRow> {
+  const exists = await trx
+    .selectFrom('catalogs')
+    .select('id')
+    .where('workspace_id', '=', workspaceId)
+    .where('key', '=', data.key)
+    .executeTakeFirst();
+  if (exists) {
+    throw new DomainError('CONFLICT', `Catalog ${data.key} already exists.`, {
+      hint: 'Catalog keys are unique per workspace and never change; choose another key.',
+      details: { catalog: data.key },
+    });
+  }
+  try {
+    return await trx
+      .insertInto('catalogs')
+      .values({
+        workspace_id: workspaceId,
+        key: data.key,
+        title: data.title,
+        description: data.description,
+        kind: data.kind,
+        source: JSON.stringify(data.source),
+        created_by_label: createdBy,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+  } catch (e) {
+    if (isUniqueViolation(e))
+      throw new DomainError('CONFLICT', `Catalog ${data.key} already exists.`);
+    throw e;
+  }
+}
+
+/**
+ * Inserts a draft revision with the given content, based on the latest approved revision (no
+ * permission check, no audit). `catalog` must be locked by the caller. Returns the new row.
+ */
+export async function insertCatalogRevision(
+  trx: Trx,
+  catalog: CatalogRow,
+  author: Actor | SystemActor,
+  content: CatalogContent,
+  opts: { note?: string | null | undefined } = {},
+): Promise<{ row: CatalogRevisionRow; catalog: CatalogRow; basedOn: number | null }> {
+  const latest = await latestApprovedCatalogNo(trx, catalog.id);
+  const number = catalog.revision_counter + 1;
+  await trx
+    .updateTable('catalogs')
+    .set({ revision_counter: number, updated_at: new Date() })
+    .where('id', '=', catalog.id)
+    .execute();
+  const row = await trx
+    .insertInto('catalog_revisions')
+    .values({
+      catalog_id: catalog.id,
+      number,
+      status: 'draft',
+      based_on: latest,
+      metadata: JSON.stringify(content.metadata),
+      oscal_extra: jsonOrNull(content.oscalExtra),
+      note: opts.note ?? null,
+      ...authorColumns(author),
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  await writeCatalogContent(trx, row.id, null, content);
+  return { row, catalog: { ...catalog, revision_counter: number }, basedOn: latest };
+}
+
+/** Loads a catalog of a workspace by key (no permission check). */
+export async function loadCatalogByKey(
+  db: Exec,
+  workspaceId: string,
+  key: string,
+  lock = false,
+): Promise<CatalogRow> {
+  return loadCatalogRow(db, workspaceId, key, lock);
+}
+
+export { catalogSnapshot };
 
 // ---------------------------------------------------------------------------------------------
 // Catalogs
@@ -781,37 +872,7 @@ export async function createCatalog(
     const tctx = { ...ctx, db: trx };
     await assertCatalogPermission(tctx, 'catalog.edit', null);
     const ws = await workspaceIdOf(trx, ctx.actor);
-    const exists = await trx
-      .selectFrom('catalogs')
-      .select('id')
-      .where('workspace_id', '=', ws)
-      .where('key', '=', data.key)
-      .executeTakeFirst();
-    if (exists) {
-      throw new DomainError('CONFLICT', `Catalog ${data.key} already exists.`, {
-        hint: 'Catalog keys are unique per workspace and never change; choose another key.',
-      });
-    }
-    let row: CatalogRow;
-    try {
-      row = await trx
-        .insertInto('catalogs')
-        .values({
-          workspace_id: ws,
-          key: data.key,
-          title: data.title,
-          description: data.description,
-          kind: data.kind,
-          source: JSON.stringify(data.source),
-          created_by_label: ctx.actor.displayName,
-        })
-        .returningAll()
-        .executeTakeFirstOrThrow();
-    } catch (e) {
-      if (isUniqueViolation(e))
-        throw new DomainError('CONFLICT', `Catalog ${data.key} already exists.`);
-      throw e;
-    }
+    const row = await insertCatalogRow(trx, ws, data, ctx.actor.displayName);
     const view = await catalogView(trx, row);
     await appendAudit(trx, ctx.actor, {
       projectId: null,
@@ -978,35 +1039,15 @@ export async function createCatalogRevision(
         : data.edits !== undefined
           ? applyCatalogEdits(base, data.edits)
           : base;
-    const number = catalog.revision_counter + 1;
-    await trx
-      .updateTable('catalogs')
-      .set({ revision_counter: number, updated_at: new Date() })
-      .where('id', '=', catalog.id)
-      .execute();
-    const row = await trx
-      .insertInto('catalog_revisions')
-      .values({
-        catalog_id: catalog.id,
-        number,
-        status: 'draft',
-        based_on: latest,
-        metadata: JSON.stringify(content.metadata),
-        oscal_extra: jsonOrNull(content.oscalExtra),
-        note: data.note ?? null,
-        ...authorColumns(ctx.actor),
-      })
-      .returningAll()
-      .executeTakeFirstOrThrow();
-    await writeCatalogContent(trx, row.id, null, content);
-    const view = await buildCatalogRevisionView(
+    const { row, catalog: updated } = await insertCatalogRevision(
       trx,
-      { ...catalog, revision_counter: number },
-      row,
-      {
-        content: false,
-      },
+      catalog,
+      ctx.actor,
+      content,
+      { note: data.note },
     );
+    const number = row.number;
+    const view = await buildCatalogRevisionView(trx, updated, row, { content: false });
     const { groups: _g, controls: _c, ...summary } = view;
     await appendAudit(trx, ctx.actor, {
       projectId: null,

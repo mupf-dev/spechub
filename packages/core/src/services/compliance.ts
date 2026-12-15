@@ -60,7 +60,6 @@ import type {
 } from '../db/types.ts';
 import { diffSpec } from '../diff.ts';
 import { DomainError, validation } from '../errors.ts';
-import { renderOscalComponentDefinition } from '../oscal/soa.ts';
 import type { StatementOfApplicability, SoaControl } from '../oscal/soa.ts';
 import type { OscalParam } from '../oscal/types.ts';
 import { renderParameterInsertions } from '../oscal/markdown.ts';
@@ -75,6 +74,7 @@ import {
 import { iso, parseInput } from './input.ts';
 import { staleChangesOf, taskIdOf, taskKey } from './plans.ts';
 import { loadContent, loadRevision } from './specs.ts';
+import { exportSoaOscal } from './soa-oscal.ts';
 import { isComplianceManager } from './workspace.ts';
 
 /**
@@ -2066,6 +2066,11 @@ export async function exportStatementOfApplicability(
       issues: [{ path: 'format', message: 'csv, json, markdown or oscal' }],
     });
   }
+  if (format === 'oscal') {
+    const soa = await getStatementOfApplicability(ctx, projectKey, opts);
+    return (await exportSoaOscal(ctx, projectKey, { load: () => Promise.resolve(soa), ...opts }))
+      .body;
+  }
   const soa = await getStatementOfApplicability(ctx, projectKey, opts);
   switch (format) {
     case 'csv':
@@ -2074,8 +2079,6 @@ export async function exportStatementOfApplicability(
       return soaToMarkdown(soa);
     case 'json':
       return `${JSON.stringify(soa, null, 2)}\n`;
-    case 'oscal':
-      return `${JSON.stringify(renderOscalComponentDefinition(soa), null, 2)}\n`;
   }
 }
 

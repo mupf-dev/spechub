@@ -106,6 +106,9 @@ export type ApprovalMode = 'team' | 'solo';
 export type ChatDecisionsMode = 'off' | 'confirm' | 'delegation';
 export type ChatDecisionAction =
   'approve_revision' | 'accept_decision' | 'reject_decision' | 'resolve_thread' | 'answer_question';
+/** Workspace-level chat decision actions (catalogs, REQ-2.15); recorded without a project. */
+export type CatalogChatDecisionAction = 'catalog.approve';
+export type AnyChatDecisionAction = ChatDecisionAction | CatalogChatDecisionAction;
 export type ChatDecisionStatus = 'pending' | 'confirmed' | 'discarded' | 'applied';
 
 /** Chat origin of an approval, a decision or an audit entry ("im Chat entschieden"). */
@@ -121,18 +124,21 @@ export type ChatOrigin = {
 
 export type ChatDecisionView = {
   id: string;
-  project: string;
+  /** Null for workspace-level decisions (catalogs). */
+  project: string | null;
   human: { userId: string; displayName: string };
   agent: { id: string; name: string };
   tokenId: string;
   mode: 'confirm' | 'delegation';
-  action: ChatDecisionAction;
+  action: AnyChatDecisionAction;
   target: {
     spec: string | null;
     revision: number | null;
     decision: string | null;
     thread: string | null;
     question: string | null;
+    /** catalog.approve: catalog key; `revision` is the catalog revision. */
+    catalog?: string | null;
   };
   targetLabel: string;
   payload: { overrideReason?: string; supersedes?: string; reason?: string; answer?: string };
@@ -153,10 +159,11 @@ export type BatchConfirmResult = {
 
 export type MandateView = {
   id: string;
-  project: string;
+  /** Null for workspace-level mandates (catalog approvals). */
+  project: string | null;
   human: { userId: string; displayName: string };
   agent: { id: string; name: string };
-  actions: ChatDecisionAction[];
+  actions: AnyChatDecisionAction[];
   createdAt: string;
   expiresAt: string;
   revokedAt: string | null;
@@ -427,7 +434,8 @@ export type SpecTrace = {
 };
 
 /** `criterion` and `plan` hits only come from exact key matches (UX B5). */
-export type SearchType = 'spec' | 'decision' | 'requirement' | 'task' | 'criterion' | 'plan';
+export type SearchType =
+  'spec' | 'decision' | 'requirement' | 'task' | 'criterion' | 'plan' | 'control';
 export const SEARCH_TYPES: SearchType[] = [
   'spec',
   'requirement',
@@ -435,6 +443,7 @@ export const SEARCH_TYPES: SearchType[] = [
   'decision',
   'plan',
   'task',
+  'control',
 ];
 export type SearchHit = {
   type: SearchType;
@@ -442,10 +451,12 @@ export type SearchHit = {
   title: string;
   snippet: string;
   revision?: number | null;
-  /** Optional, see "UI notes" in docs/contracts/phase2.md (needed for cross-project search). */
-  project?: string;
+  /** Optional, see "UI notes" in docs/contracts/phase2.md; null for catalog controls (phase 7). */
+  project?: string | null;
   /** Optional for requirement hits; derived from the REQ key when absent. */
   spec?: string;
+  /** Catalog key of a control hit (phase 7). */
+  catalog?: string;
 };
 
 export type ExternalRefView = {
@@ -768,7 +779,11 @@ export type AgentView = {
   createdAt?: string;
   disabledAt: string | null;
   scopes: AgentProjectScope[];
+  /** Catalog scopes (REQ-2.16); `catalog` null = all catalogs. */
+  catalogScopes: AgentCatalogScope[];
 };
+
+export type AgentCatalogScope = { catalog: string | null; scope: AgentScope };
 
 export type AgentInput = {
   name: string;

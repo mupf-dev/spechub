@@ -39,6 +39,8 @@ export * from './services/catalog-comments.ts';
 export * from './compliance-schemas.ts';
 export * from './compliance-model.ts';
 export * from './services/compliance.ts';
+export * from './services/catalog-oscal.ts';
+export * from './services/soa-oscal.ts';
 export * from './integrations/events.ts';
 export * from './integrations/adapter.ts';
 export * from './integrations/outbox.ts';

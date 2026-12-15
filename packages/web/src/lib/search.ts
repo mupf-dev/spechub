@@ -1,4 +1,5 @@
 import { SEARCH_TYPES, type SearchHit, type SearchType } from '../api/types';
+import { catalogPath } from './catalogs';
 import { decisionPath, requirementPath, specOfRequirement, specPath } from './decision';
 import { specOfKey } from './refs';
 import { planPath, taskPath } from './tasks';
@@ -33,7 +34,7 @@ export function parseKeyQuery(q: string): KeyQuery | null {
 
 /**
  * Groups hits by type in a fixed order (specs, requirements, criteria, decisions, plans,
- * tasks); keeps rank order. When `query` is a key and a hit has that key, it is pulled into
+ * tasks, controls); keeps rank order. When `query` is a key and a hit has that key, it is pulled into
  * a leading `goto` group.
  */
 export function groupHits(hits: SearchHit[], query?: string): HitGroup[] {
@@ -55,6 +56,11 @@ export const flattenGroups = (groups: HitGroup[]): SearchHit[] => groups.flatMap
  * the hit cannot be opened (null).
  */
 export function hitPath(hit: SearchHit, currentProject?: string | null): string | null {
+  // Controls of approved catalog revisions live at workspace level (phase 7).
+  if (hit.type === 'control')
+    return hit.catalog
+      ? catalogPath(hit.catalog, { revision: hit.revision, control: hit.key })
+      : null;
   const project = hit.project ?? currentProject;
   if (!project) return null;
   switch (hit.type) {

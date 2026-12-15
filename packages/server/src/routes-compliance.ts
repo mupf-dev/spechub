@@ -4,6 +4,7 @@ import {
   approveDeviation,
   confirmApplicability,
   coverageStatusSchema,
+  exportSoaOscal,
   exportStatementOfApplicability,
   getComplianceCoverage,
   getSubscription,
@@ -605,7 +606,7 @@ export function registerComplianceRoutes(
       schema: {
         tags,
         summary:
-          'Statement of applicability as CSV (default), JSON, Markdown or OSCAL component definition',
+          'Statement of applicability as CSV (default), JSON, Markdown or OSCAL 1.2.3 component definition (one implemented requirement per subscribed control)',
         params: projectParams,
         querystring: z.object({
           format: z.enum(['csv', 'json', 'markdown', 'oscal']).default('csv'),
@@ -625,6 +626,15 @@ export function registerComplianceRoutes(
     },
     async (req, reply) => {
       const format = req.query.format;
+      if (format === 'oscal') {
+        // OSCAL component definition (REQ-2.17, B2's exportSoaOscal with the milestone-2 data).
+        const out = await exportSoaOscal(ctx(req), req.params.key);
+        return reply
+          .type(out.contentType)
+          .header('Content-Disposition', `attachment; filename="${out.filename}"`)
+          .serializer((body: unknown) => body as string)
+          .send(out.body as never);
+      }
       const body = await exportStatementOfApplicability(ctx(req), req.params.key, format);
       const day = new Date().toISOString().slice(0, 10);
       const filename = `soa-${req.params.key}-${day}.${SOA_EXT[format]}`.replace(
@@ -634,7 +644,8 @@ export function registerComplianceRoutes(
       return reply
         .type(SOA_TYPES[format])
         .header('Content-Disposition', `attachment; filename="${filename}"`)
-        .send(body);
+        .serializer((b: unknown) => b as string)
+        .send(body as never); // pre-serialised (serializer above)
     },
   );
 }

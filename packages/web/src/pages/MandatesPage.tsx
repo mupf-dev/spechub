@@ -164,9 +164,7 @@ function MandateTable({ items }: { items: MandateView[] }) {
         <tbody>
           {items.map((m) => (
             <tr key={m.id}>
-              <td>
-                <code>{m.project}</code>
-              </td>
+              <td>{m.project ? <code>{m.project}</code> : t('chat.workspaceLevel')}</td>
               <td>{m.agent.name}</td>
               <td>{m.actions.map((a) => t(`chat.action.${a}` as const)).join(', ')}</td>
               <td className="nowrap">{formatDate(m.revokedAt ?? m.expiresAt)}</td>
