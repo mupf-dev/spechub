@@ -37,8 +37,10 @@ export function ChatDecisionsPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['chatDecisions'] });
-    // Confirmations change specs, decisions, questions and reviews.
+    // Confirmations change specs, decisions, questions, reviews and catalog revisions.
     void qc.invalidateQueries({ queryKey: ['myReviews'] });
+    void qc.invalidateQueries({ queryKey: ['catalog'] });
+    void qc.invalidateQueries({ queryKey: ['catalogs'] });
   };
   const errorText = (e: unknown) =>
     e instanceof ApiError
@@ -111,8 +113,9 @@ export function ChatDecisionsPage() {
             <li key={d.id} className="card">
               <div>
                 <strong>{t(`chat.action.${d.action}` as const)}</strong>{' '}
+                {d.project === null && <span className="badge">{t('chat.workspaceLevel')}</span>}{' '}
                 <Link to={chatDecisionLink(d)}>
-                  <code>{d.project}</code> {d.targetLabel}
+                  <code>{d.project ?? d.target.catalog}</code> {d.targetLabel}
                 </Link>
               </div>
               <blockquote className="quote" aria-label={t('chat.quote')}>
