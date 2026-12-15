@@ -341,6 +341,58 @@ describe('controls and applicability over REST', () => {
     expect(
       doc.paths['/api/v1/projects/{key}/controls/{catalog}/{control}/applicability']!.put,
     ).toBeDefined();
+    for (const op of ['accept', 'reject'])
+      expect(doc.paths[`/api/v1/projects/{key}/compliance/proposals/${op}`]!.post!.tags).toEqual([
+        'compliance',
+      ]);
+  });
+
+  it('REQ-2.18: bulk accept and reject of proposals with per-item results', async () => {
+    const propose = async (control: string, body: Record<string, unknown>) =>
+      (await asAgent(bot, 'POST', `${base}/mapping-proposals`, { catalog: K, control, ...body }))
+        .json() as { id: string };
+    const a = await propose('ORG.1', { status: 'applicable', scope: 'project' });
+    const n = await propose('ac-2.1', { status: 'not_applicable', justification: 'SSO only.' });
+    const r = await propose('Art.13', { status: 'not_applicable', justification: 'No users.' });
+    const url = `${base}/compliance/proposals`;
+    expectProblem(
+      await call(app, contributor, 'POST', `${url}/accept`, { body: { ids: [a.id] } }),
+      403,
+      'FORBIDDEN',
+    );
+    expectProblem(await asAgent(bot, 'POST', `${url}/accept`, { ids: [a.id] }), 403, 'FORBIDDEN');
+    expectProblem(
+      await call(app, maintainer, 'POST', `${url}/accept`, { body: {} }),
+      400,
+      'VALIDATION_FAILED',
+    );
+    const rej = await ok(
+      await call(app, maintainer, 'POST', `${url}/reject`, {
+        body: { ids: [r.id], reason: 'Check again.' },
+      }),
+    );
+    expect(rej).toMatchObject({ action: 'reject', succeeded: 1, failed: 0 });
+    const acc = await ok(
+      await call(app, maintainer, 'POST', `${url}/accept`, {
+        body: { filter: { catalog: K, status: 'not_applicable' }, note: 'Bulk review.' },
+      }),
+    );
+    expect(acc).toMatchObject({
+      action: 'accept',
+      requested: 1,
+      succeeded: 1,
+      byStatus: { not_applicable: 1 },
+      items: [{ id: n.id, control: 'ac-2.1', outcome: 'accepted', error: null }],
+    });
+    const mixed = await ok(
+      await call(app, maintainer, 'POST', `${url}/accept`, { body: { ids: [a.id, r.id] } }),
+    );
+    expect(mixed).toMatchObject({ succeeded: 1, failed: 1 });
+    expect(mixed.items[1]).toMatchObject({
+      id: r.id,
+      outcome: 'failed',
+      error: { code: 'INVALID_TRANSITION' },
+    });
   });
 
   it('unsubscribing needs If-Match and keeps decisions archived', async () => {

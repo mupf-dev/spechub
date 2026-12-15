@@ -3,22 +3,24 @@
  * tells the caller (human or agent) what to do instead. REST maps them to RFC 9457 problem
  * documents, MCP to tool errors (ADR-16).
  */
-export type ErrorCode =
-  | 'VALIDATION_FAILED'
-  | 'NOT_FOUND'
-  | 'UNAUTHENTICATED'
-  | 'FORBIDDEN'
-  | 'HUMAN_APPROVAL_REQUIRED'
-  | 'SCOPE_INSUFFICIENT'
-  | 'CONFLICT'
-  | 'VERSION_MISMATCH'
-  | 'PRECONDITION_REQUIRED'
-  | 'INVALID_TRANSITION'
-  | 'REVISION_IMMUTABLE'
-  | 'BASE_OUTDATED'
-  | 'APPROVAL_BLOCKED'
-  | 'RATE_LIMITED'
-  | 'NOT_CONFIGURED';
+export const ERROR_CODES = [
+  'VALIDATION_FAILED',
+  'NOT_FOUND',
+  'UNAUTHENTICATED',
+  'FORBIDDEN',
+  'HUMAN_APPROVAL_REQUIRED',
+  'SCOPE_INSUFFICIENT',
+  'CONFLICT',
+  'VERSION_MISMATCH',
+  'PRECONDITION_REQUIRED',
+  'INVALID_TRANSITION',
+  'REVISION_IMMUTABLE',
+  'BASE_OUTDATED',
+  'APPROVAL_BLOCKED',
+  'RATE_LIMITED',
+  'NOT_CONFIGURED',
+] as const;
+export type ErrorCode = (typeof ERROR_CODES)[number];
 
 const statusByCode: Record<ErrorCode, number> = {
   VALIDATION_FAILED: 400,

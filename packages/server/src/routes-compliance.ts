@@ -1,9 +1,12 @@
 import {
   acceptMappingProposal,
+  acceptProposals,
+  acceptProposalsSchema,
   applicabilityInputSchema,
   approveDeviation,
   confirmApplicability,
   coverageStatusSchema,
+  ERROR_CODES,
   exportSoaOscal,
   exportStatementOfApplicability,
   getComplianceCoverage,
@@ -14,7 +17,9 @@ import {
   mappingProposalInputSchema,
   proposeMapping,
   rejectMappingProposal,
+  rejectProposals,
   rejectProposalSchema,
+  rejectProposalsSchema,
   setApplicability,
   subscribe,
   subscribeSchema,
@@ -25,6 +30,7 @@ import {
   upgradeSubscriptionSchema,
   type ApplicabilityProposalView,
   type ApplicabilityView,
+  type BulkProposalResult,
   type ComplianceCoverageView,
   type ProjectControlInfo,
   type ProjectControlSummary,
@@ -188,6 +194,40 @@ export const proposalView = o({
   version: z.number().int(),
 });
 
+const errorCode = z.enum(ERROR_CODES).describe('Stable error code, e.g. INVALID_TRANSITION');
+export const bulkProposalResult = o({
+  batch: z.string().describe('Batch ID, also in each per-item audit entry (after.batch.id)'),
+  action: z.enum(['accept', 'reject']),
+  requested: z.number().int(),
+  succeeded: z.number().int(),
+  failed: z.number().int(),
+  remaining: z
+    .number()
+    .int()
+    .describe('Open proposals matching the filter beyond the limit of 1000 (left open)'),
+  byStatus: o({
+    applicable: z.number().int(),
+    not_applicable: z.number().int(),
+    deviation: z.number().int(),
+  }).describe('Decided proposals per proposed status'),
+  deviationsPendingApproval: z.number().int(),
+  notice: z
+    .string()
+    .nullable()
+    .describe('Accepted deviations still need their deviation approval (ADR-23)'),
+  items: z.array(
+    o({
+      id: z.string(),
+      catalog: z.string().nullable(),
+      control: z.string().nullable(),
+      status: applicabilityStatus.nullable().describe('Proposed status (null: not found)'),
+      outcome: z.enum(['accepted', 'rejected', 'failed']),
+      deviationApprovalPending: z.boolean(),
+      error: o({ code: errorCode, message: z.string(), hint: z.string().nullable() }).nullable(),
+    }),
+  ),
+});
+
 const counts = o({
   total: z.number().int(),
   unmapped: z.number().int(),
@@ -245,6 +285,7 @@ const checks: true[] = [
   true as Same<typeof proposalView, ApplicabilityProposalView>,
   true as Same<typeof complianceCoverageView, ComplianceCoverageView>,
   true as Same<typeof projectControlInfo, ProjectControlInfo>,
+  true as Same<typeof bulkProposalResult, BulkProposalResult>,
 ];
 void checks;
 
@@ -585,6 +626,35 @@ export function registerComplianceRoutes(
       },
     },
     async (req) => rejectMappingProposal(ctx(req), req.params.key, req.params.id, req.body),
+  );
+
+  r.post(
+    `${P}/compliance/proposals/accept`,
+    {
+      schema: {
+        tags,
+        summary:
+          'Accept many open mapping proposals (maintainer+, humans; REQ-2.18): ids, or filter {catalog, status, proposedBy}; each is applied and audited like a single accept, failures are listed per item',
+        params: projectParams,
+        body: acceptProposalsSchema,
+        response: { 200: bulkProposalResult },
+      },
+    },
+    async (req) => acceptProposals(ctx(req), req.params.key, req.body),
+  );
+  r.post(
+    `${P}/compliance/proposals/reject`,
+    {
+      schema: {
+        tags,
+        summary:
+          'Reject many open mapping proposals with one reason (maintainer+, humans; REQ-2.18); failures are listed per item',
+        params: projectParams,
+        body: rejectProposalsSchema,
+        response: { 200: bulkProposalResult },
+      },
+    },
+    async (req) => rejectProposals(ctx(req), req.params.key, req.body),
   );
 
   r.get(
