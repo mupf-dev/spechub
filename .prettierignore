@@ -19,3 +19,5 @@ docs/design/fonts
 packages/core/test/fixtures/oscal/oscal_*_schema.json
 # Golden output of the context bundle section "## Controls", compared byte for byte.
 packages/core/test/fixtures/context-controls.golden.md
+# Golden output of the context bundle section "## Working agreement" (REQ-1.32).
+packages/core/test/fixtures/context-working-agreement.golden.md

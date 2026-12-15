@@ -14,6 +14,7 @@ import * as m0009 from './migrations/0009_local_accounts.ts';
 import * as m0010 from './migrations/0010_user_api_keys.ts';
 import * as m0011 from './migrations/0011_catalogs.ts';
 import * as m0012 from './migrations/0012_compliance.ts';
+import * as m0013 from './migrations/0013_working_agreement.ts';
 
 export type Db = Kysely<Database>;
 
@@ -42,6 +43,7 @@ const migrations: Record<string, Migration> = {
   '0010_user_api_keys': m0010,
   '0011_catalogs': m0011,
   '0012_compliance': m0012,
+  '0013_working_agreement': m0013,
 };
 
 class StaticProvider implements MigrationProvider {

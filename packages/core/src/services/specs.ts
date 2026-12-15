@@ -23,7 +23,7 @@ import { diffSpec, type SpecDiff } from '../diff.ts';
 import { DomainError, validation } from '../errors.ts';
 import { normalizeBlock, parseSpec, renderSpec } from '../markdown/index.ts';
 import { acKey, parseSpecKey, reqKey, specKey, type SpecContent } from '../model.ts';
-import { assertCan, type Permission } from '../permissions.ts';
+import { assertCan, can, type Permission } from '../permissions.ts';
 import {
   approvalOverrideSchema,
   createSpecSchema,
@@ -46,6 +46,7 @@ import {
   effectiveRequiredApprovals,
   hasBlockers,
   listApprovals,
+  defaultReviewersFor,
   setReviewers,
   type ApprovalView,
 } from './review-store.ts';
@@ -918,6 +919,13 @@ export async function submitRevision(
       await assertCanRequestReview(ctx, w);
       await setReviewers(ctx, w.trx, w.project, updated, reviewers);
       review = await buildReviewView(w.trx, w.project, updated);
+    } else if (await mayRequestReview(ctx, w)) {
+      // Without named reviewers the project's default reviewers are requested (REQ-1.32).
+      const defaults = await defaultReviewersFor(w.trx, w.project, updated);
+      if (defaults.length > 0) {
+        await setReviewers(ctx, w.trx, w.project, updated, defaults);
+        review = { ...(await buildReviewView(w.trx, w.project, updated))!, defaultReviewers: true };
+      }
     }
     await auditRevision(ctx, w, 'spec.revision_submitted', revisionView(w.rev, latest), {
       ...revisionView(updated, latest),
@@ -968,6 +976,16 @@ export async function withdrawRevision(
 async function assertCanRequestReview(ctx: ServiceContext, w: RevisionWrite): Promise<void> {
   const m = await membershipOf(w.trx, ctx.actor, w.project.id);
   assertCan(
+    ctx.actor,
+    'review.request',
+    m,
+    ctx.actor.kind === 'human' && ctx.actor.isWorkspaceAdmin,
+  );
+}
+
+async function mayRequestReview(ctx: ServiceContext, w: RevisionWrite): Promise<boolean> {
+  const m = await membershipOf(w.trx, ctx.actor, w.project.id);
+  return can(
     ctx.actor,
     'review.request',
     m,

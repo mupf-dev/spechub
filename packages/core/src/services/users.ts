@@ -5,6 +5,7 @@ import type { ServiceContext } from '../context.ts';
 import type { Db } from '../db/index.ts';
 import type { UserRow } from '../db/types.ts';
 import { DomainError } from '../errors.ts';
+import { seedDefaultWorkingAgreement } from './working-agreement.ts';
 
 export type UserView = {
   id: string;
@@ -33,11 +34,14 @@ export async function ensureDefaultWorkspace(db: Db): Promise<{ id: string }> {
       .limit(1)
       .executeTakeFirst();
     if (again) return again;
-    return trx
+    const created = await trx
       .insertInto('workspaces')
       .values({ name: DEFAULT_WORKSPACE_NAME })
       .returning('id')
       .executeTakeFirstOrThrow();
+    // A new workspace starts with the default working agreement (REQ-1.32).
+    await seedDefaultWorkingAgreement(trx as unknown as Db);
+    return created;
   });
 }
 

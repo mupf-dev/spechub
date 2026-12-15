@@ -9,12 +9,14 @@ import { parseInput } from './input.ts';
 import { getTask, getTaskTrace, type TaskView } from './plans.ts';
 import { listQuestions, type QuestionView } from './questions.ts';
 import { getSpec, type SpecView } from './specs.ts';
+import { getProjectWorkingAgreement, workingAgreementSection } from './working-agreement.ts';
 
 /**
  * Context bundle for agents (REQ-1.21, docs/contracts/phase5.md): one Markdown document with
  * everything an agent needs for a task or a spec. Texts come from the latest approved
  * revision (ADR-15); a stale task carries a warning with the changed keys, an explicitly
- * requested unapproved revision a NOT APPROVED marker. Headings and order are fixed.
+ * requested unapproved revision a NOT APPROVED marker. Headings and order are fixed; the
+ * working agreement (REQ-1.32) comes right after the header, in short form.
  */
 export type ContextTarget = z.input<typeof contextTargetSchema>;
 
@@ -122,11 +124,13 @@ async function taskBundle(
   const controls = await controlsSectionFor(ctx, projectKey, [
     ...new Set([...task.requirements, ...task.criteria.map(reqOfCriterion)]),
   ]);
+  const agreement = await getProjectWorkingAgreement(ctx, projectKey);
   const header = headerLines(task.key, spec, projectKey, generatedAt);
   if (task.stale) header.push(staleLine(task, spec.revision.number));
   const md = [
     ...header,
     '',
+    ...workingAgreementSection(agreement, projectKey),
     ...taskSection(task, deps),
     ...requirementSection(requirements),
     ...criteriaSection([...groups.values()]),
@@ -182,9 +186,11 @@ async function specBundle(
     spec.content.requirements.map((r) => r.key),
   );
 
+  const agreement = await getProjectWorkingAgreement(ctx, projectKey);
   const md = [
     ...headerLines(spec.key, spec, projectKey, generatedAt),
     '',
+    ...workingAgreementSection(agreement, projectKey),
     ...requirementSection(requirements),
     ...criteriaSection(groups),
     ...specSections(spec),

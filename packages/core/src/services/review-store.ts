@@ -196,6 +196,28 @@ export async function setReviewers(
     .execute();
 }
 
+/**
+ * Default reviewers of the project (REQ-1.32) for a revision: those still members with role
+ * contributor or higher, without the revision's author when the author may not approve.
+ */
+export async function defaultReviewersFor(
+  db: Exec,
+  project: ProjectRow,
+  rev: RevisionRow,
+): Promise<string[]> {
+  const ids = project.default_reviewers;
+  if (ids.length === 0) return [];
+  const rows = await db
+    .selectFrom('project_members')
+    .select(['user_id', 'role'])
+    .where('project_id', '=', project.id)
+    .where('user_id', 'in', ids)
+    .execute();
+  const ok = new Set(rows.filter((r) => r.role !== 'reader').map((r) => r.user_id));
+  const author = effectiveAuthorMayApprove(project) ? null : rev.author_user_id;
+  return ids.filter((id) => ok.has(id) && id !== author);
+}
+
 /** Review state of a revision; null if no review was ever requested. */
 export async function buildReviewView(
   db: Exec,

@@ -4,7 +4,12 @@ import { DomainError } from '../errors.ts';
 import { specKey } from '../model.ts';
 import { reviewersSchema } from '../schemas.ts';
 import { parseInput } from './input.ts';
-import { buildReviewView, setReviewers, type ReviewView } from './review-store.ts';
+import {
+  buildReviewView,
+  defaultReviewersFor,
+  setReviewers,
+  type ReviewView,
+} from './review-store.ts';
 import { loadRevision, loadSpec, withRevision } from './specs.ts';
 
 export type {
@@ -29,7 +34,8 @@ export type MyReviewItem = {
 
 /**
  * Requests a review of a revision in review (REQ-1.13). Re-requesting replaces the reviewers
- * of the open request. Reviewers are human members with role contributor or higher.
+ * of the open request. Reviewers are human members with role contributor or higher. Without
+ * reviewers the project's default reviewers are requested (REQ-1.32).
  */
 export async function requestReview(
   ctx: ServiceContext,
@@ -38,7 +44,7 @@ export async function requestReview(
   revision: number,
   reviewers: string[],
 ): Promise<ReviewView> {
-  const ids = parseInput(reviewersSchema, reviewers);
+  const named = reviewers.length === 0 ? [] : parseInput(reviewersSchema, reviewers);
   return withRevision(ctx, projectKey, specKeyStr, revision, 'review.request', async (w) => {
     if (w.rev.status !== 'in_review') {
       throw new DomainError(
@@ -52,6 +58,14 @@ export async function requestReview(
         },
       );
     }
+    const defaults = named.length === 0;
+    const ids = defaults ? await defaultReviewersFor(w.trx, w.project, w.rev) : named;
+    if (ids.length === 0) {
+      throw new DomainError('VALIDATION_FAILED', 'reviewers: name at least one reviewer.', {
+        hint: 'The project has no default reviewers. Name human reviewers (user ids of members with role contributor or higher), or ask a project admin to set default reviewers.',
+        details: { issues: [{ path: 'reviewers', message: 'required' }] },
+      });
+    }
     const before = await buildReviewView(w.trx, w.project, w.rev);
     await setReviewers(ctx, w.trx, w.project, w.rev, ids);
     const after = (await buildReviewView(w.trx, w.project, w.rev))!;
@@ -61,7 +75,7 @@ export async function requestReview(
       objectType: 'spec_revision',
       objectId: `${w.project.key}/${specKey(w.spec.number)}/${w.rev.number}`,
       before: before ?? undefined,
-      after,
+      after: defaults ? { ...after, defaultReviewers: true } : after,
       requestId: ctx.requestId,
     });
     return after;
