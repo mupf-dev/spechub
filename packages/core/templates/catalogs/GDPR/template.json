@@ -1,0 +1,15 @@
+{
+  "key": "GDPR",
+  "title": "GDPR (Regulation (EU) 2016/679)",
+  "description": "Regulation (EU) 2016/679 on the protection of natural persons with regard to the processing of personal data and on the free movement of such data (General Data Protection Regulation): chapters, sections and all 99 articles with their text (English), as published in the Official Journal.",
+  "language": "en",
+  "source": {
+    "publisher": "European Union (Publications Office of the European Union, EUR-Lex)",
+    "url": "http://data.europa.eu/eli/reg/2016/679/oj",
+    "edition": "OJ L 119, 4.5.2016, p. 1–88",
+    "publishedAt": "2016-05-04",
+    "licence": "EU legislation; reuse authorised under Commission Decision 2011/833/EU",
+    "attribution": "© European Union, https://eur-lex.europa.eu/ – Regulation (EU) 2016/679, OJ L 119, 4.5.2016, p. 1–88. Layout converted to OSCAL/Markdown by SpecHub; only the legislation published in the Official Journal is authentic.",
+    "textRestricted": false
+  }
+}
