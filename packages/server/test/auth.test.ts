@@ -86,7 +86,8 @@ describe('auth', () => {
       headers: { 'x-requested-with': 'spechub' },
       payload: { email: `sec-${Date.now()}@example.test`, displayName: 'Sec' },
     });
-    expect(login.cookies.find((c) => c.name === 'spechub_session')?.secure).toBe(true);
+    // REQ-1.35: __Host- prefix on https.
+    expect(login.cookies.find((c) => c.name === '__Host-spechub_session')?.secure).toBe(true);
     await app.close();
   });
 

@@ -187,6 +187,8 @@ function deLeet(s: string, one: 'i' | 'l' = 'i'): string {
 /** Letters only, after undoing leetspeak: "AC-m3 2027" → "acmeot". */
 const lettersOf = (s: string, one: 'i' | 'l' = 'i') => deLeet(s, one).replace(/[^\p{L}]/gu, '');
 
+const PLACEHOLDER_WORKSPACE_NAMES = new Set(['default', 'workspace']);
+
 /** Normalised context words: product name, configured words and the given (workspace) names. */
 function contextWordsOf(extra: readonly string[]): string[] {
   const words = new Set<string>();
@@ -287,7 +289,10 @@ export async function assertNewPassword(
   assertPasswordPolicy(
     password,
     email,
-    workspaces.map((w) => w.name),
+    // Placeholder workspace names (e.g. the bootstrap name "Default") are not context words.
+    workspaces
+      .map((w) => w.name)
+      .filter((n) => !PLACEHOLDER_WORKSPACE_NAMES.has(n.trim().toLowerCase())),
   );
   if (settings.breachCheck) {
     const n = await breachCount(password);
