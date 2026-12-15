@@ -318,7 +318,7 @@ revision, supersededRevision, subscribedRevision }`) is emitted for every projec
 - Tables (migration `0012_compliance`): `catalog_subscriptions` (unique per project and
   catalog, `revision_id`, `selection` jsonb, `version`), `control_applicability` (one active row
   per project, catalog and control: partial unique index `where archived_at is null`; deviation
-  columns, `deviation_approvals` jsonb, `stale`/`stale_since`/`stale_changes`), 
+  columns, `deviation_approvals` jsonb, `stale`/`stale_since`/`stale_changes`),
   `applicability_proposals`, project columns `deviation_approval` and
   `deviation_reminder_days`; the chat decision and mandate checks gain `deviation.approve`.
   `date` columns are read as `YYYY-MM-DD` strings (pg type parser 1082).
@@ -370,6 +370,7 @@ fromRevision, toRevision, before, after }` (spec approval: one `applicability.ma
   controls (`project` set).
 - Agents: compliance managers list and read every agent of the workspace (to grant catalog
   scopes); managing agents is unchanged.
+
 ### Notes from the implementation of T-7.13 part 1 (agent D, MCP)
 
 - Catalog-level tools only so far: `list_controls` (`catalog` required, `revision?`,

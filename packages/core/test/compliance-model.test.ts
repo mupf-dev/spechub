@@ -44,7 +44,11 @@ describe('deviation deadline window (ADR-23)', () => {
       'deviation.deadline',
     ]);
     expect(
-      err({ status: 'deviation', justification: 'x', deviation: { owner, deadline: '2027-01-01' } }),
+      err({
+        status: 'deviation',
+        justification: 'x',
+        deviation: { owner, deadline: '2027-01-01' },
+      }),
     ).toBeNull();
     expect(err({ status: 'not_applicable' })).toEqual(['justification']);
     expect(err({ status: 'not_applicable', justification: 'x', scope: 'project' })).toEqual([
@@ -52,9 +56,9 @@ describe('deviation deadline window (ADR-23)', () => {
     ]);
     expect(err({ status: 'applicable' })).toEqual(['requirements']);
     expect(err({ status: 'applicable', scope: 'project' })).toBeNull();
-    expect(
-      err({ status: 'applicable', requirements: ['REQ-1.1'], deviation: { owner } }),
-    ).toEqual(['deviation']);
+    expect(err({ status: 'applicable', requirements: ['REQ-1.1'], deviation: { owner } })).toEqual([
+      'deviation',
+    ]);
   });
 
   it('normalises requirement order and scope defaults', () => {
@@ -62,7 +66,10 @@ describe('deviation deadline window (ADR-23)', () => {
       parse({ status: 'applicable', requirements: ['REQ-2.1', 'REQ-1.10', 'REQ-1.2', 'REQ-1.2'] }),
       TODAY,
     );
-    expect(a).toMatchObject({ scope: 'requirements', requirements: ['REQ-1.2', 'REQ-1.10', 'REQ-2.1'] });
+    expect(a).toMatchObject({
+      scope: 'requirements',
+      requirements: ['REQ-1.2', 'REQ-1.10', 'REQ-2.1'],
+    });
   });
 });
 
@@ -94,7 +101,9 @@ describe('coverage status derivation (REQ-2.5)', () => {
       ['approved', 'deviation'],
       ['overdue', 'deviation_overdue'],
     ] as const) {
-      expect(coverageStatusOf(row({ status: 'deviation', deviationState: state }), [])).toBe(status);
+      expect(coverageStatusOf(row({ status: 'deviation', deviationState: state }), [])).toBe(
+        status,
+      );
     }
     expect(isGap('deviation_overdue', false)).toBe(true);
     expect(isGap('proposed_deviation', false)).toBe(false);

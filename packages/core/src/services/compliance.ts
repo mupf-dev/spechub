@@ -534,10 +534,7 @@ async function projectTasks(db: Exec, project: ProjectRow) {
   };
 }
 
-async function openProposalCounts(
-  db: Exec,
-  project: ProjectRow,
-): Promise<Map<string, number>> {
+async function openProposalCounts(db: Exec, project: ProjectRow): Promise<Map<string, number>> {
   const rows = await db
     .selectFrom('applicability_proposals')
     .select(['catalog_id', 'control_id', (eb) => eb.fn.countAll<string>().as('n')])
@@ -630,8 +627,7 @@ async function loadProjectControls(
       const before = row.stale_changes.find(
         (c) => c.kind === 'control' && c.control === row.control_id,
       );
-      const title =
-        x?.title ?? (before?.kind === 'control' ? (before.before?.title ?? '') : '');
+      const title = x?.title ?? (before?.kind === 'control' ? (before.before?.title ?? '') : '');
       controls.push(summarize(row.control_id, x ?? { label: null, title, groupId: null }, row));
       controls[controls.length - 1]!.inRevision = false;
     }
@@ -910,7 +906,9 @@ export async function upgradeSubscription(
       await loadCatalogContent(trx, s.revision),
       await loadCatalogContent(trx, target),
     );
-    const rows = new Map((await activeRows(trx, project, s.catalog.id)).map((r) => [r.control_id, r]));
+    const rows = new Map(
+      (await activeRows(trx, project, s.catalog.id)).map((r) => [r.control_id, r]),
+    );
     const now = new Date();
     const marked: { control: string; change: string; previousId: string | null }[] = [];
     for (const d of diff.controls) {
@@ -941,7 +939,11 @@ export async function upgradeSubscription(
         })
         .where('id', '=', row.id)
         .execute();
-      marked.push({ control: moveTo ?? row.control_id, change: d.change, previousId: change.previousId });
+      marked.push({
+        control: moveTo ?? row.control_id,
+        change: d.change,
+        previousId: change.previousId,
+      });
     }
     const sub = await trx
       .updateTable('catalog_subscriptions')
@@ -1079,12 +1081,11 @@ export async function getProjectControl(
   read: (rev: number | 'latest' | 'approved') => Promise<ControlView>,
 ): Promise<ControlView> {
   const project = await projectFor(ctx, projectKey, 'project.read');
-  const { info, selected, revision: subscribed } = await projectControlInfo(
-    ctx.db,
-    project,
-    catalogKey,
-    controlId,
-  );
+  const {
+    info,
+    selected,
+    revision: subscribed,
+  } = await projectControlInfo(ctx.db, project, catalogKey, controlId);
   const own = revision === undefined || revision === subscribed.number;
   if (!own || !selected) {
     const catalog = await catalogInWorkspace(ctx.db, project.workspace_id, catalogKey);
@@ -1241,8 +1242,7 @@ function applicabilityColumns(
   const wasDeviation = row?.status === 'deviation';
   return {
     ...base,
-    deviation_state:
-      wasDeviation || row?.deviation_state === 'closed' ? ('closed' as const) : null,
+    deviation_state: wasDeviation || row?.deviation_state === 'closed' ? ('closed' as const) : null,
   };
 }
 
@@ -1301,7 +1301,8 @@ export async function setApplicability(
     const s = await subscribedControl(trx, project, catalogKey, controlId);
     await checkReferences(trx, project, a);
     const row = await activeRow(trx, project, s.catalog.id, controlId, true);
-    if (row) checkVersion(row.version, expectedVersion, `Applicability of ${catalogKey} ${controlId}`);
+    if (row)
+      checkVersion(row.version, expectedVersion, `Applicability of ${catalogKey} ${controlId}`);
     const { row: written, before } = await writeApplicability(
       trx,
       ctx,
@@ -1476,7 +1477,10 @@ export async function approveDeviation(
     const row = await activeRow(trx, project, s.catalog.id, controlId, true);
     const what = `The deviation of ${catalogKey} ${controlId}`;
     if (!row || row.status !== 'deviation') {
-      throw new DomainError('NOT_FOUND', `No deviation for ${catalogKey} ${controlId} in ${project.key}`);
+      throw new DomainError(
+        'NOT_FOUND',
+        `No deviation for ${catalogKey} ${controlId} in ${project.key}`,
+      );
     }
     checkVersion(row.version, expectedVersion, what);
     if (row.deviation_state !== 'proposed') {
@@ -1499,9 +1503,13 @@ export async function approveDeviation(
       });
     }
     if (row.deviation_approvals.some((a) => a.userId === actor.userId)) {
-      throw new DomainError('CONFLICT', `${actor.displayName} has already approved ${what.toLowerCase()}.`, {
-        hint: approverHint[project.deviation_approval],
-      });
+      throw new DomainError(
+        'CONFLICT',
+        `${actor.displayName} has already approved ${what.toLowerCase()}.`,
+        {
+          hint: approverHint[project.deviation_approval],
+        },
+      );
     }
     const now = new Date();
     const approvals: DeviationApprovalJson[] = [
@@ -1555,9 +1563,9 @@ export async function runDeviationCheck(
 ): Promise<{ reminded: number; overdue: number }> {
   const today = utcDay(now);
   return db.transaction().execute(async (trx) => {
-    const lock = await sql<{ ok: boolean }>`select pg_try_advisory_xact_lock(7461002) as ok`.execute(
-      trx,
-    );
+    const lock = await sql<{
+      ok: boolean;
+    }>`select pg_try_advisory_xact_lock(7461002) as ok`.execute(trx);
     if (!lock.rows[0]?.ok) return { reminded: 0, overdue: 0 };
     const select = () =>
       trx
@@ -1572,9 +1580,7 @@ export async function runDeviationCheck(
         .orderBy('a.deviation_deadline')
         .orderBy('a.id')
         .forUpdate('a');
-    const due = await select()
-      .where('a.deviation_deadline', '<', today)
-      .execute();
+    const due = await select().where('a.deviation_deadline', '<', today).execute();
     for (const r of due) {
       const before = await applicabilityView(trx, r, r.project_key, r.catalog_key);
       const updated = await trx
@@ -1589,7 +1595,10 @@ export async function runDeviationCheck(
         objectType: 'applicability',
         objectId: applicabilityObjectId(r.project_key, r.catalog_key, r.control_id),
         before,
-        after: { ...(await applicabilityView(trx, updated, r.project_key, r.catalog_key)), checkedOn: today },
+        after: {
+          ...(await applicabilityView(trx, updated, r.project_key, r.catalog_key)),
+          checkedOn: today,
+        },
       });
     }
     const remind = await select()
@@ -1611,7 +1620,10 @@ export async function runDeviationCheck(
         objectType: 'applicability',
         objectId: applicabilityObjectId(r.project_key, r.catalog_key, r.control_id),
         before,
-        after: { ...(await applicabilityView(trx, updated, r.project_key, r.catalog_key)), checkedOn: today },
+        after: {
+          ...(await applicabilityView(trx, updated, r.project_key, r.catalog_key)),
+          checkedOn: today,
+        },
       });
     }
     return { reminded: remind.length, overdue: due.length };
@@ -1913,7 +1925,9 @@ export async function markApplicabilityStaleOnApproval(
     .select('c.key as catalog_key')
     .where('a.project_id', '=', project.id)
     .where('a.archived_at', 'is', null)
-    .where(sql<boolean>`exists (select 1 from unnest(a.requirements) as l(k) where l.k like ${`${prefix}%`})`)
+    .where(
+      sql<boolean>`exists (select 1 from unnest(a.requirements) as l(k) where l.k like ${`${prefix}%`})`,
+    )
     .orderBy('c.key')
     .orderBy('a.control_id')
     .forUpdate('a')
@@ -1925,21 +1939,25 @@ export async function markApplicabilityStaleOnApproval(
   ]);
   const diff = diffSpec(spec.number, prevContent, nextContent);
   const now = new Date();
-  const byCatalog = new Map<string, { control: string; staleChanges: ApplicabilityStaleChangeJson[] }[]>();
+  const byCatalog = new Map<
+    string,
+    { control: string; staleChanges: ApplicabilityStaleChangeJson[] }[]
+  >();
   for (const row of rows) {
-    const changes = staleChangesOf(diff, new Set(row.requirements.filter((k) => k.startsWith(prefix))))
+    const changes = staleChangesOf(
+      diff,
+      new Set(row.requirements.filter((k) => k.startsWith(prefix))),
+    )
       .filter((c) => c.key.startsWith('REQ-'))
-      .map(
-        (c): ApplicabilityStaleChangeJson => ({
-          kind: 'requirement',
-          requirement: c.key,
-          change: c.change,
-          fromRevision: previous,
-          toRevision: approved,
-          before: c.before,
-          after: c.after,
-        }),
-      );
+      .map((c): ApplicabilityStaleChangeJson => ({
+        kind: 'requirement',
+        requirement: c.key,
+        change: c.change,
+        fromRevision: previous,
+        toRevision: approved,
+        before: c.before,
+        after: c.after,
+      }));
     if (!changes.length) continue;
     await trx
       .updateTable('control_applicability')
@@ -2143,10 +2161,7 @@ export async function controlsMappedTo(
         .where('c.key', '=', r.catalog)
         .executeTakeFirstOrThrow();
       const skeleton = await loadSkeleton(db, s.revision_id);
-      order.set(
-        r.catalog,
-        new Map(documentOrder(skeleton).controls.map((x, i) => [x.id, i])),
-      );
+      order.set(r.catalog, new Map(documentOrder(skeleton).controls.map((x, i) => [x.id, i])));
     }
     out.push({
       catalog: r.catalog,

@@ -36,10 +36,7 @@ export const upgradeSubscriptionSchema = z.strictObject({
 
 export const deviationInputSchema = z.strictObject({
   owner: z.uuid().optional().describe('User id of the owner (a human project member)'),
-  deadline: z.iso
-    .date()
-    .optional()
-    .describe('YYYY-MM-DD, after today and at most 365 days ahead'),
+  deadline: z.iso.date().optional().describe('YYYY-MM-DD, after today and at most 365 days ahead'),
   followUpTask: taskKeySchema.nullable().optional().describe('Follow-up task, e.g. TASK-12'),
 });
 

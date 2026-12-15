@@ -280,7 +280,11 @@ describe('OSCAL REST (REQ-2.7)', () => {
       ['Art.5', { status: 'not_applicable', justification: 'No prohibited practices.' }],
       [
         'Art.15',
-        { status: 'deviation', justification: 'Tests follow.', deviation: { owner: cm.id, deadline } },
+        {
+          status: 'deviation',
+          justification: 'Tests follow.',
+          deviation: { owner: cm.id, deadline },
+        },
       ],
     ];
     for (const [id, body] of decisions) {

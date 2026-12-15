@@ -372,7 +372,11 @@ export function soaToCsv(soa: SoaTable): string {
 }
 
 const mdCell = (v: string) =>
-  v.replaceAll('\\', '\\\\').replaceAll('|', '\\|').replace(/\s*\r?\n\s*/g, ' ').trim() || '–';
+  v
+    .replaceAll('\\', '\\\\')
+    .replaceAll('|', '\\|')
+    .replace(/\s*\r?\n\s*/g, ' ')
+    .trim() || '–';
 
 export function soaToMarkdown(soa: SoaTable): string {
   const out = [

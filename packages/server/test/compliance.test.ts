@@ -46,12 +46,7 @@ async function loginAdmin(): Promise<Session> {
   };
 }
 
-const asAgent = (
-  a: TestAgent,
-  method: 'GET' | 'POST' | 'PUT',
-  url: string,
-  body?: unknown,
-) =>
+const asAgent = (a: TestAgent, method: 'GET' | 'POST' | 'PUT', url: string, body?: unknown) =>
   app.inject({
     method,
     url,
@@ -60,28 +55,39 @@ const asAgent = (
   });
 
 async function ok(res: Awaited<ReturnType<typeof call>>, status = 200) {
-  if (res.statusCode !== status) throw new Error(`expected ${status}, got ${res.statusCode} ${res.body}`);
+  if (res.statusCode !== status)
+    throw new Error(`expected ${status}, got ${res.statusCode} ${res.body}`);
   return res.json();
 }
 
 beforeAll(async () => {
   ({ app } = await makeApp({ BOOTSTRAP_ADMIN_EMAIL: adminEmail }));
   admin = await loginAdmin();
-  [cm, cm2, owner, maintainer, contributor, reader] = await Promise.all(
-    ['Clara', 'Conny', 'Olga', 'Maria', 'Carl', 'Rita'].map((n) => devLogin(app, n)),
-  );
+  cm = await devLogin(app, 'Clara');
+  cm2 = await devLogin(app, 'Conny');
+  owner = await devLogin(app, 'Olga');
+  maintainer = await devLogin(app, 'Maria');
+  contributor = await devLogin(app, 'Carl');
+  reader = await devLogin(app, 'Rita');
   for (const s of [cm, cm2]) {
     await ok(await call(app, admin, 'PUT', `/api/v1/workspace/roles/${s.id}/compliance_manager`));
   }
   const settings = await call(app, admin, 'GET', '/api/v1/workspace/settings');
   await ok(
     await call(app, admin, 'PATCH', '/api/v1/workspace/settings', {
-      body: { catalogApprovalMode: 'team', catalogChatDecisions: 'confirm', catalogRequiredApprovals: 1 },
+      body: {
+        catalogApprovalMode: 'team',
+        catalogChatDecisions: 'confirm',
+        catalogRequiredApprovals: 1,
+      },
       ifMatch: settings.headers.etag as string,
     }),
   );
   // Catalog K revision 1 approved.
-  await ok(await call(app, cm, 'POST', '/api/v1/catalogs', { body: { key: K, title: 'Policy' } }), 201);
+  await ok(
+    await call(app, cm, 'POST', '/api/v1/catalogs', { body: { key: K, title: 'Policy' } }),
+    201,
+  );
   await ok(
     await call(app, cm, 'POST', `/api/v1/catalogs/${K}/revisions`, {
       body: {
@@ -103,9 +109,14 @@ beforeAll(async () => {
     201,
   );
   await ok(await call(app, cm, 'POST', `/api/v1/catalogs/${K}/revisions/1/submit`, { ifMatch: 1 }));
-  await ok(await call(app, cm2, 'POST', `/api/v1/catalogs/${K}/revisions/1/approve`, { ifMatch: 2 }));
+  await ok(
+    await call(app, cm2, 'POST', `/api/v1/catalogs/${K}/revisions/1/approve`, { ifMatch: 2 }),
+  );
   // Project with SPEC-1 (REQ-1.1) approved.
-  await ok(await call(app, owner, 'POST', '/api/v1/projects', { body: { key: P, name: 'Shop' } }), 201);
+  await ok(
+    await call(app, owner, 'POST', '/api/v1/projects', { body: { key: P, name: 'Shop' } }),
+    201,
+  );
   for (const [s, role] of [
     [maintainer, 'maintainer'],
     [contributor, 'contributor'],
@@ -123,8 +134,12 @@ beforeAll(async () => {
     }),
     201,
   );
-  await ok(await call(app, contributor, 'POST', `${base}/specs/SPEC-1/revisions/1/submit`, { ifMatch: 1 }));
-  await ok(await call(app, owner, 'POST', `${base}/specs/SPEC-1/revisions/1/approve`, { ifMatch: 2 }));
+  await ok(
+    await call(app, contributor, 'POST', `${base}/specs/SPEC-1/revisions/1/submit`, { ifMatch: 1 }),
+  );
+  await ok(
+    await call(app, owner, 'POST', `${base}/specs/SPEC-1/revisions/1/approve`, { ifMatch: 2 }),
+  );
   bot = await createTestAgent(app, owner, P, 'propose', 'mapper');
   readBot = await createTestAgent(app, owner, P, 'read', 'reader-bot');
 });
@@ -136,11 +151,16 @@ afterAll(async () => {
 describe('subscriptions over REST', () => {
   it('subscribes, reads with ETag, refuses contributors and agents', async () => {
     expectProblem(
-      await call(app, contributor, 'POST', `${base}/subscriptions`, { body: { catalog: K, revision: 1 } }),
+      await call(app, contributor, 'POST', `${base}/subscriptions`, {
+        body: { catalog: K, revision: 1 },
+      }),
       403,
       'FORBIDDEN',
     );
-    const agentTry = await asAgent(bot, 'POST', `${base}/subscriptions`, { catalog: K, revision: 1 });
+    const agentTry = await asAgent(bot, 'POST', `${base}/subscriptions`, {
+      catalog: K,
+      revision: 1,
+    });
     expect(expectProblem(agentTry, 403, 'FORBIDDEN').hint).toMatch(/propose_mapping/);
     const s = await call(app, maintainer, 'POST', `${base}/subscriptions`, {
       body: { catalog: K, revision: 1 },
@@ -181,14 +201,20 @@ describe('controls and applicability over REST', () => {
       'PRECONDITION_REQUIRED',
     );
     const list = await ok(
-      await asAgent(readBot, 'GET', `${base}/controls?status=mapped_uncovered,unmapped&catalog=${K}`),
+      await asAgent(
+        readBot,
+        'GET',
+        `${base}/controls?status=mapped_uncovered,unmapped&catalog=${K}`,
+      ),
     );
     expect(list.items.map((c: { id: string; status: string }) => [c.id, c.status])).toEqual([
       ['ORG.1', 'unmapped'],
       ['Art.13', 'unmapped'],
       ['ac-2.1', 'mapped_uncovered'],
     ]);
-    const filtered = await ok(await call(app, reader, 'GET', `${base}/controls?requirement=REQ-1.1`));
+    const filtered = await ok(
+      await call(app, reader, 'GET', `${base}/controls?requirement=REQ-1.1`),
+    );
     expect(filtered.items).toHaveLength(1);
     const trace = await ok(await call(app, reader, 'GET', `${base}/requirements/REQ-1.1/trace`));
     expect(trace.controls).toEqual([expect.objectContaining({ catalog: K, id: 'ac-2.1' })]);
@@ -208,7 +234,9 @@ describe('controls and applicability over REST', () => {
         deviation: { owner: maintainer.id, deadline },
       },
     });
-    expect(d.json()).toMatchObject({ deviation: { state: 'proposed', owner: { userId: maintainer.id } } });
+    expect(d.json()).toMatchObject({
+      deviation: { state: 'proposed', owner: { userId: maintainer.id } },
+    });
     const agentTry = await asAgent(bot, 'POST', `${url}/approve-deviation`);
     expect(expectProblem(agentTry, 403, 'HUMAN_APPROVAL_REQUIRED').hint).toMatch(/human/);
     // Owner may not approve own deviation in team mode; compliance_manager mode lets cm approve.
@@ -240,7 +268,11 @@ describe('controls and applicability over REST', () => {
       note: 'Applies to all repositories.',
     });
     expect(p.statusCode).toBe(201);
-    expect(p.json()).toMatchObject({ state: 'open', proposedByKind: 'agent', proposedBy: 'mapper' });
+    expect(p.json()).toMatchObject({
+      state: 'open',
+      proposedByKind: 'agent',
+      proposedBy: 'mapper',
+    });
     expectProblem(
       await asAgent(readBot, 'POST', `${base}/mapping-proposals`, {
         catalog: K,
@@ -258,14 +290,25 @@ describe('controls and applicability over REST', () => {
       403,
       'FORBIDDEN',
     );
-    const acc = await call(app, maintainer, 'POST', `${base}/mapping-proposals/${p.json().id}/accept`);
+    const acc = await call(
+      app,
+      maintainer,
+      'POST',
+      `${base}/mapping-proposals/${p.json().id}/accept`,
+    );
     expect(acc.json()).toMatchObject({ control: 'ORG.1', scope: 'project' });
     const q = await call(app, contributor, 'POST', `${base}/mapping-proposals`, {
       body: { catalog: K, control: 'ORG.1', status: 'not_applicable', justification: 'x' },
     });
-    const rej = await call(app, maintainer, 'POST', `${base}/mapping-proposals/${q.json().id}/reject`, {
-      body: { reason: 'It applies.' },
-    });
+    const rej = await call(
+      app,
+      maintainer,
+      'POST',
+      `${base}/mapping-proposals/${q.json().id}/reject`,
+      {
+        body: { reason: 'It applies.' },
+      },
+    );
     expect(rej.json()).toMatchObject({ state: 'rejected', reason: 'It applies.' });
   });
 
@@ -309,9 +352,7 @@ describe('controls and applicability over REST', () => {
     const del = await call(app, maintainer, 'DELETE', `${base}/subscriptions/${K}`, { ifMatch: 1 });
     expect(del.statusCode).toBe(204);
     expect((await ok(await call(app, reader, 'GET', `${base}/subscriptions`))).items).toEqual([]);
-    const audit = await ok(
-      await call(app, owner, 'GET', `${base}/audit?objectType=subscription`),
-    );
+    const audit = await ok(await call(app, owner, 'GET', `${base}/audit?objectType=subscription`));
     expect(audit.items.map((e: { action: string }) => e.action)).toEqual(
       expect.arrayContaining(['subscription.created', 'subscription.removed']),
     );

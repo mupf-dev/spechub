@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { HumanActor } from '../src/actor.ts';
-import { addDays, utcDay } from '../src/compliance-model.ts';
+import { addDays, utcDay, type ApplicabilityInput } from '../src/compliance-model.ts';
 import { getContextBundle } from '../src/services/context-bundle.ts';
 import { listAgents } from '../src/services/agents.ts';
 import {
@@ -31,17 +31,11 @@ import {
   unsubscribe,
   updateSubscription,
   upgradeSubscription,
-  type ApplicabilityInput,
 } from '../src/services/compliance.ts';
 import { createPlan, createTask, updateTask } from '../src/services/plans.ts';
 import { setMember, updateProject } from '../src/services/projects.ts';
 import { search } from '../src/services/search.ts';
-import {
-  approveRevision,
-  createDraft,
-  createSpec,
-  submitRevision,
-} from '../src/services/specs.ts';
+import { approveRevision, createDraft, createSpec, submitRevision } from '../src/services/specs.ts';
 import { getRequirementTrace } from '../src/services/trace.ts';
 import {
   getWorkspaceSettings,
@@ -219,7 +213,13 @@ describe('subscriptions (REQ-2.3)', () => {
       upgradeSubscription(ctx(t.contributor), t.key, K, { revision: 2 }, sub!.version),
       'FORBIDDEN',
     );
-    const up = await upgradeSubscription(ctx(t.maintainer), t.key, K, { revision: 2 }, sub!.version);
+    const up = await upgradeSubscription(
+      ctx(t.maintainer),
+      t.key,
+      K,
+      { revision: 2 },
+      sub!.version,
+    );
     expect(up).toMatchObject({ revision: 2, upgradeAvailable: false });
   });
 
@@ -235,10 +235,7 @@ describe('subscriptions (REQ-2.3)', () => {
       subscribe(ctx(t.maintainer), t.key, { catalog: K, revision: 2 }),
       'VALIDATION_FAILED',
     );
-    await expectCode(
-      subscribed({ groups: ['NOPE'], controls: [] }),
-      'VALIDATION_FAILED',
-    );
+    await expectCode(subscribed({ groups: ['NOPE'], controls: [] }), 'VALIDATION_FAILED');
     const s = await subscribed({ groups: ['ORG'], controls: ['A.8.25'] });
     expect(s.controlCount).toBe(3); // ORG.1, A.8.25, A.8.25.1
     await expectCode(subscribed(), 'CONFLICT');
@@ -392,20 +389,28 @@ describe('applicability (REQ-2.4, REQ-2.12)', () => {
       not_applicable: 1,
       gaps: 2,
     });
-    expect(cov.catalogs[0]!.controls.filter((c) => c.status === 'unmapped').map((c) => c.id)).toEqual(
-      ['ORG.1'],
-    );
+    expect(
+      cov.catalogs[0]!.controls.filter((c) => c.status === 'unmapped').map((c) => c.id),
+    ).toEqual(['ORG.1']);
     // A task linking REQ-1.1 covers the control; done with evidence → evidenced.
     const plan = await createPlan(ctx(t.contributor), t.key, { spec: 'SPEC-1', title: 'P' });
     const task = await createTask(ctx(t.contributor), t.key, plan.key, {
       title: 'Crypto',
       requirements: ['REQ-1.1'],
     });
-    expect((await listControls(ctx(t.reader), t.key, { requirement: 'REQ-1.1' }))[0]).toMatchObject({
-      status: 'covered',
-      tasks: [task.key],
-    });
-    await updateTask(ctx(t.maintainer), t.key, task.key, { status: 'done', force: true }, task.version);
+    expect((await listControls(ctx(t.reader), t.key, { requirement: 'REQ-1.1' }))[0]).toMatchObject(
+      {
+        status: 'covered',
+        tasks: [task.key],
+      },
+    );
+    await updateTask(
+      ctx(t.maintainer),
+      t.key,
+      task.key,
+      { status: 'done', force: true },
+      task.version,
+    );
     expect((await listControls(ctx(t.reader), t.key, { requirement: 'REQ-1.1' }))[0]!.status).toBe(
       'done',
     );
@@ -423,7 +428,9 @@ describe('applicability (REQ-2.4, REQ-2.12)', () => {
     expect(lines[2]).toContain('"Not relevant, ""quoted"", =cmd"');
     expect(lines[3]).toBe(`${K},1,ORG.1,,Hosting,unmapped,unmapped,,,,,,,,false,`);
     const json = JSON.parse(await exportStatementOfApplicability(ctx(t.reader), t.key, 'json'));
-    expect(json.catalogs[0].controls.map((c: { id: string; status: string }) => [c.id, c.status])).toEqual([
+    expect(
+      json.catalogs[0].controls.map((c: { id: string; status: string }) => [c.id, c.status]),
+    ).toEqual([
       ['A.8.24', 'applicable'],
       ['X.1', 'not_applicable'],
       ['ORG.1', 'unmapped'],
@@ -472,7 +479,9 @@ describe('applicability (REQ-2.4, REQ-2.12)', () => {
     // AC-2.12.1: a task without mapped requirements still gets the project-wide controls.
     const u = await getContextBundle(ctx(agent), t.key, { task: unlinked.key });
     expect(u.meta.controls).toEqual([`${K}/A.8.24`, `${K}/ORG.1`]);
-    expect(u.markdown).toContain(`### Project-wide: ${K} ORG.1 – Hosting\n\nCatalog ${K}, revision 1 · project-wide\n\nHost on the company forge.`);
+    expect(u.markdown).toContain(
+      `### Project-wide: ${K} ORG.1 – Hosting\n\nCatalog ${K}, revision 1 · project-wide\n\nHost on the company forge.`,
+    );
 
     // The spec bundle maps all requirements of the spec.
     const s = await getContextBundle(ctx(agent), t.key, { spec: 'SPEC-1' });
@@ -521,7 +530,13 @@ describe('mapping proposals (REQ-2.16, REQ-2.11)', () => {
     expect((await getComplianceCoverage(ctx(t.reader), t.key)).summary.unmapped).toBe(6);
     // Read agents and readers cannot propose.
     await expectCode(
-      proposeMapping(ctx(await makeScopedAgent(t.key, 'read')), t.key, K, 'A.8.24', applicable('REQ-1.1')),
+      proposeMapping(
+        ctx(await makeScopedAgent(t.key, 'read')),
+        t.key,
+        K,
+        'A.8.24',
+        applicable('REQ-1.1'),
+      ),
       'SCOPE_INSUFFICIENT',
     );
     await expectCode(
@@ -587,18 +602,34 @@ describe('staleness (REQ-2.6)', () => {
       },
     ]);
     expect(byId.get('X.2')).toMatchObject({ stale: true, applicability: { control: 'X.2' } });
-    expect(byId.get('R.1')).toMatchObject({ stale: true, inRevision: false, title: 'Removed later' });
+    expect(byId.get('R.1')).toMatchObject({
+      stale: true,
+      inRevision: false,
+      title: 'Removed later',
+    });
     expect(byId.get('ORG.1')!.stale).toBe(false);
     expect(byId.get('NEW.1')).toMatchObject({ status: 'unmapped', stale: false });
     expect((await getComplianceCoverage(ctx(t.reader), t.key)).summary.stale).toBe(3);
 
     // Confirm clears stale; a removed control's decision is archived.
     const a = byId.get('A.8.24')!.applicability!;
-    await expectCode(confirmApplicability(ctx(t.contributor), t.key, K, 'A.8.24', a.version), 'FORBIDDEN');
+    await expectCode(
+      confirmApplicability(ctx(t.contributor), t.key, K, 'A.8.24', a.version),
+      'FORBIDDEN',
+    );
     const ok = await confirmApplicability(ctx(t.maintainer), t.key, K, 'A.8.24', a.version);
     expect(ok).toMatchObject({ stale: false, staleChanges: [] });
-    await expectCode(confirmApplicability(ctx(t.maintainer), t.key, K, 'A.8.24', ok.version), 'INVALID_TRANSITION');
-    await confirmApplicability(ctx(t.maintainer), t.key, K, 'R.1', byId.get('R.1')!.applicability!.version);
+    await expectCode(
+      confirmApplicability(ctx(t.maintainer), t.key, K, 'A.8.24', ok.version),
+      'INVALID_TRANSITION',
+    );
+    await confirmApplicability(
+      ctx(t.maintainer),
+      t.key,
+      K,
+      'R.1',
+      byId.get('R.1')!.applicability!.version,
+    );
     expect((await listControls(ctx(t.reader), t.key)).map((c) => c.id)).not.toContain('R.1');
   });
 
@@ -654,7 +685,11 @@ describe('deviations (REQ-2.13, ADR-23)', () => {
       await paths({ status: 'deviation', justification: 'x', deviation: { deadline: inDays(10) } }),
     ).toEqual(['deviation.owner']);
     expect(
-      await paths({ status: 'deviation', justification: 'x', deviation: { owner: t.maintainer.userId } }),
+      await paths({
+        status: 'deviation',
+        justification: 'x',
+        deviation: { owner: t.maintainer.userId },
+      }),
     ).toEqual(['deviation.deadline']);
     expect(await paths({ status: 'deviation' })).toEqual([
       'justification',
@@ -688,10 +723,19 @@ describe('deviations (REQ-2.13, ADR-23)', () => {
     const err = await approveDeviation(ctx(agent), t.key, K, 'A.8.24', dev.version).catch(
       (e: unknown) => e,
     );
-    expect(err).toMatchObject({ code: 'HUMAN_APPROVAL_REQUIRED', hint: expect.stringMatching(/human/) });
-    await expectCode(approveDeviation(ctx(t.contributor), t.key, K, 'A.8.24', dev.version), 'FORBIDDEN');
+    expect(err).toMatchObject({
+      code: 'HUMAN_APPROVAL_REQUIRED',
+      hint: expect.stringMatching(/human/),
+    });
+    await expectCode(
+      approveDeviation(ctx(t.contributor), t.key, K, 'A.8.24', dev.version),
+      'FORBIDDEN',
+    );
     // Team mode: the owner may not approve their own deviation.
-    await expectCode(approveDeviation(ctx(t.maintainer), t.key, K, 'A.8.24', dev.version), 'FORBIDDEN');
+    await expectCode(
+      approveDeviation(ctx(t.maintainer), t.key, K, 'A.8.24', dev.version),
+      'FORBIDDEN',
+    );
     const { entries } = await auditOf(() =>
       approveDeviation(ctx(t.maintainer2), t.key, K, 'A.8.24', dev.version),
     );
@@ -700,12 +744,20 @@ describe('deviations (REQ-2.13, ADR-23)', () => {
     expect(cov.catalogs[0]!.controls.find((c) => c.id === 'A.8.24')!.status).toBe('deviation');
 
     // compliance_manager: maintainers may not, a compliance manager who is a member may.
-    let p = await updateProject(ctx(t.admin), t.key, { deviationApproval: 'compliance_manager' }, 1);
+    let p = await updateProject(
+      ctx(t.admin),
+      t.key,
+      { deviationApproval: 'compliance_manager' },
+      1,
+    );
     expect(p.deviationApproval).toBe('compliance_manager');
     await setMember(ctx(t.admin), t.key, cm.userId, 'reader');
     await setMember(ctx(t.admin), t.key, cm2.userId, 'maintainer');
     const d2 = await setApplicability(ctx(t.maintainer), t.key, K, 'ORG.1', deviation());
-    await expectCode(approveDeviation(ctx(t.maintainer2), t.key, K, 'ORG.1', d2.version), 'FORBIDDEN');
+    await expectCode(
+      approveDeviation(ctx(t.maintainer2), t.key, K, 'ORG.1', d2.version),
+      'FORBIDDEN',
+    );
     expect(
       (await approveDeviation(ctx(cm), t.key, K, 'ORG.1', d2.version)).deviation,
     ).toMatchObject({ state: 'approved', approvedBy: ['Clara'] });
@@ -734,7 +786,7 @@ describe('deviations (REQ-2.13, ADR-23)', () => {
     expect(ext.deviation).toMatchObject({ state: 'proposed', approvals: [] });
 
     // Solo mode: the owner approves their own deviation.
-    p = await updateProject(ctx(t.admin), t.key, { approvalMode: 'solo' }, p.version);
+    await updateProject(ctx(t.admin), t.key, { approvalMode: 'solo' }, p.version);
     expect(
       (await approveDeviation(ctx(t.maintainer), t.key, K, 'A.8.25', ext.version)).deviation,
     ).toMatchObject({ state: 'approved' });
@@ -813,7 +865,9 @@ describe('deviations (REQ-2.13, ADR-23)', () => {
       ).map((e) => e.payload);
     await runDeviationCheck(db, new Date('2027-02-13T23:00:00Z'));
     expect(await events('compliance.deviation_due')).toHaveLength(0);
-    const { entries } = await auditOf(() => runDeviationCheck(db, new Date('2027-02-14T06:00:00Z')));
+    const { entries } = await auditOf(() =>
+      runDeviationCheck(db, new Date('2027-02-14T06:00:00Z')),
+    );
     const mine = entries.filter((e) => e.object_id === `${t.key}/${K}/A.8.24`);
     expect(mine.map((e) => [e.action, e.actor_kind])).toEqual([['deviation.reminded', 'system']]);
     await runDeviationCheck(db, new Date('2027-02-20T06:00:00Z'));
@@ -829,7 +883,10 @@ describe('deviations (REQ-2.13, ADR-23)', () => {
     expect(await events('compliance.deviation_overdue')).toHaveLength(1);
     const cov = await getComplianceCoverage(ctx(t.reader), t.key);
     const c = cov.catalogs[0]!.controls.find((x) => x.id === 'A.8.24')!;
-    expect(c).toMatchObject({ status: 'deviation_overdue', applicability: { deviation: { state: 'overdue' } } });
+    expect(c).toMatchObject({
+      status: 'deviation_overdue',
+      applicability: { deviation: { state: 'overdue' } },
+    });
     expect(cov.summary.deviation_overdue).toBe(1);
     expect(cov.summary.gaps).toBe(cov.summary.unmapped + 1);
     const soa = await getStatementOfApplicability(ctx(t.reader), t.key);
@@ -840,7 +897,10 @@ describe('deviations (REQ-2.13, ADR-23)', () => {
       deviation: { owner: 'Maria', deadline: '2027-02-28', state: 'overdue' },
     });
     // The bundle marks it OVERDUE.
-    await setApplicability(ctx(t.maintainer), t.key, K, 'ORG.1', { status: 'applicable', scope: 'project' });
+    await setApplicability(ctx(t.maintainer), t.key, K, 'ORG.1', {
+      status: 'applicable',
+      scope: 'project',
+    });
     const row = await db
       .selectFrom('control_applicability as a')
       .innerJoin('projects as p', 'p.id', 'a.project_id')
@@ -872,4 +932,3 @@ describe('workspace: compliance managers see all agents', () => {
     });
   });
 });
-

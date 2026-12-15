@@ -89,10 +89,14 @@ const staleChange = z.union([
     change: z.enum(['changed', 'removed']),
     fromRevision: z.number().int(),
     toRevision: z.number().int(),
-    before: o({ text: z.string(), priority: z.enum(['must', 'should', 'could']).optional() })
-      .nullable(),
-    after: o({ text: z.string(), priority: z.enum(['must', 'should', 'could']).optional() })
-      .nullable(),
+    before: o({
+      text: z.string(),
+      priority: z.enum(['must', 'should', 'could']).optional(),
+    }).nullable(),
+    after: o({
+      text: z.string(),
+      priority: z.enum(['must', 'should', 'could']).optional(),
+    }).nullable(),
   }),
 ]);
 
@@ -346,8 +350,7 @@ export function registerComplianceRoutes(
     {
       schema: {
         tags,
-        summary:
-          'Change the selection (If-Match); decisions of deselected controls are archived',
+        summary: 'Change the selection (If-Match); decisions of deselected controls are archived',
         params: subParams,
         headers: ifMatchHeader,
         body: updateSubscriptionSchema,
