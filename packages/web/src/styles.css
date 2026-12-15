@@ -3788,3 +3788,84 @@ h1.editor-title {
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+
+/* Phase 7: templates gallery, OSCAL import, update source */
+.template-gallery,
+.catalog-import {
+  margin-bottom: var(--space-4);
+}
+ul.template-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: var(--space-4);
+  margin: var(--space-3) 0 0;
+}
+.template-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.template-card h3,
+.template-card p {
+  margin: 0;
+}
+.template-card .actions {
+  margin-top: auto;
+  padding-top: var(--space-2);
+}
+.tpl-attribution {
+  overflow-wrap: anywhere;
+}
+.tpl-notice summary {
+  cursor: pointer;
+  font-size: var(--text-sm);
+}
+.tpl-notice .markdown {
+  max-height: 16rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.import-preview {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+}
+.import-busy {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.spinner {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 3s;
+  }
+}
+code.break {
+  overflow-wrap: anywhere;
+}
+.update-source .text-danger {
+  color: var(--st-removed-fg);
+}
+@media (max-width: 700px) {
+  ul.template-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

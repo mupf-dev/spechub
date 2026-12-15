@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../api/client';
 import type {
   CatalogEdit,
+  CatalogExportFormat,
   CatalogRevisionSummary,
   CatalogRevisionView,
   CatalogView,
@@ -14,6 +15,12 @@ import { Dialog } from '../components/Dialog';
 import { MenuButton } from '../components/MenuButton';
 import { Crumbs, PageTitle } from '../components/page';
 import { formatDate, t } from '../i18n';
+import {
+  exportConflictControls,
+  exportFilename,
+  openUpdateDraft,
+  saveBlob,
+} from '../lib/catalog-io';
 import {
   CATALOG_ANCHOR,
   catalogDiffPath,
@@ -36,6 +43,7 @@ import {
 } from './catalog/CatalogComments';
 import { CatalogReviewPanel } from './catalog/CatalogReviewPanel';
 import { CatalogTree, type EditApi } from './catalog/CatalogTree';
+import { CatalogUpdateSource } from './catalog/CatalogUpdateSource';
 import { KindBadge } from './CatalogsPage';
 
 type Transition = 'submit' | 'withdraw' | 'reject';
@@ -111,6 +119,13 @@ export function CatalogPage() {
     },
   });
 
+  const exporter = useMutation({
+    mutationFn: async (a: { n: number; format: CatalogExportFormat; asTemplate: boolean }) => {
+      const out = await api.downloadCatalogExport(key, a.n, a.format, a.asTemplate);
+      saveBlob(out.blob, exportFilename(out.filename, key, a.n, a.format));
+    },
+  });
+
   // Bring the selected control into view (search hit, link from a chat decision).
   const loaded = !!revision.data;
   useEffect(() => {
@@ -156,6 +171,7 @@ export function CatalogPage() {
           <ErrorBox error={newDraft.error} />
         </div>
         {cm && <CatalogInfo c={c} cm={cm} />}
+        {cm && <CatalogUpdateSource c={c} />}
       </section>
     );
   }
@@ -169,6 +185,10 @@ export function CatalogPage() {
   const newer = newerOpenRevision(c.revisions, r.number);
   const actionError = transition.error ?? newDraft.error;
   const busy = transition.isPending || newDraft.isPending;
+  const doExport = (format: CatalogExportFormat, asTemplate: boolean) =>
+    exporter.mutate({ n: r.number, format, asTemplate });
+  const exportConflict = exportConflictControls(exporter.error);
+  const updateDraft = openUpdateDraft(c.revisions);
   const run = (action: Transition) => {
     if (action === 'reject' && !window.confirm(t('catalog.confirmReject', { n: r.number }))) return;
     transition.mutate({ action, r });
@@ -275,6 +295,25 @@ export function CatalogPage() {
           </p>
         )}
         <SourceNotice c={c} />
+        {r.authorKind === 'system' && (r.status === 'draft' || r.status === 'in_review') ? (
+          <div className="alert info update-draft" role="note">
+            <strong>{t('catalogUpdate.draftBySystem')}</strong>{' '}
+            {r.basedOn !== null
+              ? t('catalogUpdate.draftBySystemBased', { n: r.basedOn })
+              : t('catalogUpdate.draftBySystemFirst')}{' '}
+            {t('catalogUpdate.neverAuto')}
+          </div>
+        ) : (
+          updateDraft &&
+          updateDraft.number !== r.number && (
+            <div className="alert info update-draft" role="note">
+              {t('catalogUpdate.available', { n: updateDraft.number })}{' '}
+              <Link to={catalogPath(key, { revision: updateDraft.number })}>
+                {t('catalogUpdate.openDraft', { n: updateDraft.number })}
+              </Link>
+            </div>
+          )
+        )}
         {r.status !== 'approved' && (
           <div className="alert warn" role="note">
             <strong>{t('catalog.notApproved')}</strong>{' '}
@@ -319,21 +358,82 @@ export function CatalogPage() {
               {t('spec.compareWith', { from: r.basedOn, to: r.number })}
             </Link>
           )}
-          {cm && (
-            <MenuButton
-              className="ghost more-button"
-              align="end"
-              menuLabel={t('common.more')}
-              label={
-                <>
-                  {t('common.more')} <span aria-hidden="true">▾</span>
-                </>
-              }
-              items={[{ key: 'history', to: catalogHistoryPath(key), label: t('catalog.history') }]}
-            />
-          )}
+          <MenuButton
+            className="ghost more-button"
+            align="end"
+            menuLabel={t('common.more')}
+            label={
+              <>
+                {t('common.more')} <span aria-hidden="true">▾</span>
+              </>
+            }
+            items={[
+              {
+                key: 'export-oscal',
+                label: t('catalogExport.oscal', { n: r.number }),
+                disabled: exporter.isPending,
+                onSelect: () => doExport('oscal', false),
+              },
+              {
+                key: 'export-md',
+                label: t('catalogExport.markdown', { n: r.number }),
+                disabled: exporter.isPending,
+                onSelect: () => doExport('markdown', false),
+              },
+              ...(c.source.textRestricted
+                ? [
+                    {
+                      key: 'export-template',
+                      label: t('catalogExport.template'),
+                      disabled: exporter.isPending,
+                      onSelect: () => doExport('oscal', true),
+                    },
+                  ]
+                : []),
+              ...(cm
+                ? [{ key: 'history', to: catalogHistoryPath(key), label: t('catalog.history') }]
+                : []),
+            ]}
+          />
         </div>
         {editable && <p className="muted small">{t('catalog.editHint')}</p>}
+        {exporter.isPending && (
+          <p className="muted small" role="status">
+            {t('catalogExport.busy')}
+          </p>
+        )}
+        {exportConflict ? (
+          <div className="alert warn" role="alert">
+            <p>
+              <strong>{t('catalogExport.restrictedTitle')}</strong>
+            </p>
+            <p>{t('catalogExport.restrictedBody', { n: exportConflict.length })}</p>
+            {exportConflict.length > 0 && (
+              <p className="small">
+                {exportConflict.slice(0, 12).map((id, i) => (
+                  <span key={id}>
+                    {i > 0 && ', '}
+                    <Link to={catalogPath(key, { revision: r.number, control: id })}>
+                      <code>{id}</code>
+                    </Link>
+                  </span>
+                ))}
+                {exportConflict.length > 12 &&
+                  ` ${t('catalogExport.more', { n: exportConflict.length - 12 })}`}
+              </p>
+            )}
+            <div className="actions">
+              <button type="button" onClick={() => doExport('oscal', false)}>
+                {t('catalogExport.internal')}
+              </button>
+              <button type="button" className="ghost" onClick={() => exporter.reset()}>
+                {t('common.close')}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <ErrorBox error={exporter.error} />
+        )}
         {actionError instanceof ApiError && actionError.status === 412 ? (
           <div className="alert warn" role="alert">
             <p>{t('conflict.revision')}</p>
@@ -410,6 +510,7 @@ export function CatalogPage() {
             />
           </div>
           <CatalogInfo c={c} cm={cm} />
+          {cm && <CatalogUpdateSource c={c} />}
         </aside>
       </div>
     </section>
@@ -477,7 +578,8 @@ function CatalogRevisionList({
             <Link to={catalogPath(catalog, { revision: x.number })}>r{x.number}</Link>{' '}
             <StatusBadge status={x.status} />
             <div className="muted small">
-              {x.author} · {formatDate(x.createdAt)}
+              {x.authorKind === 'system' ? t('catalogUpdate.systemAuthor') : x.author} ·{' '}
+              {formatDate(x.createdAt)}
               {x.basedOn !== null && ` · ${t('revisions.basedOn', { n: x.basedOn })}`}
             </div>
             <div className="muted small">
@@ -560,7 +662,7 @@ function CatalogInfo({ c, cm }: { c: CatalogView; cm: boolean }) {
             <dd>{c.source.edition}</dd>
           </>
         )}
-        {c.updateSource && (
+        {c.updateSource && !cm && (
           <>
             <dt>{t('catalog.updateSource')}</dt>
             <dd>
