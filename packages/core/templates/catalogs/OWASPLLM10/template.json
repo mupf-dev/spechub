@@ -1,0 +1,15 @@
+{
+  "key": "OWASPLLM10",
+  "title": "OWASP Top 10 for LLM Applications 2025",
+  "description": "OWASP Top 10 for Large Language Model Applications, 2025 edition: the 10 risks (LLM01–LLM10) with description, common examples, prevention and mitigation strategies, example attack scenarios and references, from the project repository.",
+  "language": "en",
+  "source": {
+    "publisher": "OWASP Foundation (OWASP GenAI Security Project, Top 10 for LLM Applications)",
+    "url": "https://github.com/OWASP/www-project-top-10-for-large-language-model-applications/tree/99f4395589bdbd120ae961f9cd179e79d7f9b27f/2_0_vulns",
+    "edition": "2025 (repository commit 99f4395)",
+    "publishedAt": "2024-11-18",
+    "licence": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)",
+    "attribution": "OWASP Top 10 for LLM Applications 2025 by the OWASP Foundation (OWASP GenAI Security Project), https://genai.owasp.org/llm-top-10/, licensed under CC BY-SA 4.0. Converted to OSCAL by SpecHub (structure only, text unchanged); adaptations must be shared under CC BY-SA 4.0.",
+    "textRestricted": false
+  }
+}
