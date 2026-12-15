@@ -19,6 +19,7 @@ export const ERROR_CODES = [
   'APPROVAL_BLOCKED',
   'RATE_LIMITED',
   'NOT_CONFIGURED',
+  'REAUTH_REQUIRED',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -38,6 +39,8 @@ const statusByCode: Record<ErrorCode, number> = {
   APPROVAL_BLOCKED: 409,
   RATE_LIMITED: 429,
   NOT_CONFIGURED: 503,
+  /** Recent authentication needed (REQ-1.33); 403, so clients do not treat it as signed out. */
+  REAUTH_REQUIRED: 403,
 };
 
 export class DomainError extends Error {

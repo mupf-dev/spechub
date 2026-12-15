@@ -60,6 +60,8 @@ export interface WorkspacesTable {
   catalog_required_approvals: Generated<number>;
   catalog_chat_decisions: Generated<ChatDecisionsMode>;
   version: Generated<number>;
+  /** Who must use a second factor (local accounts, REQ-1.33). */
+  mfa_required: Generated<MfaRequired>;
 }
 
 export interface UsersTable {
@@ -111,6 +113,57 @@ export interface SessionsTable {
   user_id: string;
   created_at: Timestamp;
   last_seen_at: Timestamp;
+  expires_at: Timestamp;
+  /** Last full authentication: sign-in or re-authentication (REQ-1.33). */
+  authenticated_at: Timestamp;
+}
+
+export type MfaRequired = 'off' | 'admins' | 'all';
+export type MfaChallengePurpose = 'login' | 'enrol' | 'passkey_register' | 'reauth';
+
+/** TOTP secret of a user (REQ-1.33); `confirmed_at` is null while the enrolment is pending. */
+export interface UserTotpTable {
+  user_id: string;
+  secret_encrypted: string;
+  confirmed_at: NullableTimestamp;
+  /** Last accepted 30-second step (replay protection); bigint as string. */
+  last_used_step: ColumnType<string, string | number | undefined, string | number>;
+  created_at: Timestamp;
+}
+
+export interface UserPasskeysTable {
+  id: Generated<string>;
+  user_id: string;
+  /** base64url credential id. */
+  credential_id: string;
+  /** COSE public key. */
+  public_key: Buffer;
+  counter: ColumnType<string, string | number | undefined, string | number>;
+  transports: ColumnType<string[], string[] | undefined, string[]>;
+  name: string;
+  device_type: 'singleDevice' | 'multiDevice';
+  backed_up: Generated<boolean>;
+  aaguid: string | null;
+  created_at: Timestamp;
+  last_used_at: NullableTimestamp;
+}
+
+export interface UserRecoveryCodesTable {
+  id: Generated<string>;
+  user_id: string;
+  code_hash: string;
+  created_at: Timestamp;
+  used_at: NullableTimestamp;
+}
+
+export interface MfaChallengesTable {
+  id: Generated<string>;
+  user_id: string;
+  purpose: MfaChallengePurpose;
+  token_hash: string | null;
+  webauthn_challenge: string | null;
+  attempts: Generated<number>;
+  created_at: Timestamp;
   expires_at: Timestamp;
 }
 
@@ -861,6 +914,10 @@ export interface Database {
   sessions: SessionsTable;
   account_tokens: AccountTokensTable;
   user_api_keys: UserApiKeysTable;
+  user_totp: UserTotpTable;
+  user_passkeys: UserPasskeysTable;
+  user_recovery_codes: UserRecoveryCodesTable;
+  mfa_challenges: MfaChallengesTable;
   projects: ProjectsTable;
   project_members: ProjectMembersTable;
   project_counters: ProjectCountersTable;
@@ -911,6 +968,8 @@ export type SpecRow = Selectable<SpecsTable>;
 export type RevisionRow = Selectable<SpecRevisionsTable>;
 export type UserRow = Selectable<UsersTable>;
 export type AccountTokenRow = Selectable<AccountTokensTable>;
+export type UserPasskeyRow = Selectable<UserPasskeysTable>;
+export type MfaChallengeRow = Selectable<MfaChallengesTable>;
 export type DecisionRow = Selectable<DecisionsTable>;
 export type ExternalRefRow = Selectable<ExternalRefsTable>;
 export type ReviewRequestRow = Selectable<ReviewRequestsTable>;

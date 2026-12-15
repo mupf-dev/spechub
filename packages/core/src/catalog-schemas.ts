@@ -33,6 +33,12 @@ export const workspaceSettingsSchema = z.strictObject({
     .describe(
       'Catalog approvals decided in a chat with an agent (REQ-2.15); delegation only in solo mode',
     ),
+  mfaRequired: z
+    .enum(['off', 'admins', 'all'])
+    .optional()
+    .describe(
+      'Second factor required for local accounts: nobody, workspace admins or all (REQ-1.33)',
+    ),
 });
 
 export const catalogSourceSchema = z.strictObject({

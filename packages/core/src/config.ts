@@ -9,6 +9,12 @@ const bool = z
   .optional()
   .transform((v) => v === 'true' || v === '1');
 
+const commaList = (v: string | undefined): string[] =>
+  (v ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.string().min(1),
@@ -38,6 +44,18 @@ const schema = z.object({
   OIDC_CLIENT_ID: z.string().optional(),
   OIDC_CLIENT_SECRET: z.string().optional(),
   OIDC_SCOPES: z.string().default('openid profile email'),
+  /** OIDC sign-in requires one of these `amr` values in the ID token (REQ-1.33), e.g. `mfa`. */
+  OIDC_REQUIRED_AMR: z.string().optional().transform(commaList),
+  /** OIDC sign-in requires one of these `acr` values in the ID token (REQ-1.33). */
+  OIDC_REQUIRED_ACR: z.string().optional().transform(commaList),
+  /**
+   * Key for TOTP secrets at rest (REQ-1.33). Optional: without it the key is derived from
+   * SESSION_SECRET (then rotating SESSION_SECRET invalidates all TOTP enrolments).
+   */
+  MFA_SECRET_KEY: z
+    .union([z.literal(''), z.string().min(32, 'MFA_SECRET_KEY must be at least 32 characters')])
+    .optional()
+    .transform((v) => v || undefined),
   BOOTSTRAP_ADMIN_EMAIL: z.string().optional(),
   SEED_SAMPLE_DATA: bool,
   WEB_DIST: z.string().optional(),
