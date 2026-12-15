@@ -5,7 +5,13 @@ import type { AgentActor, AgentScope, HumanActor, ProjectRole } from '../actor.t
 import { appendAudit } from '../audit.ts';
 import { projectFor, type ServiceContext } from '../context.ts';
 import type { Db } from '../db/index.ts';
-import type { AgentRow, AgentTokenRow, Database, ProjectRow } from '../db/types.ts';
+import type {
+  AgentRow,
+  AgentTokenRow,
+  Database,
+  ProjectRow,
+  WorkspaceRole,
+} from '../db/types.ts';
 import { DomainError, validation } from '../errors.ts';
 import {
   agentScopeSchema,
@@ -14,7 +20,9 @@ import {
   MAX_TOKEN_DAYS,
   updateAgentSchema,
 } from '../schemas.ts';
+import { agentCatalogScopes, type AgentCatalogScopeView } from './catalogs.ts';
 import { iso, isUniqueViolation, parseInput } from './input.ts';
+import { workspaceRolesOf } from './workspace.ts';
 
 /**
  * Agents, their project scopes and bearer tokens (REQ-1.17, ADR-6, docs/contracts/phase5.md).
@@ -33,6 +41,8 @@ export type AgentView = {
   disabledAt: string | null;
   /** Scopes in projects the caller can see. */
   scopes: AgentScopeView[];
+  /** Catalog scopes (REQ-2.16); `catalog` null = all catalogs. */
+  catalogScopes: AgentCatalogScopeView[];
 };
 
 export type AgentTokenStatus = 'active' | 'expired' | 'revoked';
@@ -64,6 +74,8 @@ export type MeView =
       email: string | null;
       isWorkspaceAdmin: boolean;
       projects: { project: string; role: ProjectRole }[];
+      /** Workspace roles, e.g. compliance_manager (ADR-17). */
+      workspaceRoles: WorkspaceRole[];
     }
   | {
       kind: 'agent';
@@ -72,6 +84,7 @@ export type MeView =
       tokenId: string;
       tokenExpiresAt: string | null;
       scopes: AgentScopeView[];
+      catalogScopes: AgentCatalogScopeView[];
     };
 
 export type CreateAgentInput = z.input<typeof createAgentSchema>;
@@ -312,7 +325,11 @@ async function scopesOf(
   return out;
 }
 
-function agentView(a: AgentRow, scopes: AgentScopeView[]): AgentView {
+function agentView(
+  a: AgentRow,
+  scopes: AgentScopeView[],
+  catalogScopes: AgentCatalogScopeView[],
+): AgentView {
   return {
     id: a.id,
     name: a.name,
@@ -322,11 +339,17 @@ function agentView(a: AgentRow, scopes: AgentScopeView[]): AgentView {
     disabled: a.disabled_at !== null,
     disabledAt: iso(a.disabled_at),
     scopes,
+    catalogScopes,
   };
 }
 
 async function viewOf(db: Exec, user: HumanActor, a: AgentRow): Promise<AgentView> {
-  return agentView(a, (await scopesOf(db, user, [a.id])).get(a.id) ?? []);
+  const catalogScopes = await agentCatalogScopes(db, [a.id]);
+  return agentView(
+    a,
+    (await scopesOf(db, user, [a.id])).get(a.id) ?? [],
+    catalogScopes.get(a.id) ?? [],
+  );
 }
 
 const snapshot = (a: AgentRow) => ({
@@ -498,7 +521,13 @@ export async function listAgents(
     user,
     rows.map((r) => r.id),
   );
-  return rows.map((r) => agentView(r, scopes.get(r.id) ?? []));
+  const catalogScopes = await agentCatalogScopes(
+    ctx.db,
+    rows.map((r) => r.id),
+  );
+  return rows.map((r) =>
+    agentView(r, scopes.get(r.id) ?? [], catalogScopes.get(r.id) ?? []),
+  );
 }
 
 export async function getAgent(ctx: ServiceContext, id: string): Promise<AgentView> {
@@ -776,6 +805,7 @@ export async function getMe(ctx: ServiceContext): Promise<MeView> {
       email: u.email,
       isWorkspaceAdmin: u.is_workspace_admin,
       projects: roles.map((r) => ({ project: r.key, role: r.role })),
+      workspaceRoles: await workspaceRolesOf(ctx.db, u.id),
     };
   }
   const agent = await ctx.db
@@ -804,6 +834,9 @@ export async function getMe(ctx: ServiceContext): Promise<MeView> {
     tokenId: actor.tokenId,
     tokenExpiresAt: iso(token?.expires_at ?? null),
     scopes: scopes.map((s) => ({ project: s.key, scope: s.scope })),
+    catalogScopes: agent?.disabled_at
+      ? []
+      : ((await agentCatalogScopes(ctx.db, [actor.agentId])).get(actor.agentId) ?? []),
   };
 }
 

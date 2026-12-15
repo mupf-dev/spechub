@@ -7,6 +7,7 @@ import type {
 } from './catalog-schemas.ts';
 import type { CatalogLinkJson, CatalogMetadataJson, CatalogPropJson } from './db/types.ts';
 import { DomainError, validation } from './errors.ts';
+import type { CatalogDocument, ControlDoc, GroupDoc, OscalLink, OscalProp } from './oscal/types.ts';
 
 /**
  * Catalog content (SPEC-2, ADR-24) in two shapes: the flat form stored per revision (groups and
@@ -57,35 +58,6 @@ export type CatalogContent = {
   controls: CatalogControl[];
 };
 
-// Interchange shape (ADR-24): nested groups and controls.
-export type ControlDoc = {
-  id: string;
-  class?: string | undefined;
-  label?: string | undefined;
-  title: string;
-  statement: string;
-  guidance: string;
-  props: CatalogProp[];
-  links: CatalogLink[];
-  withdrawn: boolean;
-  altId?: string | undefined;
-  controls: ControlDoc[];
-  extra?: unknown;
-};
-export type GroupDoc = {
-  id: string;
-  class?: string | undefined;
-  title: string;
-  groups: GroupDoc[];
-  controls: ControlDoc[];
-  extra?: unknown;
-};
-export type CatalogDocument = {
-  metadata: CatalogMetadata;
-  groups: GroupDoc[];
-  controls: ControlDoc[];
-  extra?: unknown;
-};
 export type CatalogDocumentInput = z.input<typeof catalogDocumentSchema>;
 export type CatalogEdit = z.output<typeof catalogEditSchema>;
 export type CatalogEditInput = z.input<typeof catalogEditSchema>;
@@ -114,14 +86,15 @@ const extraOf = (v: unknown): unknown => (v === undefined ? null : v);
 
 /** Nested document → flat content. Duplicate IDs are rejected with CONFLICT. */
 export function flattenCatalogDocument(doc: {
-  metadata?: CatalogMetadata | undefined;
+  metadata?: CatalogMetadata | CatalogDocument['metadata'] | undefined;
   groups?: GroupDocInput[] | undefined;
   controls?: ControlDocInput[] | undefined;
   extra?: unknown;
 }): CatalogContent {
   const out = emptyCatalogContent();
   out.metadata = doc.metadata ?? {};
-  out.oscalExtra = extraOf(doc.extra);
+  out.oscalExtra =
+    doc.extra && typeof doc.extra === 'object' && Object.keys(doc.extra).length ? doc.extra : null;
   const seen = new Map<string, 'group' | 'control'>();
   const claim = (id: string, kind: 'group' | 'control') => {
     const existing = seen.get(id);
@@ -213,12 +186,12 @@ export function catalogContentToDocument(c: CatalogContent): CatalogDocument {
     title: x.title,
     statement: x.statement,
     guidance: x.guidance,
-    props: x.props,
-    links: x.links,
+    props: x.props as OscalProp[],
+    links: x.links as OscalLink[],
     withdrawn: x.withdrawn,
     ...(x.altId !== null && { altId: x.altId }),
     controls: (ix.controlsByParent.get(x.id) ?? []).map(controlDoc),
-    ...(x.extra !== null && x.extra !== undefined && { extra: x.extra }),
+    ...(x.extra !== null && x.extra !== undefined && { extra: x.extra as Record<string, unknown> }),
   });
   const groupDoc = (g: CatalogGroup): GroupDoc => ({
     id: g.id,
@@ -226,13 +199,25 @@ export function catalogContentToDocument(c: CatalogContent): CatalogDocument {
     title: g.title,
     groups: (ix.groupsByParent.get(g.id) ?? []).map(groupDoc),
     controls: (ix.controlsByGroup.get(g.id) ?? []).map(controlDoc),
-    ...(g.extra !== null && g.extra !== undefined && { extra: g.extra }),
+    ...(g.extra !== null && g.extra !== undefined && { extra: g.extra as Record<string, unknown> }),
   });
+  const m = c.metadata;
   return {
-    metadata: c.metadata,
+    metadata: {
+      title: m.title ?? '',
+      version: m.version ?? '',
+      lastModified: m.lastModified ?? null,
+      published: m.published ?? null,
+      oscalVersion: m.oscalVersion ?? '',
+      props: m.props ?? [],
+      links: m.links ?? [],
+    },
     groups: (ix.groupsByParent.get(null) ?? []).map(groupDoc),
     controls: (ix.controlsByGroup.get(null) ?? []).map(controlDoc),
-    ...(c.oscalExtra !== null && c.oscalExtra !== undefined && { extra: c.oscalExtra }),
+    extra:
+      c.oscalExtra !== null && typeof c.oscalExtra === 'object'
+        ? (c.oscalExtra as Record<string, unknown>)
+        : {},
   };
 }
 

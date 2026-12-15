@@ -1523,8 +1523,6 @@ export async function setAgentCatalogScope(
         hint: 'Create a new agent instead; disabled agents stay disabled.',
       });
     }
-    const where = <Q extends { where: (...a: never[]) => Q }>(q: Q) => q;
-    void where;
     const current = await trx
       .selectFrom('agent_catalog_scopes')
       .select('scope')

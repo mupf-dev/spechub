@@ -49,7 +49,11 @@ type Exec = Db | Trx;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const anchorOf = (t: CommentThreadRow): Anchor => ({ kind: t.anchor_kind, key: t.anchor_key });
+/** Threads reached through a project are spec threads (anchor kinds of specs). */
+const anchorOf = (t: CommentThreadRow): Anchor => ({
+  kind: t.anchor_kind as Anchor['kind'],
+  key: t.anchor_key,
+});
 
 function commentView(c: CommentRow, t: CommentThreadRow): CommentView {
   return {
@@ -294,7 +298,7 @@ export async function editComment(
       projectId: project.id,
       action: 'comment.edited',
       objectType: 'comment',
-      objectId: `${await revisionPathOf(trx, project, thread.revision_id)}/comments/${after.id}`,
+      objectId: `${await revisionPathOf(trx, project, thread.revision_id!)}/comments/${after.id}`,
       before: commentView(before, thread),
       after: view,
       requestId: ctx.requestId,
@@ -325,7 +329,7 @@ export async function resolveThread(
       const rev = await trx
         .selectFrom('spec_revisions')
         .select('author_user_id')
-        .where('id', '=', thread.revision_id)
+        .where('id', '=', thread.revision_id!)
         .executeTakeFirstOrThrow();
       const m = await membershipOf(trx, a, project.id);
       allowed = rev.author_user_id === a.userId || can(a, 'comment.moderate', m);
@@ -373,7 +377,7 @@ export async function resolveThread(
       projectId: project.id,
       action: resolved ? 'comment.thread_resolved' : 'comment.thread_reopened',
       objectType: 'comment_thread',
-      objectId: `${await revisionPathOf(trx, project, thread.revision_id)}/threads/${thread.id}`,
+      objectId: `${await revisionPathOf(trx, project, thread.revision_id!)}/threads/${thread.id}`,
       before: threadView(thread, comments),
       after: view,
       requestId: ctx.requestId,

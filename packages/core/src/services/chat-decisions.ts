@@ -6,6 +6,7 @@ import { inTransaction, membershipOf, projectFor, type ServiceContext } from '..
 import type { Db } from '../db/index.ts';
 import type {
   AgentMandateRow,
+  AnyChatDecisionAction,
   ChatDecisionAction,
   ChatDecisionPayloadJson,
   ChatDecisionRow,
@@ -16,6 +17,7 @@ import type {
 } from '../db/types.ts';
 import { DomainError, validation } from '../errors.ts';
 import { can, type Permission } from '../permissions.ts';
+import { grantCatalogMandateSchema, recordCatalogChatDecisionSchema } from '../catalog-schemas.ts';
 import {
   batchConfirmSchema,
   chatDecisionFilterSchema,
@@ -23,11 +25,17 @@ import {
   MAX_MANDATE_DAYS,
   recordChatDecisionSchema,
 } from '../schemas.ts';
+import {
+  approveCatalogRevision,
+  catalogStanding,
+  loadCatalogRevision,
+} from './catalogs.ts';
 import { resolveThread } from './comments.ts';
 import { acceptDecision, parseDecisionKey, rejectDecision } from './decisions.ts';
 import { iso, parseInput } from './input.ts';
 import { answerQuestion } from './questions.ts';
 import { approveRevision } from './specs.ts';
+import { isComplianceManager, loadWorkspace, workspaceIdOf } from './workspace.ts';
 
 /**
  * Decisions a human takes in a chat with an agent (REQ-1.29, ADR-21). The agent records them
@@ -42,16 +50,19 @@ export type ChatDecisionTarget = {
   decision: string | null;
   thread: string | null;
   question: string | null;
+  /** catalog.approve (workspace level, REQ-2.15): catalog key; `revision` is its revision. */
+  catalog: string | null;
 };
 
 export type ChatDecisionView = {
   id: string;
-  project: string;
+  /** Null for workspace-level decisions (catalogs). */
+  project: string | null;
   human: { userId: string; displayName: string };
   agent: { id: string; name: string };
   tokenId: string;
   mode: 'confirm' | 'delegation';
-  action: ChatDecisionAction;
+  action: AnyChatDecisionAction;
   target: ChatDecisionTarget;
   /** Short human-readable target, e.g. "SPEC-1 revision 2" or "ADR-3". */
   targetLabel: string;
@@ -75,10 +86,11 @@ export type MandateStatus = 'active' | 'expired' | 'revoked';
 
 export type MandateView = {
   id: string;
-  project: string;
+  /** Null for workspace-level mandates (catalog approvals). */
+  project: string | null;
   human: { userId: string; displayName: string };
   agent: { id: string; name: string };
-  actions: ChatDecisionAction[];
+  actions: AnyChatDecisionAction[];
   createdAt: string;
   expiresAt: string;
   revokedAt: string | null;
@@ -88,6 +100,8 @@ export type MandateView = {
 export type RecordChatDecisionInput = z.input<typeof recordChatDecisionSchema>;
 export type ChatDecisionFilter = z.input<typeof chatDecisionFilterSchema>;
 export type GrantMandateInput = z.input<typeof grantMandateSchema>;
+export type RecordCatalogChatDecisionInput = z.input<typeof recordCatalogChatDecisionSchema>;
+export type GrantCatalogMandateInput = z.input<typeof grantCatalogMandateSchema>;
 
 type Trx = Transaction<Database>;
 type Exec = Db | Trx;
@@ -140,11 +154,17 @@ function targetOf(row: ChatDecisionRow): ChatDecisionTarget {
     decision: t.decision ?? null,
     thread: t.thread ?? null,
     question: t.question ?? null,
+    catalog: t.catalog ?? null,
   };
 }
 
-export function chatDecisionTargetLabel(action: ChatDecisionAction, t: ChatDecisionTarget): string {
+export function chatDecisionTargetLabel(
+  action: AnyChatDecisionAction,
+  t: ChatDecisionTarget,
+): string {
   switch (action) {
+    case 'catalog.approve':
+      return `${t.catalog} revision ${t.revision}`;
     case 'approve_revision':
       return `${t.spec} revision ${t.revision}`;
     case 'accept_decision':
@@ -158,7 +178,7 @@ export function chatDecisionTargetLabel(action: ChatDecisionAction, t: ChatDecis
 }
 
 type DecisionJoined = ChatDecisionRow & {
-  project_key: string;
+  project_key: string | null;
   human_name: string;
   agent_name: string;
 };
@@ -166,7 +186,7 @@ type DecisionJoined = ChatDecisionRow & {
 function selectDecisions(db: Exec) {
   return db
     .selectFrom('chat_decisions as c')
-    .innerJoin('projects as p', 'p.id', 'c.project_id')
+    .leftJoin('projects as p', 'p.id', 'c.project_id')
     .innerJoin('users as u', 'u.id', 'c.user_id')
     .innerJoin('agents as a', 'a.id', 'c.agent_id')
     .selectAll('c')
@@ -211,7 +231,7 @@ function mandateStatus(m: AgentMandateRow, now = Date.now()): MandateStatus {
 }
 
 type MandateJoined = AgentMandateRow & {
-  project_key: string;
+  project_key: string | null;
   human_name: string;
   agent_name: string;
 };
@@ -219,7 +239,7 @@ type MandateJoined = AgentMandateRow & {
 function selectMandates(db: Exec) {
   return db
     .selectFrom('agent_mandates as m')
-    .innerJoin('projects as p', 'p.id', 'm.project_id')
+    .leftJoin('projects as p', 'p.id', 'm.project_id')
     .innerJoin('users as u', 'u.id', 'm.user_id')
     .innerJoin('agents as a', 'a.id', 'm.agent_id')
     .selectAll('m')
@@ -523,17 +543,17 @@ async function auditDecision(
   trx: Trx,
   actor: ServiceContext['actor'],
   requestId: string | undefined,
-  project: { id: string; key: string },
+  project: { id: string; key: string } | null,
   action: string,
   id: string,
   before: unknown,
   after: unknown,
 ): Promise<void> {
   await appendAudit(trx, actor, {
-    projectId: project.id,
+    projectId: project?.id ?? null,
     action,
     objectType: 'chat_decision',
-    objectId: `${project.key}/chat-decisions/${id}`,
+    objectId: `${project?.key ?? 'workspace'}/chat-decisions/${id}`,
     before,
     after,
     requestId,
@@ -599,6 +619,7 @@ export async function recordChatDecision(
     decision: data.target.decision ?? null,
     thread: data.target.thread ?? null,
     question: data.target.question ?? null,
+    catalog: null,
   };
   const payload: ChatDecisionPayloadJson = Object.fromEntries(
     Object.entries(data.payload ?? {}).filter(([, v]) => v !== undefined && v !== ''),
@@ -642,6 +663,7 @@ export async function recordChatDecision(
       .insertInto('chat_decisions')
       .values({
         project_id: project.id,
+        workspace_id: project.workspace_id,
         user_id: human.userId,
         agent_id: agent.agentId,
         token_id: agent.tokenId,
@@ -693,7 +715,7 @@ export async function listChatDecisions(
   const project = f.project ? await projectFor(ctx, f.project, 'project.read') : null;
   const workspaceId = await workspaceOf(ctx.db, user.userId);
   const rows = await selectDecisions(ctx.db)
-    .where('p.workspace_id', '=', workspaceId)
+    .where('c.workspace_id', '=', workspaceId)
     .$if(!f.all, (q) => q.where('c.user_id', '=', user.userId))
     .$if(!!f.all && !user.isWorkspaceAdmin, (q) =>
       q.where('c.project_id', 'in', adminProjects(ctx.db, user.userId)),
@@ -716,13 +738,14 @@ export async function confirmChatDecision(
   return inTransaction(ctx.db, async (trx) => {
     const row = await loadDecisionRow(trx, id, true);
     const workspaceId = await workspaceOf(trx, user.userId);
+    if (row.workspace_id !== workspaceId)
+      throw new DomainError('NOT_FOUND', `Chat decision ${id} not found`);
+    if (row.project_id === null) return confirmCatalogDecision(ctx, trx, user, row);
     const project = await trx
       .selectFrom('projects')
       .selectAll()
       .where('id', '=', row.project_id)
       .executeTakeFirstOrThrow();
-    if (project.workspace_id !== workspaceId)
-      throw new DomainError('NOT_FOUND', `Chat decision ${id} not found`);
     if (row.user_id !== user.userId) {
       throw new DomainError('FORBIDDEN', `Only ${row.human_name} can confirm this chat decision.`, {
         hint: 'A chat decision takes effect only when the human who took it confirms it. Decide yourself directly in SpecHub instead.',
@@ -787,16 +810,24 @@ export async function discardChatDecision(
   return inTransaction(ctx.db, async (trx) => {
     const row = await loadDecisionRow(trx, id, true);
     const workspaceId = await workspaceOf(trx, user.userId);
-    const project = await trx
-      .selectFrom('projects')
-      .select(['id', 'key', 'workspace_id'])
-      .where('id', '=', row.project_id)
-      .executeTakeFirstOrThrow();
-    if (project.workspace_id !== workspaceId)
+    if (row.workspace_id !== workspaceId)
       throw new DomainError('NOT_FOUND', `Chat decision ${id} not found`);
-    if (row.user_id !== user.userId && !(await isProjectAdmin(trx, user, project.id))) {
+    const project =
+      row.project_id === null
+        ? null
+        : await trx
+            .selectFrom('projects')
+            .select(['id', 'key', 'workspace_id'])
+            .where('id', '=', row.project_id)
+            .executeTakeFirstOrThrow();
+    const mayModerate = project
+      ? await isProjectAdmin(trx, user, project.id)
+      : user.isWorkspaceAdmin;
+    if (row.user_id !== user.userId && !mayModerate) {
       throw new DomainError('FORBIDDEN', `Only ${row.human_name} can discard this chat decision.`, {
-        hint: 'The named human or a project admin discards chat decisions.',
+        hint: project
+          ? 'The named human or a project admin discards chat decisions.'
+          : 'The named human or a workspace admin discards catalog chat decisions.',
       });
     }
     if (row.status !== 'pending') {
@@ -812,7 +843,7 @@ export async function discardChatDecision(
       trx,
       user,
       ctx.requestId,
-      project,
+      project ?? null,
       'chat_decision.discarded',
       row.id,
       { status: row.status },
@@ -895,6 +926,7 @@ export async function grantMandate(
       .insertInto('agent_mandates')
       .values({
         project_id: project.id,
+        workspace_id: project.workspace_id,
         user_id: user.userId,
         agent_id: agent.id,
         actions,
@@ -927,7 +959,7 @@ export async function listMandates(
   const project = filter.project ? await projectFor(ctx, filter.project, 'project.read') : null;
   const workspaceId = await workspaceOf(ctx.db, user.userId);
   const rows = await selectMandates(ctx.db)
-    .where('p.workspace_id', '=', workspaceId)
+    .where('m.workspace_id', '=', workspaceId)
     .$if(!filter.all, (q) => q.where('m.user_id', '=', user.userId))
     .$if(!!filter.all && !user.isWorkspaceAdmin, (q) =>
       q.where('m.project_id', 'in', adminProjects(ctx.db, user.userId)),
@@ -1005,4 +1037,392 @@ export async function chatDecisionsModeFor(
   if (rows.some((r) => r.chat_decisions === 'delegation')) return 'delegation';
   if (rows.some((r) => r.chat_decisions === 'confirm')) return 'confirm';
   return rows.length ? 'off' : null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Workspace level: catalog approvals decided in a chat (REQ-2.15)
+
+const catalogDirectWay =
+  'approve the catalog revision in SpecHub (Kataloge → revision → "Freigeben")';
+
+/** Applies a pending or delegated catalog decision as the human (approval gates apply). */
+async function performCatalogAction(
+  trx: Trx,
+  human: HumanActor,
+  row: ChatDecisionRow,
+  requestId: string | undefined,
+): Promise<void> {
+  const ctx: ServiceContext = { db: trx as unknown as Db, actor: human, requestId };
+  const t = targetOf(row);
+  const catalog = await trx
+    .selectFrom('catalogs')
+    .selectAll()
+    .where('workspace_id', '=', row.workspace_id)
+    .where('key', '=', t.catalog!)
+    .executeTakeFirst();
+  if (!catalog) throw new DomainError('NOT_FOUND', `Catalog ${t.catalog} not found`);
+  const rev = await loadCatalogRevision(trx, catalog, t.revision!);
+  const p = row.payload ?? {};
+  await approveCatalogRevision(
+    ctx,
+    catalog.key,
+    rev.number,
+    rev.version,
+    p.overrideReason ? { override: { reason: p.overrideReason } } : {},
+  );
+}
+
+async function confirmCatalogDecision(
+  ctx: ServiceContext,
+  trx: Trx,
+  user: HumanActor,
+  row: DecisionJoined,
+): Promise<ChatDecisionView> {
+  if (row.user_id !== user.userId) {
+    throw new DomainError('FORBIDDEN', `Only ${row.human_name} can confirm this chat decision.`, {
+      hint: 'A chat decision takes effect only when the human who took it confirms it. Decide yourself directly in SpecHub instead.',
+    });
+  }
+  if (row.status !== 'pending') {
+    throw new DomainError(
+      'INVALID_TRANSITION',
+      `Chat decision ${row.id} is already ${row.status}.`,
+    );
+  }
+  const onBehalf: HumanActor = { ...user, onBehalf: originOf(row, row.agent_name) };
+  await performCatalogAction(trx, onBehalf, row, ctx.requestId);
+  await trx
+    .updateTable('chat_decisions')
+    .set({ status: 'confirmed', decided_at: new Date() })
+    .where('id', '=', row.id)
+    .execute();
+  const after = await loadDecisionRow(trx, row.id);
+  await auditDecision(
+    trx,
+    user,
+    ctx.requestId,
+    null,
+    'chat_decision.confirmed',
+    row.id,
+    { status: row.status },
+    view(after),
+  );
+  return view(after);
+}
+
+/** The named human: by id or e-mail, in the workspace, holding the compliance manager role. */
+async function resolveComplianceManager(
+  db: Exec,
+  workspaceId: string,
+  input: { humanUserId?: string | undefined; humanEmail?: string | undefined },
+): Promise<HumanActor> {
+  const q = db
+    .selectFrom('users')
+    .select(['id', 'display_name', 'is_workspace_admin'])
+    .where('workspace_id', '=', workspaceId);
+  const row =
+    input.humanUserId !== undefined
+      ? await q.where('id', '=', input.humanUserId).executeTakeFirst()
+      : await q
+          .where((eb) => eb(eb.fn('lower', ['email']), '=', input.humanEmail!.toLowerCase()))
+          .executeTakeFirst();
+  if (!row) {
+    throw new DomainError('NOT_FOUND', `User ${input.humanUserId ?? input.humanEmail} not found`, {
+      hint: 'Name the human with the user id or e-mail they use in SpecHub.',
+    });
+  }
+  if (!(await isComplianceManager(db, row.id))) {
+    throw new DomainError('FORBIDDEN', `${row.display_name} is not a compliance manager.`, {
+      hint: 'Only compliance managers approve catalog revisions; record only decisions the human may take.',
+    });
+  }
+  return {
+    kind: 'human',
+    userId: row.id,
+    displayName: row.display_name,
+    isWorkspaceAdmin: row.is_workspace_admin,
+  };
+}
+
+/**
+ * An agent with catalog scope `propose` records a catalog approval a compliance manager took
+ * in the conversation. Workspace setting `catalogChatDecisions`: `confirm` → pending for the
+ * human (the revision stays in review, AC-2.15.1); `delegation` → applied at once under an
+ * active catalog mandate, as the human (AC-2.15.2); `off` → FORBIDDEN.
+ */
+export async function recordCatalogChatDecision(
+  ctx: ServiceContext,
+  input: RecordCatalogChatDecisionInput,
+): Promise<ChatDecisionView> {
+  const agent = ctx.actor;
+  if (agent.kind !== 'agent') {
+    throw new DomainError('FORBIDDEN', 'Only agents record chat decisions.', {
+      hint: 'Humans decide directly in SpecHub (approve the catalog revision).',
+    });
+  }
+  const data = parseInput(recordCatalogChatDecisionSchema, input);
+  const payload: ChatDecisionPayloadJson = data.payload?.overrideReason
+    ? { overrideReason: data.payload.overrideReason }
+    : {};
+  return inTransaction(ctx.db, async (trx) => {
+    const workspaceId = await workspaceIdOf(trx, agent);
+    const catalog = await trx
+      .selectFrom('catalogs')
+      .selectAll()
+      .where('workspace_id', '=', workspaceId)
+      .where('key', '=', data.target.catalog)
+      .executeTakeFirst();
+    if (!catalog) throw new DomainError('NOT_FOUND', `Catalog ${data.target.catalog} not found`);
+    const s = await catalogStanding(trx, agent, catalog.id);
+    if (s.agentScope !== 'propose') {
+      throw new DomainError(
+        s.agentScope ? 'SCOPE_INSUFFICIENT' : 'FORBIDDEN',
+        `This agent cannot record decisions for catalog ${catalog.key}.`,
+        { hint: 'A catalog scope "propose" is required; ask a compliance manager.' },
+      );
+    }
+    const ws = await loadWorkspace(trx, workspaceId);
+    const mode: ChatDecisionsMode = ws.catalog_chat_decisions;
+    if (mode === 'off') {
+      throw new DomainError(
+        'FORBIDDEN',
+        'The workspace does not accept catalog decisions recorded from a chat.',
+        {
+          hint: `Ask the human to ${catalogDirectWay}; a workspace admin can enable catalog chat decisions.`,
+        },
+      );
+    }
+    const human = await resolveComplianceManager(trx, workspaceId, data);
+    const rev = await loadCatalogRevision(trx, catalog, data.target.revision);
+    if (rev.status !== 'in_review') {
+      throw new DomainError(
+        'INVALID_TRANSITION',
+        `${catalog.key} revision ${rev.number} is ${rev.status}, not in review.`,
+        { hint: 'Only revisions in review can be approved; request a review (submit) first.' },
+      );
+    }
+    const storedTarget = { catalog: catalog.key, revision: rev.number };
+    if (mode === 'confirm') {
+      const dup = await trx
+        .selectFrom('chat_decisions')
+        .select('id')
+        .where('workspace_id', '=', workspaceId)
+        .where('project_id', 'is', null)
+        .where('user_id', '=', human.userId)
+        .where('action', '=', 'catalog.approve')
+        .where('status', '=', 'pending')
+        .where(sql<boolean>`target = ${JSON.stringify(storedTarget)}::jsonb`)
+        .executeTakeFirst();
+      if (dup) {
+        throw new DomainError('CONFLICT', `This decision is already recorded (${dup.id}).`, {
+          hint: `It is waiting for ${human.displayName} to confirm it in SpecHub ("Im Chat entschieden").`,
+          details: { id: dup.id },
+        });
+      }
+    }
+    const mandate =
+      mode === 'delegation'
+        ? await activeCatalogMandate(trx, workspaceId, human, agent)
+        : undefined;
+    const inserted = await trx
+      .insertInto('chat_decisions')
+      .values({
+        project_id: null,
+        workspace_id: workspaceId,
+        user_id: human.userId,
+        agent_id: agent.agentId,
+        token_id: agent.tokenId,
+        mandate_id: mandate?.id ?? null,
+        mode,
+        action: 'catalog.approve',
+        target: JSON.stringify(storedTarget),
+        payload: JSON.stringify(payload),
+        quote: data.quote,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const pending = await loadDecisionRow(trx, inserted.id, true);
+    await auditDecision(
+      trx,
+      agent,
+      ctx.requestId,
+      null,
+      'chat_decision.recorded',
+      pending.id,
+      undefined,
+      { ...view(pending), ...(mandate && { mandateId: mandate.id }) },
+    );
+    if (mode === 'confirm') return view(pending);
+    const onBehalf: HumanActor = { ...human, onBehalf: originOf(pending, agent.displayName) };
+    await performCatalogAction(trx, onBehalf, pending, ctx.requestId);
+    await trx
+      .updateTable('chat_decisions')
+      .set({ status: 'applied', decided_at: new Date() })
+      .where('id', '=', pending.id)
+      .execute();
+    return view(await loadDecisionRow(trx, pending.id));
+  });
+}
+
+async function activeCatalogMandate(
+  trx: Trx,
+  workspaceId: string,
+  human: HumanActor,
+  agent: AgentActor,
+): Promise<AgentMandateRow> {
+  const rows = await trx
+    .selectFrom('agent_mandates')
+    .selectAll()
+    .where('workspace_id', '=', workspaceId)
+    .where('project_id', 'is', null)
+    .where('user_id', '=', human.userId)
+    .where('agent_id', '=', agent.agentId)
+    .orderBy('created_at', 'desc')
+    .execute();
+  const now = Date.now();
+  const active = rows.find((m) => mandateStatus(m, now) === 'active');
+  if (active) return active;
+  const latest = rows[0];
+  const why = !latest
+    ? `${human.displayName} has not granted this agent a catalog mandate`
+    : `the catalog mandate from ${human.displayName} ${mandateStatus(latest, now) === 'revoked' ? 'was revoked' : 'has expired'}`;
+  throw new DomainError('FORBIDDEN', `Cannot apply catalog.approve: ${why}.`, {
+    hint: `Ask ${human.displayName} to ${catalogDirectWay}, or to grant you a new catalog mandate in SpecHub (at most ${MAX_MANDATE_DAYS} days).`,
+    details: { mandate: latest ? mandateStatus(latest, now) : 'none' },
+  });
+}
+
+/**
+ * A compliance manager grants an agent a workspace-level mandate for catalog approvals (at
+ * most 30 days). Only with `catalogChatDecisions` delegation; the agent needs catalog scope
+ * `propose` (for some or all catalogs).
+ */
+export async function grantCatalogMandate(
+  ctx: ServiceContext,
+  input: GrantCatalogMandateInput,
+): Promise<MandateView> {
+  const user = requireHuman(ctx, 'grant mandates');
+  const data = parseInput(grantCatalogMandateSchema, input);
+  const now = Date.now();
+  const expiresAt =
+    data.expiresInDays !== undefined
+      ? new Date(now + data.expiresInDays * DAY_MS)
+      : new Date(data.expiresAt!);
+  if (expiresAt.getTime() <= now || expiresAt.getTime() > now + MAX_MANDATE_DAYS * DAY_MS) {
+    throw new DomainError('VALIDATION_FAILED', 'expiresAt: must lie in the next 30 days.', {
+      hint: `A mandate lasts at most ${MAX_MANDATE_DAYS} days; grant a new one when it expires.`,
+      details: { issues: [{ path: 'expiresAt', message: 'at most 30 days ahead' }] },
+    });
+  }
+  return inTransaction(ctx.db, async (trx) => {
+    const workspaceId = await workspaceIdOf(trx, user);
+    if (!(await isComplianceManager(trx, user.userId))) {
+      throw new DomainError('FORBIDDEN', 'Only compliance managers grant catalog mandates.', {
+        hint: 'A mandate can only cover actions you may take yourself.',
+      });
+    }
+    const ws = await loadWorkspace(trx, workspaceId);
+    if (ws.catalog_chat_decisions !== 'delegation') {
+      throw new DomainError(
+        'CONFLICT',
+        'The workspace does not use catalog chat decisions by delegation.',
+        {
+          hint: 'A workspace admin can set catalogChatDecisions to "delegation"; it requires catalog solo mode.',
+        },
+      );
+    }
+    const agent = UUID.test(data.agentId)
+      ? await trx
+          .selectFrom('agents')
+          .select(['id', 'disabled_at'])
+          .where('id', '=', data.agentId)
+          .where('workspace_id', '=', workspaceId)
+          .executeTakeFirst()
+      : undefined;
+    if (!agent || agent.disabled_at) {
+      throw new DomainError('NOT_FOUND', `Agent ${data.agentId} not found`, {
+        hint: 'Choose an active agent with a catalog scope.',
+      });
+    }
+    const scope = await trx
+      .selectFrom('agent_catalog_scopes')
+      .select('scope')
+      .where('agent_id', '=', agent.id)
+      .where('scope', '=', 'propose')
+      .executeTakeFirst();
+    if (!scope) {
+      throw new DomainError('VALIDATION_FAILED', 'The agent has no catalog scope "propose".', {
+        hint: 'Only agents with catalog scope "propose" can record decisions; set one first.',
+      });
+    }
+    const row = await trx
+      .insertInto('agent_mandates')
+      .values({
+        project_id: null,
+        workspace_id: workspaceId,
+        user_id: user.userId,
+        agent_id: agent.id,
+        actions: ['catalog.approve'],
+        expires_at: expiresAt,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const v = mandateView(
+      await selectMandates(trx).where('m.id', '=', row.id).executeTakeFirstOrThrow(),
+    );
+    const { status: _s, ...snapshot } = v;
+    await appendAudit(trx, user, {
+      projectId: null,
+      action: 'mandate.granted',
+      objectType: 'agent_mandate',
+      objectId: `workspace/mandates/${v.id}`,
+      after: snapshot,
+      requestId: ctx.requestId,
+    });
+    return v;
+  });
+}
+
+/** The granting human or a workspace admin revokes a workspace-level mandate. */
+export async function revokeCatalogMandate(ctx: ServiceContext, id: string): Promise<MandateView> {
+  const user = requireHuman(ctx, 'revoke mandates');
+  return inTransaction(ctx.db, async (trx) => {
+    const workspaceId = await workspaceIdOf(trx, user);
+    const row = UUID.test(id)
+      ? await selectMandates(trx)
+          .where('m.id', '=', id)
+          .where('m.workspace_id', '=', workspaceId)
+          .where('m.project_id', 'is', null)
+          .forUpdate('m')
+          .executeTakeFirst()
+      : undefined;
+    if (!row) throw new DomainError('NOT_FOUND', `Mandate ${id} not found`);
+    if (row.user_id !== user.userId && !user.isWorkspaceAdmin) {
+      throw new DomainError('FORBIDDEN', 'You cannot revoke this mandate.', {
+        hint: 'The human who granted it or a workspace admin revokes a catalog mandate.',
+      });
+    }
+    if (row.revoked_at) {
+      throw new DomainError('INVALID_TRANSITION', `Mandate ${id} is already revoked.`);
+    }
+    const before = mandateView(row);
+    await trx
+      .updateTable('agent_mandates')
+      .set({ revoked_at: new Date(), revoked_by: user.userId })
+      .where('id', '=', row.id)
+      .execute();
+    const after = mandateView(
+      await selectMandates(trx).where('m.id', '=', row.id).executeTakeFirstOrThrow(),
+    );
+    await appendAudit(trx, user, {
+      projectId: null,
+      action: 'mandate.revoked',
+      objectType: 'agent_mandate',
+      objectId: `workspace/mandates/${row.id}`,
+      before,
+      after,
+      requestId: ctx.requestId,
+    });
+    return after;
+  });
 }

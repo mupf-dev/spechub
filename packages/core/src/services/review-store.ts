@@ -267,7 +267,7 @@ export async function approvalBlockers(db: Exec, rev: RevisionRow): Promise<Appr
   return {
     openComments: threads.map((t) => ({
       id: t.id,
-      anchor: { kind: t.anchor_kind, key: t.anchor_key },
+      anchor: { kind: t.anchor_kind as AnchorKind, key: t.anchor_key },
     })),
     blockingQuestions: questions.map((q) => ({ id: q.id })),
   };

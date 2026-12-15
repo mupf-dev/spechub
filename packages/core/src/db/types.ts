@@ -591,12 +591,13 @@ export type CatalogLinkJson = { href: string; [k: string]: unknown };
 
 /** Revision metadata (ADR-24: title, version, published, last-modified, props, links). */
 export type CatalogMetadataJson = {
-  title?: string;
-  version?: string;
-  published?: string;
-  lastModified?: string;
-  props?: CatalogPropJson[];
-  links?: CatalogLinkJson[];
+  title?: string | undefined;
+  version?: string | undefined;
+  published?: string | null | undefined;
+  lastModified?: string | null | undefined;
+  oscalVersion?: string | undefined;
+  props?: CatalogPropJson[] | undefined;
+  links?: CatalogLinkJson[] | undefined;
 };
 
 export interface WorkspaceRolesTable {

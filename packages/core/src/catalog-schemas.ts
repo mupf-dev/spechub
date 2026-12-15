@@ -101,11 +101,13 @@ const links = z.array(catalogLinkSchema).max(200);
 const optionalText = (max: number) => z.string().trim().max(max).nullable().optional();
 const title = z.string().trim().min(1).max(500);
 
+/** Revision metadata; the shape of `CatalogDocument.metadata` (oscal/types.ts) is accepted. */
 export const catalogMetadataSchema = z.strictObject({
   title: z.string().trim().max(500).optional(),
   version: z.string().trim().max(200).optional(),
-  published: z.string().trim().max(40).optional(),
-  lastModified: z.string().trim().max(40).optional(),
+  published: z.string().trim().max(40).nullable().optional(),
+  lastModified: z.string().trim().max(40).nullable().optional(),
+  oscalVersion: z.string().trim().max(40).optional(),
   props: props.optional(),
   links: links.optional(),
 });
@@ -231,7 +233,10 @@ export const catalogDocumentSchema = z.strictObject({
   metadata: catalogMetadataSchema.default({}),
   groups: z.array(groupDocSchema).max(1000).default([]),
   controls: z.array(controlDocSchema).max(5000).default([]),
-  extra: z.unknown().optional().describe('Opaque catalog-level OSCAL fields (ADR-24)'),
+  extra: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe('Opaque catalog-level OSCAL fields (ADR-24), stored as oscalExtra'),
 });
 
 export const createCatalogRevisionSchema = z.strictObject({
