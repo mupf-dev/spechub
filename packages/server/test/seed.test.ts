@@ -151,9 +151,16 @@ describe('sample data (REQ-1.25)', () => {
       'REQ-1.30',
       'REQ-1.31',
       'REQ-1.32',
+      'REQ-1.33',
+      'REQ-1.34',
+      'REQ-1.35',
+      'REQ-1.36',
+      'REQ-1.37',
+      'REQ-1.38',
+      'REQ-1.39',
     ]);
-    expect(coverage.summary.requirements.total).toBe(32);
-    expect(coverage.summary.requirements.uncovered).toBe(7);
+    expect(coverage.summary.requirements.total).toBe(39);
+    expect(coverage.summary.requirements.uncovered).toBe(14);
     expect(coverage.summary.requirements.evidenced).toBeGreaterThan(0);
 
     const tasks = await listTasks(ctx, K, { plan: 'PLAN-1' });

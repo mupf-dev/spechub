@@ -573,6 +573,130 @@ Given an agent token, when the agent tries to change a project or the workspace 
 agreement, then the change is rejected with a hint to suggest it with a question, and no new
 version is stored.
 
+### REQ-1.33 [Must]
+
+Local accounts support a second factor: TOTP (RFC 6238) and WebAuthn/passkeys. A workspace admin
+can require a second factor for all local accounts or for workspace admins only. Recovery codes
+are shown once and stored hashed; a password reset by link does not bypass the second factor.
+For OIDC users the installation can require specific `acr`/`amr` values. Creating a personal API
+key or changing a factor requires re-authentication within the last 5 minutes.
+
+#### AC-1.33.1
+
+Given a workspace that requires a second factor, when a local user signs in with the correct
+password but without a valid TOTP code, then no session is created and the attempt is logged.
+
+#### AC-1.33.2
+
+Given a signed-in user whose last authentication is older than 5 minutes, when they create a
+personal API key, then SpecHub asks for re-authentication first.
+
+### REQ-1.34 [Must]
+
+Password policy follows OWASP ASVS 5.0 level 2: scrypt parameters at least N=2^17, r=8, p=1
+(older hashes are upgraded on the next successful sign-in); new passwords are checked offline
+against a bundled list of at least 10,000 common passwords of the minimum length and against a
+configurable list of context words (product name, workspace and organisation names); optionally
+against breached passwords via k-anonymity (can be switched off for offline installations).
+
+#### AC-1.34.1
+
+Given a user with an N=2^15 hash, when they sign in successfully, then the stored hash uses the
+current parameters.
+
+#### AC-1.34.2
+
+Given the context word "acme", when a user sets the password "acme-acme-2027", then it is rejected
+with VALIDATION_FAILED.
+
+### REQ-1.35 [Must]
+
+Secure deployment defaults: the app trusts `X-Forwarded-*` only from configured proxies
+(`TRUST_PROXY`, default off); docker compose publishes ports on 127.0.0.1 only and has no default
+database password; the runtime database role cannot alter or drop tables and triggers
+(migrations run with a separate owner role); `DATABASE_URL` with `sslmode=verify-full` is
+supported and documented. The session cookie uses the `__Host-` prefix on HTTPS. All `/api` and
+`/auth` responses carry `Cache-Control: no-store`.
+
+#### AC-1.35.1
+
+Given `TRUST_PROXY` is unset, when a client sends `X-Forwarded-For: 1.2.3.4`, then rate limits
+and logs use the socket address.
+
+#### AC-1.35.2
+
+Given `NODE_ENV=production` and no `POSTGRES_PASSWORD`, when `docker compose up` runs, then it
+fails with an explanatory message.
+
+#### AC-1.35.3
+
+Given the runtime role, when it executes `drop trigger` on `audit_log`, then PostgreSQL refuses.
+
+### REQ-1.36 [Must]
+
+Rate limits apply per actor (session, agent token, API key) to all REST and MCP calls, with
+separate, lower limits for expensive operations (exports, search, context bundles, bulk
+proposals). Outgoing requests (webhooks, catalog update sources) can be restricted to an
+allowlist of hosts (`OUTBOUND_ALLOWED_HOSTS`).
+
+#### AC-1.36.1
+
+Given a read limit of N per minute, when a session performs N+1 audit exports within a minute,
+then the last one gets 429 RATE_LIMITED with Retry-After.
+
+### REQ-1.37 [Must]
+
+Security events are logged as dedicated JSON events without secrets: failed sign-ins
+(`auth.failed`: method, account id if known, client IP), denied authorizations (`authz.denied`:
+actor, permission, object), CSRF header missing, rate limit exceeded, account locked. Users see
+their active sessions (created, last seen, user agent) and can end single sessions; workspace
+admins can end all sessions of a user or of all users (audited).
+
+#### AC-1.37.1
+
+Given a wrong password, when a local sign-in fails, then one log line with event `auth.failed`
+and without the password is written.
+
+#### AC-1.37.2
+
+Given two sessions of a user, when the user ends one in the session list, then only that
+session is rejected afterwards.
+
+### REQ-1.38 [Must]
+
+Personal data can be corrected and erased: users edit their display name, workspace admins edit
+e-mail addresses of local accounts (audited). Personal fields (names, e-mail addresses) in audit
+entries are encrypted per person with a person key that is stored outside the audit log; erasing a
+person destroys that key (crypto-shredding), so audit entries stay in place and the hash chain
+still verifies while the personal data becomes unreadable. Retention periods are configurable for
+app-side technical data (sessions, outbox, deliveries, one-time links) and deleted by a job. The
+login page and footer link to the operator's privacy notice and imprint (`PRIVACY_URL`,
+`IMPRINT_URL`).
+
+#### AC-1.38.1
+
+Given an erased user, when the audit log is exported, then neither the former name nor the e-mail
+address can be read (shown as an erased person) and the hash chain still verifies.
+
+#### AC-1.38.2
+
+Given a user whose person key exists, when an auditor reads the audit log, then names and e-mail
+addresses are shown decrypted.
+
+### REQ-1.39 [Must]
+
+Security documentation and supply chain: `docs/security.md` contains the crypto inventory and
+key lifecycle (incl. rotation of SESSION_SECRET and WEBHOOK_SECRET_KEY), data classification
+with protection requirements and retention, log inventory and security events, resource-heavy
+functions and their limits, and remediation time frames for vulnerable dependencies (critical
+7 days, high 30 days). CI runs `npm audit --omit=dev` and an image scan, and every release
+publishes a CycloneDX SBOM for the npm dependencies and the container image. A `SECURITY.md`
+describes how to report vulnerabilities (CRA Annex I part II).
+
+#### AC-1.39.1
+
+Given a high-severity advisory in a production dependency, when CI runs, then the job fails.
+
 ## Constraints
 
 - TypeScript throughout, single repository.
