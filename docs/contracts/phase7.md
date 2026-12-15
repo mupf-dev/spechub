@@ -272,6 +272,30 @@ tools; `unknownToolHint` covers `approve_catalog*`/`approve_deviation*`.
   validates against the v1.2.3 catalog schema (ajv, dev dependency); SoA OSCAL export
   validates against the component schema (AC-2.17.1); `oscal-version` 2.0.0 is rejected;
   NIST import finishes in < 30 s on the build box.
+- Notes from the implementation of the pure OSCAL module (T-7.8, `packages/core/src/oscal/`):
+  - All counts and SHA-256 prefixes above match the real files. The two OSCAL schemas are stored
+    uncompressed (byte-exact, excluded from prettier); `small-catalog.json` stays parseable and
+    schema-valid, so the duplicate-ID case is a mutated copy inside the test, and its "unknown
+    fields" are valid OSCAL fields outside the modelled subset (params, group parts, metadata
+    `roles`/`remarks`, back matter); the OSCAL schema forbids truly unknown keys.
+  - Duplicate group or control IDs (one ID space, as in OSCAL) throw `CONFLICT` naming the ID
+    (AC-2.1.1), all other problems `VALIDATION_FAILED` with `details.issues[0].path` (JSON path).
+  - `ControlDoc.props` holds all OSCAL props in source order, including those mirrored into
+    `label`, `withdrawn`, `altId`; rendering reconciles them. The original statement/guidance
+    parts stay in `extra.parts` and are re-emitted as long as the stored Markdown equals their
+    flattening, otherwise a part with the Markdown as prose is written. `CatalogDocument.extra`
+    is the revision's `oscalExtra` (unmodelled metadata under `extra.metadata`); the source
+    `uuid` is dropped, each export gets a new one (`renderOscalCatalog(doc, { uuid?,
+lastModified?, version?, title? })`).
+  - `StatementOfApplicability` (input of `renderOscalComponentDefinition`) is
+    `{ project: { key, name, description? }, generatedAt, version?, uuid?, catalogs: [{ key,
+title, revision, source?, controls: [{ id, label?, title?, status: applicable |
+not_applicable | deviation | unmapped, scope?, requirements?, justification?, decision?,
+deviation?: { owner, deadline, state? } }] }] }`. Props in `urn:spechub:oscal` besides the
+    ADR-24 six: `decision`, `deviation-state`, `project`, `catalog`, `catalog-revision`;
+    `applicability` values use hyphens (`not-applicable`); prop values are single-line, so the
+    full justification is also in the implemented requirement's `description`. Component and
+    requirement UUIDs are v5 (stable across exports).
 - Integration (real Postgres): AC-2.1.1, AC-2.2.1, AC-2.3.1, AC-2.4.1, AC-2.4.2, AC-2.5.1,
   AC-2.6.1, AC-2.8.1 (local HTTP server serving a changed fixture), AC-2.9.1, AC-2.10.1,
   AC-2.11.1, AC-2.12.1/2, AC-2.13.1–3 (deviation job with injected `now`), AC-2.14.1/2,

@@ -30,6 +30,7 @@ export * from './services/context-bundle.ts';
 export * from './services/spec-edits.ts';
 export * from './services/webhooks.ts';
 export * from './services/chat-decisions.ts';
+export * from './oscal/index.ts';
 export * from './integrations/events.ts';
 export * from './integrations/adapter.ts';
 export * from './integrations/outbox.ts';
