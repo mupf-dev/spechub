@@ -1,0 +1,388 @@
+/* Phase 7 milestone 2: project tab "Compliance" (design C tokens; light and dark via tokens). */
+
+.compliance-tab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.compliance-tab .section-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+.compliance-tab .section-head h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--lh-lg);
+}
+.compliance-tab .section-head > button {
+  margin-left: auto;
+}
+.compliance-tab .empty-state {
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface);
+}
+
+/* Coverage summary */
+.compliance-summary {
+  padding: var(--space-4) var(--space-5);
+}
+.cs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-6);
+}
+.cs-head h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+.cs-gaps {
+  margin: 0;
+  color: var(--fg-muted);
+}
+.cs-gap-count {
+  font: var(--weight-bold) var(--text-xl) / var(--lh-xl) var(--font-heading);
+  color: var(--st-approved-fg);
+}
+.cs-gap-count.has-gaps {
+  color: var(--st-uncovered-fg);
+}
+.soa-export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin-left: auto;
+}
+.cs-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+  margin-top: var(--space-2);
+}
+button.cfilter {
+  min-height: 28px;
+  padding: 0 0.7em;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+button.cfilter b {
+  margin-left: 0.3em;
+}
+button.cfilter:disabled {
+  opacity: 0.55;
+}
+
+/* Coverage badges beyond the phase-4 ones (shape + colour + text) */
+.ccov-project {
+  --c-fg: var(--st-progress-fg);
+  --c-solid: var(--st-progress-solid);
+  --c-bg: var(--st-progress-bg);
+}
+.ccov-na {
+  --c-fg: var(--st-draft-fg);
+  --c-solid: var(--st-draft-solid);
+  --c-bg: var(--st-draft-bg);
+}
+.ccov-deviation {
+  --c-fg: var(--st-stale-fg);
+  --c-solid: var(--st-stale-solid);
+  --c-bg: var(--st-stale-bg);
+}
+.ccov-overdue {
+  --c-fg: var(--st-removed-fg);
+  --c-solid: var(--st-removed-solid);
+  --c-bg: var(--st-removed-bg);
+}
+.badge.ccov {
+  color: var(--c-fg);
+  background: var(--c-bg);
+  border-color: color-mix(in srgb, var(--c-solid) 45%, transparent);
+  margin-left: 0;
+}
+.badge.ccov .cov-dot {
+  margin-right: 0;
+  border-color: var(--c-solid);
+}
+.badge.ccov.cov-uncovered .cov-dot {
+  border-style: dashed;
+}
+.badge.ccov.cov-covered .cov-dot {
+  background: linear-gradient(90deg, var(--c-solid) 50%, transparent 50%);
+}
+.badge.ccov.cov-done .cov-dot,
+.badge.ccov.cov-evidenced .cov-dot,
+.badge.ccov.ccov-deviation .cov-dot,
+.badge.ccov.ccov-overdue .cov-dot {
+  background: var(--c-solid);
+}
+.badge.ccov.ccov-na .cov-dot {
+  border-radius: 2px;
+}
+.badge.ccov.ccov-proposed {
+  border-style: dashed;
+}
+.badge.ccov.ccov-proposed .cov-dot {
+  background: transparent;
+}
+
+/* Deviation states and deadlines */
+.badge.devstate-proposed {
+  --st-fg: var(--st-review-fg);
+  --st-bg: var(--st-review-bg);
+  --st-solid: var(--st-review-solid);
+  border-style: dashed;
+}
+.badge.devstate-approved {
+  --st-fg: var(--st-stale-fg);
+  --st-bg: var(--st-stale-bg);
+  --st-solid: var(--st-stale-solid);
+}
+.badge.devstate-overdue {
+  --st-fg: var(--st-removed-fg);
+  --st-bg: var(--st-removed-bg);
+  --st-solid: var(--st-removed-solid);
+}
+.badge.devstate-closed {
+  --st-fg: var(--st-draft-fg);
+  --st-bg: var(--st-draft-bg);
+  --st-solid: var(--st-draft-solid);
+}
+.badge.deadline-ok {
+  --st-fg: var(--fg-muted);
+}
+.badge.deadline-due {
+  --st-fg: var(--st-stale-fg);
+  --st-bg: var(--st-stale-bg);
+  --st-solid: var(--st-stale-solid);
+}
+.badge.deadline-overdue {
+  --st-fg: var(--st-removed-fg);
+  --st-bg: var(--st-removed-bg);
+  --st-solid: var(--st-removed-solid);
+  font-weight: var(--weight-bold);
+}
+.badge.deadline-overdue::before {
+  content: '!';
+  font-weight: 800;
+}
+.badge.scope-project {
+  --st-fg: var(--st-progress-fg);
+  --st-bg: var(--st-progress-bg);
+  --st-solid: var(--st-progress-solid);
+}
+.badge.upgrade-available,
+.badge.proposals {
+  --st-fg: var(--st-review-fg);
+  --st-bg: var(--st-review-bg);
+  --st-solid: var(--st-review-solid);
+}
+
+/* Tables */
+.compliance-tab .table td {
+  vertical-align: top;
+}
+.actions-cell {
+  white-space: nowrap;
+}
+.actions-cell button + button {
+  margin-left: var(--space-1);
+}
+.compliance-table tr.gap-row td:first-child {
+  box-shadow: inset 3px 0 0 var(--st-uncovered-solid);
+}
+.deviation-table tr.dev-overdue td {
+  background: var(--st-removed-bg);
+}
+.deviation-table tr.dev-overdue td:first-child {
+  box-shadow: inset 4px 0 0 var(--st-removed-solid);
+}
+.deviation-table tr.dev-due td:first-child {
+  box-shadow: inset 4px 0 0 var(--st-stale-solid);
+}
+.deviation-table td button.small {
+  margin-left: var(--space-2);
+}
+.mapping-cell .clip {
+  display: inline-block;
+  max-width: 22rem;
+  vertical-align: bottom;
+}
+.compliance-filter input[type='search'] {
+  min-width: 16rem;
+}
+button.link-button {
+  all: unset;
+  cursor: pointer;
+  color: var(--accent);
+  text-align: left;
+}
+button.link-button:hover {
+  text-decoration: underline;
+}
+button.link-button:focus-visible {
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
+.control-ref code,
+button.link-button code {
+  font-weight: var(--weight-semibold);
+}
+
+/* Subscription selection tree */
+.selection-picker .sel-tree {
+  max-height: 22rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2);
+  background: var(--surface);
+}
+.sel-tree ul.plain {
+  margin-left: var(--space-5);
+}
+.sel-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.sel-toggle {
+  display: inline-block;
+  width: 1.6rem;
+  min-height: 0;
+  padding: 0;
+  flex: none;
+}
+.upgrade-list > li {
+  margin-bottom: var(--space-3);
+}
+
+/* Decision dialog */
+.dialog.applicability-dialog {
+  width: min(56rem, 94vw);
+}
+.appl-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.appl-body .meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.control-text {
+  border-left: 3px solid var(--border-strong);
+  padding: var(--space-1) var(--space-4);
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+  max-height: 18rem;
+  overflow: auto;
+}
+.deviation-box {
+  padding: var(--space-3) var(--space-4);
+}
+.deviation-box h3 {
+  margin-top: 0;
+}
+.dev-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+}
+.dev-facts dt {
+  color: var(--fg-muted);
+}
+.dev-facts dd {
+  margin: 0;
+}
+.proposal-list h3,
+.appl-current h3,
+.appl-form h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-md);
+}
+li.proposal {
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-2);
+}
+li.proposal p {
+  margin: var(--space-1) 0;
+}
+.appl-form fieldset {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  margin: var(--space-2) 0;
+}
+.appl-form fieldset[aria-invalid='true'],
+.appl-form [aria-invalid='true'] {
+  border-color: var(--st-removed-solid);
+}
+.req-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  max-height: 14rem;
+  overflow: auto;
+}
+.appl-reqs .req-option .clip {
+  max-width: 34rem;
+}
+.req-mark {
+  color: var(--st-removed-fg);
+}
+.field-error {
+  display: block;
+  color: var(--st-removed-fg);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+.field-error::before {
+  content: '✕ ';
+}
+.appl-deviation label {
+  display: block;
+}
+
+/* Trace panel and bundle preview */
+.lp-controls .control-ref-title {
+  color: var(--fg);
+}
+.bundle-controls {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding: var(--space-2) var(--space-3);
+}
+.bundle-controls .tag {
+  margin-left: var(--space-1);
+}
+.bundle-controls .tag-overdue {
+  border-color: var(--st-removed-solid);
+  color: var(--st-removed-fg);
+}
+
+/* Project settings */
+fieldset.deviation-settings label:not(.inline) {
+  display: block;
+  margin-top: var(--space-2);
+}
+
+.appl-reqs code,
+.compliance-tab code {
+  white-space: nowrap;
+}
+.stale-banner pre.text,
+.upgrade-list pre.text {
+  max-height: 16rem;
+  overflow: auto;
+}

@@ -70,6 +70,12 @@ export function chatDecisionLink(
   }
   const p = `/projects/${encodeURIComponent(d.project)}`;
   switch (d.action) {
+    case 'deviation.approve': {
+      // Compliance tab with the control's decision open (ADR-23).
+      const q = new URLSearchParams({ tab: 'compliance' });
+      if (tg.catalog && tg.control) q.set('control', `${tg.catalog}/${tg.control}`);
+      return `${p}?${q.toString()}`;
+    }
     case 'approve_revision':
       return `${p}/specs/${encodeURIComponent(tg.spec ?? '')}?revision=${tg.revision ?? ''}`;
     case 'accept_decision':

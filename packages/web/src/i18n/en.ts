@@ -1,4 +1,5 @@
 import type { Catalogue } from './index';
+import { complianceEn } from './compliance.en';
 
 /** English catalogue; typed against the German reference, so missing keys fail type checking. */
 export const en: Catalogue = {
@@ -1286,4 +1287,6 @@ export const en: Catalogue = {
     'The update check created this draft with the full content of the source.',
   'catalogUpdate.neverAuto': 'Please review the changes; only humans approve.',
   'catalogUpdate.available': 'A new edition of the source is available as draft r{n}.',
+  // Phase 7 milestone 2: project compliance (separate block, see compliance.en.ts).
+  ...complianceEn,
 };

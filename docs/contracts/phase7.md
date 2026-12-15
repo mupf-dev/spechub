@@ -373,6 +373,23 @@ fromRevision, toRevision, before, after }` (spec approval: one `applicability.ma
 - Agents: compliance managers list and read every agent of the workspace (to grant catalog
   scopes); managing agents is unchanged.
 
+### Notes from the implementation of T-7.14 part 2 (agent C3, web: project tab "Compliance")
+
+- Files: `api/compliance(-types).ts`, pure helpers `lib/compliance.ts` (permission mirror,
+  applicability form + validation mirroring `checkApplicability`, deviation approval mirror of
+  `approverRoles`/`qualifies`/`approvalComplete`, deadline window and badges, coverage filters,
+  selection mirror of `selectedControls`, upgrade preview, stale rows, `## Controls` parser),
+  `pages/compliance/*`, `styles/compliance.css`, strings in `i18n/compliance.{de,en}.ts`
+  (spread into `de`/`en`). No backend change.
+- Deep link: `?tab=compliance&control=<CATALOG>/<controlId>` opens the decision dialog (trace
+  panel, chat decision `deviation.approve` and the table link there). Shortcut `g c`.
+- Contributors use the same editor; it sends `POST …/mapping-proposals` instead of `PUT`.
+  Field errors come from the client check first and then from `details.issues[].path`.
+- The upgrade preview uses `GET /catalogs/:catalog/diff` filtered to the subscribed controls;
+  "wird veraltet" = affected controls with a decision (as `upgradeSubscription`).
+- Project settings `deviationApproval`/`deviationReminderDays` are only sent when the server
+  returns them on the project view.
+
 ### Notes from the implementation of T-7.13 part 1 (agent D, MCP)
 
 - Catalog-level tools only so far: `list_controls` (`catalog` required, `revision?`,

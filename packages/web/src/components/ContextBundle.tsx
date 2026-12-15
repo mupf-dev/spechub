@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../api/client';
 import { t } from '../i18n';
 import { bundleMarkdown, initialPreview, previewReducer, type PreviewMode } from '../lib/agents';
+import { bundleControls } from '../lib/compliance';
 import { ErrorBox, Loading, Markdown } from './common';
 import { Dialog } from './Dialog';
 import { useShortcuts } from './shortcuts';
@@ -107,6 +108,7 @@ function ContextPreview({
       </div>
       <ErrorBox error={bundle.error} onRetry={() => void bundle.refetch()} />
       {bundle.isPending && <Loading />}
+      {bundle.data !== undefined && <BundleControlsNote markdown={bundle.data} />}
       {bundle.data !== undefined &&
         (mode === 'rendered' ? (
           <div className="bundle-preview">
@@ -121,5 +123,32 @@ function ContextPreview({
         </button>
       </div>
     </Dialog>
+  );
+}
+
+/** Compliance controls the bundle carries (`## Controls`, REQ-2.10/2.12), as one summary line. */
+function BundleControlsNote({ markdown }: { markdown: string }) {
+  const controls = bundleControls(markdown);
+  if (controls.length === 0) return null;
+  const mapped = controls.filter((c) => !c.projectWide).length;
+  return (
+    <p className="bundle-controls small" role="note">
+      <strong>{t('context.controls', { n: controls.length })}</strong>{' '}
+      <span className="muted">
+        {t('context.controlsSplit', { mapped, project: controls.length - mapped })}
+      </span>{' '}
+      {controls.map((c) => (
+        <span
+          key={`${c.catalog}/${c.id}`}
+          className={`tag${c.deviation === 'overdue' ? ' tag-overdue' : ''}`}
+          title={c.title}
+        >
+          {c.catalog} {c.id}
+          {c.deviation === 'active' && ` · ${t('compliance.status.deviation')}`}
+          {c.deviation === 'overdue' && ` · ${t('compliance.devState.overdue')}`}
+          {c.stale && ` · ${t('compliance.stale')}`}
+        </span>
+      ))}
+    </p>
   );
 }

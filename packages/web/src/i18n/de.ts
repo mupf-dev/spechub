@@ -1,3 +1,5 @@
+import { complianceDe } from './compliance.de';
+
 /** German UI catalogue (reference). Placeholders: `{name}`. */
 export const de = {
   'common.actions': 'Aktionen',
@@ -1302,4 +1304,6 @@ export const de = {
     'Die Aktualisierungsprüfung hat diesen Entwurf mit dem vollständigen Inhalt der Quelle angelegt.',
   'catalogUpdate.neverAuto': 'Bitte Änderungen prüfen; freigegeben wird nur von Menschen.',
   'catalogUpdate.available': 'Neue Ausgabe der Quelle als Entwurf r{n} verfügbar.',
+  // Phase 7 milestone 2: project compliance (separate block, see compliance.de.ts).
+  ...complianceDe,
 } satisfies Record<string, string>;
