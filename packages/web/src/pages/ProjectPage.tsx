@@ -15,14 +15,28 @@ import { useShortcuts } from '../components/shortcuts';
 import { t } from '../i18n';
 import { useProjectAdmin } from '../lib/project-admin';
 import { chatModeOf, delegationAllowed, effectiveChatMode } from '../lib/chat';
+import { deviationSettings } from '../lib/compliance';
+import type { DeviationApproval } from '../api/compliance-types';
+import { ComplianceTab } from './compliance/ComplianceTab';
 import { DecisionsTab } from './DecisionsTab';
 import { PlansTab } from './PlansTab';
 import { ProjectOverview } from './ProjectOverview';
 import { ProjectAgentsTab } from './ProjectAgentsTab';
 import { ProjectWebhooksTab } from './ProjectWebhooksTab';
 
-type Tab = 'specs' | 'plans' | 'decisions' | 'members' | 'agents' | 'settings' | 'webhooks';
-const TABS: Tab[] = ['specs', 'plans', 'decisions', 'members', 'agents', 'settings', 'webhooks'];
+type Tab =
+  'specs' | 'plans' | 'decisions' | 'compliance' | 'members' | 'agents' | 'settings' | 'webhooks';
+const TABS: Tab[] = [
+  'specs',
+  'plans',
+  'decisions',
+  'compliance',
+  'members',
+  'agents',
+  'settings',
+  'webhooks',
+];
+const DEVIATION_APPROVALS: DeviationApproval[] = ['maintainer', 'compliance_manager', 'both'];
 
 const canWrite = (r: ProjectRole | null) =>
   r === 'admin' || r === 'maintainer' || r === 'contributor';
@@ -41,6 +55,7 @@ export function ProjectPage() {
       { keys: 'g s', label: 'shortcuts.tabSpecs', run: () => selectTab('specs') },
       { keys: 'g l', label: 'shortcuts.tabPlans', run: () => selectTab('plans') },
       { keys: 'g d', label: 'shortcuts.tabDecisions', run: () => selectTab('decisions') },
+      { keys: 'g c', label: 'shortcuts.tabCompliance', run: () => selectTab('compliance') },
       { keys: 'g m', label: 'shortcuts.tabMembers', run: () => selectTab('members') },
       { keys: 'g a', label: 'shortcuts.tabAgents', run: () => selectTab('agents') },
       { keys: 'g e', label: 'shortcuts.tabSettings', run: () => selectTab('settings') },
@@ -105,6 +120,7 @@ export function ProjectPage() {
           {tab === 'specs' && <SpecsTab project={p} />}
           {tab === 'plans' && <PlansTab project={p} />}
           {tab === 'decisions' && <DecisionsTab project={p} />}
+          {tab === 'compliance' && <ComplianceTab project={p} />}
           {tab === 'members' && <MembersTab project={p} />}
           {tab === 'agents' && <ProjectAgentsTab project={p} />}
           {tab === 'settings' && <SettingsTab project={p} />}
@@ -452,6 +468,10 @@ function SettingsTab({ project }: { project: ProjectView }) {
   const [mode, setMode] = useState<ApprovalMode>(project.approvalMode);
   const [chat, setChat] = useState<ChatDecisionsMode>(chatModeOf(project));
   const chatToSave = effectiveChatMode(chat, mode);
+  const [devApproval, setDevApproval] = useState<DeviationApproval>(
+    deviationSettings(project).approval,
+  );
+  const [reminderDays, setReminderDays] = useState(deviationSettings(project).reminderDays);
   const [saved, setSaved] = useState(false);
   const save = useMutation({
     mutationFn: () =>
@@ -464,6 +484,11 @@ function SettingsTab({ project }: { project: ProjectView }) {
           authorMayApprove: authorMay,
           approvalMode: mode,
           chatDecisions: chatToSave,
+          // Phase 7 settings only when the server knows them (older servers reject them).
+          ...(project.deviationApproval !== undefined && {
+            deviationApproval: devApproval,
+            deviationReminderDays: reminderDays,
+          }),
         },
         project.version,
       ),
@@ -485,6 +510,8 @@ function SettingsTab({ project }: { project: ProjectView }) {
     setAuthorMay(fresh.authorMayApprove);
     setMode(fresh.approvalMode);
     setChat(chatModeOf(fresh));
+    setDevApproval(deviationSettings(fresh).approval);
+    setReminderDays(deviationSettings(fresh).reminderDays);
     save.reset();
   };
 
@@ -579,6 +606,43 @@ function SettingsTab({ project }: { project: ProjectView }) {
             </p>
           )}
         </fieldset>
+        {project.deviationApproval !== undefined && (
+          <fieldset className="deviation-settings">
+            <legend>{t('compliance.settings.title')}</legend>
+            <p className="muted small">{t('compliance.settings.intro')}</p>
+            {DEVIATION_APPROVALS.map((m) => (
+              <label key={m} className="inline">
+                <input
+                  type="radio"
+                  name="deviationApproval"
+                  value={m}
+                  checked={devApproval === m}
+                  onChange={() => setDevApproval(m)}
+                />
+                {t(`compliance.settings.approval.${m}` as const)}
+              </label>
+            ))}
+            <p className="muted small">
+              {t(`compliance.dev.approvalNote.${devApproval}` as const)}{' '}
+              {mode === 'solo' && t('compliance.dev.soloNote')}
+            </p>
+            <label>
+              {t('compliance.settings.reminderDays')}
+              <input
+                type="number"
+                min={1}
+                max={180}
+                value={reminderDays}
+                onChange={(e) => setReminderDays(Number(e.target.value))}
+                required
+                aria-describedby="reminder-help"
+              />
+              <span className="muted small" id="reminder-help">
+                {t('compliance.settings.reminderHelp')}
+              </span>
+            </label>
+          </fieldset>
+        )}
         {stale ? (
           <div className="alert warn" role="alert">
             <p>{t('conflict.project')}</p>
