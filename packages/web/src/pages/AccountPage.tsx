@@ -5,11 +5,12 @@ import { api } from '../api/client';
 import type { Me } from '../api/types';
 import { OwnApiKeys } from '../components/ApiKeys';
 import { ErrorBox } from '../components/common';
+import { MfaSettings } from '../components/MfaSettings';
 import { useToast } from '../components/toast';
 import { t } from '../i18n';
 import { passwordIssue, PASSWORD_MIN_LENGTH } from '../lib/accounts';
 
-/** "Konto" (ADR-25): own password, other sessions, personal API keys. */
+/** "Konto" (ADR-25): own password, second factor (REQ-1.33), other sessions, personal API keys. */
 export function AccountPage({ me }: { me: Me }) {
   return (
     <section>
@@ -26,6 +27,7 @@ export function AccountPage({ me }: { me: Me }) {
         <dd>{t(`users.method.${me.method ?? 'oidc'}` as const)}</dd>
       </dl>
       {me.hasPassword && <ChangePassword />}
+      <MfaSettings />
       <OtherSessions />
       <OwnApiKeys />
     </section>

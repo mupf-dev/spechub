@@ -20,6 +20,7 @@ const user = (o: Partial<AdminUserView>): AdminUserView => ({
   lockedUntil: null,
   lastLoginAt: null,
   createdAt: '2026-12-01T00:00:00Z',
+  mfa: false,
   ...o,
 });
 

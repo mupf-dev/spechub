@@ -1,5 +1,6 @@
 import type { Catalogue } from './index';
 import { complianceEn } from './compliance.en';
+import { mfaEn } from './mfa.en';
 
 /** English catalogue; typed against the German reference, so missing keys fail type checking. */
 export const en: Catalogue = {
@@ -1359,4 +1360,6 @@ export const en: Catalogue = {
   'settings.defaultReviewersPrune': 'Remove',
   // Phase 7 milestone 2: project compliance (separate block, see compliance.en.ts).
   ...complianceEn,
+  // Second factor (REQ-1.33, separate block, see mfa.en.ts).
+  ...mfaEn,
 };
