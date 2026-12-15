@@ -35,7 +35,9 @@ import {
   updateWorkspaceSettings,
   getWorkspaceSettings,
 } from '../src/services/workspace.ts';
-import { auditOf, ctx, db, expectCode, makeUser } from './helpers.ts';
+import { exportSoaOscal } from '../src/services/soa-oscal.ts';
+import type { StatementOfApplicability } from '../src/oscal/soa.ts';
+import { auditOf, ctx, db, expectCode, makeTeam, makeUser } from './helpers.ts';
 
 /** OSCAL import/export through the database, update sources and templates (REQ-2.7–2.9). */
 
@@ -558,4 +560,77 @@ describe('update sources (REQ-2.8)', () => {
     expect(fetched).toContain('https://example.test/x.json');
     expect((await getCatalog(ctx(cm), key)).revisions).toHaveLength(2);
   });
+});
+
+describe('SoA as OSCAL component definition (REQ-2.17)', () => {
+  const validateComponent = validator('oscal_component_schema.json');
+  const soa = (project: string): StatementOfApplicability => ({
+    project: { key: project, name: `Project ${project}` },
+    generatedAt: '2026-12-15T10:00:00Z',
+    catalogs: [
+      {
+        key: 'EUAIACT',
+        title: 'EU AI Act',
+        revision: 1,
+        controls: [
+          { id: 'Art.13', status: 'applicable', scope: 'requirements', requirements: ['REQ-1.2'] },
+          { id: 'Art.5', status: 'not_applicable', justification: 'No prohibited practices.' },
+          {
+            id: 'Art.15',
+            status: 'deviation',
+            justification: 'Robustness tests follow.',
+            deviation: { owner: 'Maria', deadline: '2027-03-31', state: 'approved' },
+          },
+        ],
+      },
+    ],
+  });
+
+  it('exports the SoA of a project readable by the caller (loader injected until M2)', async () => {
+    const t = await makeTeam();
+    const out = await exportSoaOscal(ctx(t.reader), t.key, {
+      load: (_c, key) => Promise.resolve(soa(key)),
+      now: new Date('2026-12-15T10:00:00Z'),
+    });
+    expect(out).toMatchObject({
+      project: t.key,
+      filename: `${t.key}-soa-2026-12-15.oscal.json`,
+      contentType: expect.stringContaining('application/json'),
+    });
+    const doc = JSON.parse(out.body) as Record<string, unknown>;
+    const ok = validateComponent(doc);
+    expect(ok ? [] : validateComponent.errors?.slice(0, 5)).toEqual([]);
+    const reqs = (
+      doc as {
+        'component-definition': {
+          components: {
+            'control-implementations': {
+              'implemented-requirements': {
+                'control-id': string;
+                props: { name: string; value: string }[];
+              }[];
+            }[];
+          }[];
+        };
+      }
+    )['component-definition'].components[0]!['control-implementations'][0]![
+      'implemented-requirements'
+    ];
+    expect(
+      reqs.map((r) => [r['control-id'], r.props.find((p) => p.name === 'applicability')?.value]),
+    ).toEqual([
+      ['Art.13', 'applicable'],
+      ['Art.5', 'not-applicable'],
+      ['Art.15', 'deviation'],
+    ]);
+    await expect(
+      exportSoaOscal(ctx(t.outsider), t.key, { load: (_c, key) => Promise.resolve(soa(key)) }),
+    ).rejects.toMatchObject({ code: expect.stringMatching(/^(FORBIDDEN|NOT_FOUND)$/) });
+    // Without the milestone-2 loader the server has no SoA data yet.
+    await expectCode(exportSoaOscal(ctx(t.reader), t.key), 'NOT_CONFIGURED');
+  });
+
+  it.todo(
+    'AC-2.17.1 through the database: project with an applicable, a not applicable and a deviating control → OSCAL export validates and contains all three (needs milestone 2 SoA loader)',
+  );
 });

@@ -3,6 +3,8 @@ import {
   catalogUpdateSourceSchema,
   checkCatalogUpdate,
   exportCatalog,
+  exportSoaOscal,
+  DomainError,
   importCatalog,
   importCatalogSchema,
   installCatalogTemplate,
@@ -958,6 +960,48 @@ export function registerCatalogRoutes(
     },
     async (req) =>
       resolveCatalogThread(ctx(req), req.params.catalog, req.params.id, req.body.resolved),
+  );
+
+  // Statement of applicability (REQ-2.17). TODO(M2): milestone 2 owns this route for all
+  // formats (exportStatementOfApplicability); merge it there and keep `format=oscal` →
+  // exportSoaOscal with the milestone-2 SoA loader.
+  r.get(
+    '/api/v1/projects/:key/compliance/soa',
+    {
+      schema: {
+        tags: ['compliance'],
+        summary:
+          'Statement of applicability export; format=oscal: OSCAL 1.2.3 component definition (one implemented requirement per subscribed control)',
+        params: z.object({ key: z.string().min(1).max(64) }),
+        querystring: z.object({ format: z.enum(['csv', 'json', 'markdown', 'oscal']) }),
+        produces: ['application/json'],
+        response: {
+          200: {
+            description: 'OSCAL component definition as a file',
+            content: {
+              'application/json': {
+                schema: o({ 'component-definition': o({}) }).describe('OSCAL 1.2.3'),
+              },
+            },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      if (req.query.format !== 'oscal') {
+        throw new DomainError(
+          'NOT_CONFIGURED',
+          `SoA export as ${req.query.format} is not available on this server yet.`,
+          { hint: 'Use format=oscal, or wait for phase 7 milestone 2.' },
+        );
+      }
+      const out = await exportSoaOscal(ctx(req), req.params.key);
+      return reply
+        .type(out.contentType)
+        .header('Content-Disposition', `attachment; filename="${out.filename}"`)
+        .serializer((body: unknown) => body as string)
+        .send(out.body as never); // pre-serialised JSON (serializer above)
+    },
   );
 
   // Agent catalog scopes

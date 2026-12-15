@@ -238,8 +238,24 @@ describe('OSCAL REST (REQ-2.7)', () => {
       ['/api/v1/catalogs/{catalog}/update-source', 'put'],
       ['/api/v1/catalogs/{catalog}/update-source', 'delete'],
       ['/api/v1/catalogs/{catalog}/update-source/check', 'post'],
+      ['/api/v1/projects/{key}/compliance/soa', 'get'],
     ] as const) {
       expect(doc.paths[path]?.[method], `${method} ${path}`).toBeDefined();
     }
   });
+
+  it('SoA export route: OSCAL only, not available until milestone 2', async () => {
+    const key = `S${randomBytes(4).toString('hex').toUpperCase()}`;
+    const p = await call(app, cm, 'POST', '/api/v1/projects', {
+      body: { key, name: `Project ${key}` },
+    });
+    expect(p.statusCode).toBe(201);
+    const url = `/api/v1/projects/${key}/compliance/soa`;
+    expectProblem(await call(app, cm, 'GET', `${url}?format=oscal`), 503, 'NOT_CONFIGURED');
+    expectProblem(await call(app, cm, 'GET', `${url}?format=csv`), 503, 'NOT_CONFIGURED');
+  });
+
+  it.todo(
+    'AC-2.17.1 over REST: GET …/compliance/soa?format=oscal of a project with applicable, not applicable and deviating controls validates against the component schema (milestone 2)',
+  );
 });

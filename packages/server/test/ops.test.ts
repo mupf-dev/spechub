@@ -198,6 +198,16 @@ describe('OpenAPI (AC-1.19.2)', () => {
     ['post', '/api/v1/chat-decisions'],
     ['post', '/api/v1/mandates'],
     ['delete', '/api/v1/mandates/{id}'],
+    // Phase 7: OSCAL import/export, templates, update sources, SoA OSCAL (agent B2)
+    ['post', '/api/v1/catalogs/import'],
+    ['post', '/api/v1/catalogs/import/preview'],
+    ['get', '/api/v1/catalogs/templates'],
+    ['post', '/api/v1/catalogs/templates/{template}/install'],
+    ['get', '/api/v1/catalogs/{catalog}/revisions/{n}/export'],
+    ['put', '/api/v1/catalogs/{catalog}/update-source'],
+    ['delete', '/api/v1/catalogs/{catalog}/update-source'],
+    ['post', '/api/v1/catalogs/{catalog}/update-source/check'],
+    ['get', '/api/v1/projects/{key}/compliance/soa'],
   ];
 
   it('documents exactly the /api/v1 routes of the contract, all registered', async () => {
