@@ -306,9 +306,11 @@ latestApproved, controls }` (no `source`; B2 may set it), controls are `SoaContr
   `{ coverage: CoverageStatus, stale: boolean, tasks: string[] }`; `deviation` additionally has
   `ownerId`, `approvedBy: string[]`, `approvedAt`, `followUpTask`. Controls of every
   subscription in catalog key and document order, `unmapped` for controls without a row.
-  `exportStatementOfApplicability(ctx, key, 'oscal')` already returns
-  `JSON.stringify(renderOscalComponentDefinition(soa), null, 2)`; B2 owns the schema test
-  (AC-2.17.1) and may refine the props.
+  `exportStatementOfApplicability(ctx, key, 'oscal')` returns the body of B2's
+  `exportSoaOscal`, whose default loader is now `getStatementOfApplicability`; the single route
+  `GET /api/v1/projects/{key}/compliance/soa` lives in `routes-compliance.ts` (`format` defaults
+  to `csv`; `oscal` delegates to `exportSoaOscal`). AC-2.17.1 is tested through the database
+  (core, schema-validated) and over REST.
 - **Events to subscribed projects**: `emitProjectEvent(trx, actor, { projectId, projectKey,
 type, data })` in `integrations/events.ts` writes an outbox row without an audit entry (the
   workspace-level audit entry is the cause). `catalog.revision.approved` (data `{ catalog,
@@ -480,9 +482,7 @@ draft revision N is still open` (the open update draft is the one with author ki
     author is the system actor "SpecHub catalog update check".
   - Event `catalog.update_available` is in `DOMAIN_EVENT_TYPES`; payload data `{ catalog,
 revision, basedOn, version, summary }`, one event per project subscribed to the catalog.
-    Subscriptions do not exist yet: `subscribedProjects` reads `catalog_subscriptions(project_id,
-catalog_id)` only when that table exists (TODO(M2): typed query) and the event test is an
-    `it.todo`. The web UI (agent C) still needs the event in `WEBHOOK_EVENTS` and i18n.
+    Recipients come from M2's typed `subscribedProjects` (event test enabled). The web UI (agent C) still needs the event in `WEBHOOK_EVENTS` and i18n.
   - Templates live in `packages/core/templates/catalogs/<KEY>/` (not `templates/catalogs/` at
     the repository root, so the image's `COPY packages` ships them) with `catalog.json.gz`,
     `template.json` (key, title, description, language, source) and `NOTICE.md`: `BSIGSPP`,
@@ -494,13 +494,8 @@ catalog_id)` only when that table exists (TODO(M2): typed query) and the event t
 notice, installed }` (every human; agents with a catalog scope);
     `POST /api/v1/catalogs/templates/{key}/install` (`{ catalog? }`, compliance managers) →
     draft revision 1, `CONFLICT` if the key exists. No seeding.
-  - SoA OSCAL (REQ-2.17): milestone 2 was not merged, so `exportSoaOscal(ctx, projectKey, {
-load? })` renders a `StatementOfApplicability` from an injectable loader; the default
-    loader throws `NOT_CONFIGURED`. The route `GET /api/v1/projects/:key/compliance/soa`
-    (`format` required) is registered in `routes-catalogs.ts` and answers 503 until then.
-    TODO(M2): move the route to milestone 2's compliance routes (one registration only), let
-    `exportStatementOfApplicability(ctx, key, 'oscal')` call `exportSoaOscal` with the SoA
-    loader, and turn the two `it.todo` AC-2.17.1 tests into real ones.
+  - SoA OSCAL (REQ-2.17): `exportSoaOscal(ctx, projectKey, { load? })` renders a
+    `StatementOfApplicability`; the default loader is M2's `getStatementOfApplicability`.
 - Integration (real Postgres): AC-2.1.1, AC-2.2.1, AC-2.3.1, AC-2.4.1, AC-2.4.2, AC-2.5.1,
   AC-2.6.1, AC-2.8.1 (local HTTP server serving a changed fixture), AC-2.9.1, AC-2.10.1,
   AC-2.11.1, AC-2.12.1/2, AC-2.13.1–3 (deviation job with injected `now`), AC-2.14.1/2,
