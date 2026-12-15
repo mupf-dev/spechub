@@ -288,3 +288,49 @@ export type CatalogEdit =
       parentControlId?: string | null;
       before?: string;
     };
+
+/** `POST /api/v1/catalogs/import/preview`: what an import would create (nothing is written). */
+export type CatalogImportPreview = {
+  title: string;
+  version: string;
+  oscalVersion: string;
+  published: string | null;
+  counts: CatalogCounts;
+  /** Free key derived from the title. */
+  suggestedKey: string;
+  /** Key the import would use. */
+  catalog: string;
+  /** true: the import adds a draft revision to this existing catalog. */
+  exists: boolean;
+  sha256: string;
+};
+
+/** `POST /api/v1/catalogs/import` (compliance manager); `oscal` as JSON text or value. */
+export type CatalogImportInput = { catalog?: string; oscal: unknown; note?: string };
+
+/** `GET /api/v1/catalogs/templates`: templates shipped with SpecHub (REQ-2.9, ADR-19). */
+export type CatalogTemplateView = {
+  key: string;
+  title: string;
+  description: string;
+  language: string;
+  source: CatalogSource;
+  /** NOTICE.md of the template (source, licence, attribution). */
+  notice: string;
+  /** A catalog with the template key exists. */
+  installed: boolean;
+};
+
+export type CatalogUpdateSourceInput = { url: string; interval: 'daily' | 'weekly' };
+
+/** `POST …/update-source/check`. */
+export type CatalogUpdateCheck = {
+  catalog: string;
+  /** A new draft revision was created. */
+  changed: boolean;
+  revision?: number;
+  status: string;
+  summary?: { added: number; removed: number; changed: number; renamed: number };
+};
+
+export type CatalogExportFormat = 'oscal' | 'markdown';

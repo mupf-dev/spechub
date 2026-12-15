@@ -27,6 +27,11 @@ and gets a draft revision 1 to review and approve.
 | `CRADE`      | Verordnung (EU) 2024/2847 (Cyberresilienz-VO), German     | EU legislation, Decision 2011/833/EU        |
 | `OWASPASVS`  | OWASP Application Security Verification Standard 5.0.0    | CC BY-SA 4.0                                |
 | `OWASPLLM10` | OWASP Top 10 for LLM Applications 2025                    | CC BY-SA 4.0                                |
+| `WCAG22`     | WCAG 2.2, W3C Recommendation 12 Dec 2024                  | W3C Document License (2023)                 |
+| `BFSG`       | Barrierefreiheitsstärkungsgesetz                          | Amtliches Werk, § 5 Abs. 1 UrhG             |
+| `BFSGV`      | Verordnung zum BFSG                                       | Amtliches Werk, § 5 Abs. 1 UrhG             |
+| `BITV20`     | Barrierefreie-Informationstechnik-Verordnung              | Amtliches Werk, § 5 Abs. 1 UrhG             |
+| `OWASPSCP`   | OWASP Secure Coding Practices (stable-en)                 | CC BY-SA 4.0                                |
 
 Build scripts (deterministic, Python standard library, run with `python3 -I`):
 `scripts/build-eu-ai-act-template.py` (EUAIACT, EUAIACTDE), `scripts/build-eu-oj-templates.py`

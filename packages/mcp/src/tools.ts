@@ -12,11 +12,13 @@ import {
   chatDecisionsModeFor,
   chatDecisionTargetSchema,
   claimTask,
+  coverageStatusSchema,
   createDraft,
   createSpec,
   createSpecSchema,
   decisionInputSchema,
   decisionKeySchema,
+  deviationInputSchema,
   diffCatalogRevisions,
   DomainError,
   evidenceInputSchema,
@@ -27,14 +29,19 @@ import {
   getMe,
   getSpec,
   getTask,
+  listCatalogs,
+  listControls as listProjectControls,
   listDecisions,
+  listMembers,
   listProjects,
   listQuestions,
+  listSubscriptions,
   listTasks,
   loadWorkspace,
   projectKeySchema,
   proposeCatalogChange,
   proposeDecision,
+  proposeMapping,
   recordCatalogChatDecision,
   recordChatDecision,
   requestReview,
@@ -52,12 +59,14 @@ import {
   updateTask,
   workspaceIdOf,
   type AgentActor,
+  type ApplicabilityProposalView,
   type CatalogRevisionSelector,
   type CatalogRevisionView,
   type RecordCatalogChatDecisionInput,
   type RecordChatDecisionInput,
   type ChatDecisionsMode,
   type Db,
+  type ProjectControlSummary,
   type ServiceContext,
   type SpecView,
   type TaskStatus,
@@ -88,9 +97,11 @@ type ToolResult = {
 export const TOOL_NAMES = [
   'list_projects',
   'search',
+  'list_catalogs',
   'list_controls',
   'get_control',
   'propose_catalog_change',
+  'propose_mapping',
   'get_spec',
   'list_decisions',
   'get_decision',
@@ -187,6 +198,68 @@ const catalogSelector = (a: {
 const catalogNotApproved = (r: CatalogRevisionView) =>
   `⚠ NOT APPROVED: ${r.catalog} revision ${r.number} has status "${r.status}". It is not binding; the binding content is the latest approved revision.`;
 
+/** A subscribed control with its applicability, compact (list_controls with project). */
+const projectControlOutline = (x: ProjectControlSummary) => {
+  const a = x.applicability;
+  const d = a?.deviation;
+  return {
+    catalog: x.catalog,
+    revision: x.revision,
+    id: x.id,
+    label: x.label,
+    title: x.title,
+    groupId: x.groupId,
+    ...(!x.inRevision && { inRevision: false }),
+    status: x.status,
+    stale: x.stale,
+    applicability: a
+      ? {
+          status: a.status,
+          scope: a.scope,
+          requirements: a.requirements,
+          justification: a.justification,
+          decision: a.decision,
+          deviation:
+            d && a.status === 'deviation'
+              ? {
+                  owner: d.owner,
+                  deadline: d.deadline,
+                  state: d.state,
+                  followUpTask: d.followUpTask,
+                  approvedBy: d.approvedBy,
+                }
+              : null,
+          ...(a.stale && { staleChanges: a.staleChanges }),
+          version: a.version,
+        }
+      : null,
+    tasks: x.tasks,
+    openProposals: x.openProposals,
+  };
+};
+
+/** First text of a propose_mapping result: what was proposed, what did not change, next step. */
+function proposalSummary(p: ApplicabilityProposalView, currentStatus: string): string {
+  const what =
+    p.proposed.status === 'applicable'
+      ? p.proposed.scope === 'project'
+        ? 'applicable project-wide'
+        : `applicable to ${(p.proposed.requirements ?? []).join(', ')}`
+      : p.proposed.status === 'not_applicable'
+        ? 'not applicable'
+        : `a deviation until ${p.proposed.deviation?.deadline}`;
+  return [
+    `Proposed ${p.catalog} ${p.control} in ${p.project} as ${what} (proposal ${p.id}, OPEN, NOT a decision).`,
+    `Nothing changed: the control stays "${currentStatus}" in coverage until a maintainer accepts the proposal in SpecHub (project tab "Compliance", mapping proposals).`,
+    p.proposed.status === 'deviation'
+      ? 'After acceptance the deviation is "proposed" and takes effect only when the humans named by the project setting approve it.'
+      : '',
+    'Tell the human about the proposal; you cannot accept it yourself.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 /** Builds a fresh MCP server for one request, bound to the authenticated agent. */
 export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestId?: string) {
   const ctx: ServiceContext = { db, actor, requestId };
@@ -194,7 +267,7 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
     { name: 'spechub', version: '0.1.0' },
     {
       instructions:
-        'SpecHub is the binding source of specs, decisions, plans, tasks and compliance catalogs. Start a task with get_context_bundle. Agents propose (decisions, spec changes, catalog changes, questions) and work on tasks; approvals and accepting decisions are done by humans only.',
+        'SpecHub is the binding source of specs, decisions, plans, tasks and compliance catalogs. Start a task with get_context_bundle (it includes the controls that apply). Agents propose (decisions, spec changes, catalog changes, control mappings, questions) and work on tasks; approvals, accepting decisions and mapping proposals, and approving deviations are done by humans only.',
     },
   );
 
@@ -282,28 +355,162 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
   );
 
   tool(
-    'list_controls',
+    'list_catalogs',
     {
-      title: 'List the controls of a catalog',
+      title: 'List compliance catalogs',
       readOnly: true,
       description: [
-        'Lists the controls of a compliance catalog revision (e.g. NIST SP 800-53, BSI IT-Grundschutz) as an outline: id, label, title, group, parent control, withdrawn, plus the groups. By default the LATEST APPROVED revision, which is the binding one; drafts only with `revision` or `include_drafts: true`, then marked NOT APPROVED.',
-        'Use it to find control IDs (or search with types ["control"]), then read a control with get_control. Needs a catalog scope (read or propose) granted by a compliance manager.',
-        'It does NOT return control text (statement, guidance: use get_control), withdrawn controls (unless include_withdrawn) or project mappings, and it changes nothing.',
+        'Lists the compliance catalogs (e.g. NIST SP 800-53, BSI IT-Grundschutz, internal policies) this agent can read through its catalog scope: key, title, kind, source with publisher, edition and LICENCE, the latest approved revision, the number of open drafts and your catalog scope (read or propose).',
+        'Use it to find catalog keys before list_controls, get_control or propose_catalog_change. The controls a project subscribed to are readable with the project scope alone: call list_controls with project instead.',
+        'It does NOT list controls, subscriptions or project mappings, and it changes nothing.',
       ].join('\n'),
       inputSchema: z.object({
-        catalog,
-        revision: catalogRevision,
-        include_drafts: includeCatalogDrafts,
+        kind: z.enum(['external', 'internal']).optional().describe('Default: both kinds'),
+      }),
+    },
+    async (a) => {
+      const [catalogs, me] = await Promise.all([
+        listCatalogs(ctx, a.kind !== undefined ? { kind: a.kind } : {}),
+        getMe(ctx),
+      ]);
+      const scopes = me.kind === 'agent' ? me.catalogScopes : [];
+      const scopeOf = (key: string) => {
+        const own = scopes.filter((s) => s.catalog === null || s.catalog === key);
+        if (own.some((s) => s.scope === 'propose')) return 'propose';
+        return own.length ? 'read' : null;
+      };
+      const items = catalogs.map((c) => ({
+        key: c.key,
+        title: c.title,
+        description: c.description,
+        kind: c.kind,
+        source: c.source,
+        latestApproved: c.latestApproved,
+        openDrafts: c.openDrafts,
+        myScope: scopeOf(c.key),
+      }));
+      if (!items.length) {
+        return text(
+          'No catalog is readable with your catalog scope. A compliance manager grants catalog scopes; controls a project subscribed to are readable with list_controls and project.',
+          json(items),
+        );
+      }
+      return text(json(items));
+    },
+  );
+
+  tool(
+    'list_controls',
+    {
+      title: 'List controls (catalog outline or project applicability)',
+      readOnly: true,
+      description: [
+        'Two modes. With `project`: the controls the project subscribed to (catalogs pinned to an approved revision), each with its applicability decision (status applicable / not_applicable / deviation, scope requirements or project-wide, mapped requirements, justification, ADR, deviation owner/deadline/state), coverage status (unmapped, not_applicable, project_wide, mapped_uncovered, covered, done, evidenced, deviation, deviation_overdue, proposed_deviation), the stale flag with its changes, linked tasks and the number of open mapping proposals. Filters: catalog, status (coverage), requirement, stale, scope. Needs only the project scope.',
+        'Without `project`: the outline of a catalog revision (`catalog` required): id, label, title, group, parent control, withdrawn, plus the groups. By default the LATEST APPROVED revision; drafts only with `revision` or `include_drafts: true`, then marked NOT APPROVED. Needs a catalog scope (read or propose); filters: group, include_withdrawn.',
+        'Paged with offset/limit (nextOffset). It does NOT return control text (use get_control) or the content of open proposals (get_control with project), and it changes nothing; to propose a decision use propose_mapping.',
+      ].join('\n'),
+      inputSchema: z.object({
+        project: project
+          .optional()
+          .describe('Project key: list its subscribed controls with applicability'),
+        catalog: catalog
+          .optional()
+          .describe(
+            'Catalog key, e.g. "NIST" (required without project; with project: only this catalog)',
+          ),
+        revision: catalogRevision.describe(
+          'Without project only: explicit catalog revision (may be a draft; marked NOT APPROVED)',
+        ),
+        include_drafts: includeCatalogDrafts.describe(
+          'Without project only: use the newest revision even if it is a draft',
+        ),
         group: catalogItemIdSchema
           .optional()
-          .describe('Only controls in this group and its sub-groups'),
-        include_withdrawn: z.boolean().optional().describe('Default false'),
+          .describe('Without project only: controls in this group and its sub-groups'),
+        include_withdrawn: z.boolean().optional().describe('Without project only (default false)'),
+        status: z
+          .array(coverageStatusSchema)
+          .max(10)
+          .optional()
+          .describe('With project only: coverage statuses, e.g. ["unmapped","deviation_overdue"]'),
+        requirement: requirementKeySchema
+          .optional()
+          .describe('With project only: controls mapped to this requirement, e.g. "REQ-1.2"'),
+        stale: z.boolean().optional().describe('With project only: only stale (true) or current'),
+        scope: z
+          .enum(['requirements', 'project'])
+          .optional()
+          .describe('With project only: decisions mapped to requirements or project-wide'),
         offset: z.number().int().min(0).optional().describe('Skip this many controls (default 0)'),
         limit: z.number().int().min(1).max(2000).optional().describe('Default 500'),
       }),
     },
     async (a) => {
+      const offset = a.offset ?? 0;
+      const limit = a.limit ?? 500;
+      if (a.project !== undefined) {
+        const catalogOnly = (
+          ['revision', 'include_drafts', 'group', 'include_withdrawn'] as const
+        ).filter((k) => a[k] !== undefined);
+        if (catalogOnly.length) {
+          throw new DomainError(
+            'VALIDATION_FAILED',
+            `${catalogOnly.join(', ')} only work without project.`,
+            {
+              hint: 'A project lists the controls of its subscribed (approved) revision; filter with catalog, status, requirement, stale or scope, or call list_controls without project for a catalog outline.',
+            },
+          );
+        }
+        const [subs, controls] = await Promise.all([
+          listSubscriptions(ctx, a.project),
+          listProjectControls(ctx, a.project, {
+            ...(a.catalog !== undefined && { catalog: a.catalog }),
+            ...(a.status !== undefined && { status: a.status }),
+            ...(a.requirement !== undefined && { requirement: a.requirement }),
+            ...(a.stale !== undefined && { stale: a.stale }),
+            ...(a.scope !== undefined && { scope: a.scope }),
+          }),
+        ]);
+        const page = controls.slice(offset, offset + limit);
+        const body = json({
+          project: a.project,
+          subscriptions: subs
+            .filter((s) => a.catalog === undefined || s.catalog === a.catalog)
+            .map((s) => ({
+              catalog: s.catalog,
+              title: s.catalogTitle,
+              revision: s.revision,
+              latestApproved: s.latestApproved,
+              upgradeAvailable: s.upgradeAvailable,
+              controlCount: s.controlCount,
+            })),
+          total: controls.length,
+          offset,
+          nextOffset: offset + page.length < controls.length ? offset + page.length : null,
+          controls: page.map(projectControlOutline),
+        });
+        if (!subs.length) {
+          return text(
+            `${a.project} has no catalog subscriptions; a maintainer subscribes catalogs in SpecHub (project tab "Compliance").`,
+            body,
+          );
+        }
+        return text(body);
+      }
+      const projectOnly = (['status', 'requirement', 'stale', 'scope'] as const).filter(
+        (k) => a[k] !== undefined,
+      );
+      if (a.catalog === undefined || projectOnly.length) {
+        throw new DomainError(
+          'VALIDATION_FAILED',
+          a.catalog === undefined
+            ? 'Give project or catalog.'
+            : `${projectOnly.join(', ')} only work with project.`,
+          {
+            hint: 'project: subscribed controls with applicability (filters catalog, status, requirement, stale, scope). catalog without project: outline of a catalog revision (list_catalogs shows the keys).',
+          },
+        );
+      }
       const r = await getCatalogRevision(ctx, a.catalog, catalogSelector(a));
       let controls = r.controls;
       if (a.group !== undefined) {
@@ -327,8 +534,7 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
         controls = controls.filter((x) => x.groupId !== null && inGroup.has(x.groupId));
       }
       if (!a.include_withdrawn) controls = controls.filter((x) => !x.withdrawn);
-      const offset = a.offset ?? 0;
-      const page = controls.slice(offset, offset + (a.limit ?? 500));
+      const page = controls.slice(offset, offset + limit);
       const approved = r.status === 'approved';
       const body = json({
         catalog: r.catalog,
@@ -360,25 +566,131 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
       title: 'Get a catalog control',
       readOnly: true,
       description: [
-        'Returns one control of a compliance catalog with its text (statement, guidance), props, links, group path, parent and sub-controls, plus the catalog revision and the source with publisher, edition and LICENCE (respect it when quoting). By default from the LATEST APPROVED revision; drafts only with `revision` or `include_drafts: true`, then marked NOT APPROVED.',
-        'Use it before proposing a catalog change or when a task refers to a control. Needs a catalog scope (read or propose).',
-        'It does NOT change the control (use propose_catalog_change) and does not show project applicability or mappings.',
+        'Returns one control of a compliance catalog with its text (statement, guidance), props, links, group path, parent and sub-controls, plus the catalog revision and the source with publisher, edition and LICENCE (respect it when quoting). By default from the LATEST APPROVED revision; drafts only with `revision` or `include_drafts: true`, then marked NOT APPROVED. Needs a catalog scope (read or propose).',
+        'With `project`: by default the revision the project subscribed to (readable with the project scope alone), plus `project` with the applicability decision (status, scope, mapped requirements, justification, ADR, deviation with owner, deadline, state and approvals), coverage status, stale changes, linked tasks and the OPEN mapping proposals.',
+        'Use it before proposing a catalog change or a mapping, or when a task refers to a control. It does NOT change the control (use propose_catalog_change) or its applicability (use propose_mapping).',
       ].join('\n'),
       inputSchema: z.object({
         catalog,
         control: catalogItemIdSchema.describe(
           'Control ID, case-sensitive, e.g. "ac-2.1" or "A.8.24"',
         ),
+        project: project
+          .optional()
+          .describe('Project key: add its applicability, mappings, deviation and proposals'),
         revision: catalogRevision,
         include_drafts: includeCatalogDrafts,
       }),
     },
     async (a) => {
-      const c = await getControl(ctx, a.catalog, a.control, { revision: catalogSelector(a) });
+      const subscribedDefault =
+        a.project !== undefined && a.revision === undefined && !a.include_drafts;
+      const c = await getControl(ctx, a.catalog, a.control, {
+        revision: subscribedDefault ? undefined : catalogSelector(a),
+        ...(a.project !== undefined && { project: a.project }),
+      });
       const approved = c.revisionStatus === 'approved';
       const warning = `⚠ NOT APPROVED: ${c.catalog} revision ${c.revision} has status "${c.revisionStatus}". This control text is not binding; the binding text is in the latest approved revision.`;
-      const body = json({ approved, ...(!approved && { warning }), ...c });
-      return approved ? text(body) : text(warning, body);
+      const notes: string[] = approved ? [] : [warning];
+      const p = c.project;
+      if (p && p.subscribedRevision !== c.revision) {
+        notes.push(
+          `Note: ${p.key} subscribed to revision ${p.subscribedRevision}, not ${c.revision}; its applicability decision refers to the subscribed revision.`,
+        );
+      }
+      if (p?.status === 'proposed_deviation') {
+        notes.push(
+          `The deviation of ${c.catalog} ${c.control.id} in ${p.key} is proposed, NOT APPROVED: the control applies until humans approve the deviation.`,
+        );
+      }
+      return text(...notes, json({ approved, ...(!approved && { warning }), ...c }));
+    },
+  );
+
+  tool(
+    'propose_mapping',
+    {
+      title: 'Propose an applicability decision for a control',
+      readOnly: false,
+      description: [
+        'Proposes how a subscribed control applies to a project: `applicable` mapped to requirements (REQ-… of approved spec revisions) or with scope "project" (project-wide, appears in every context bundle); `not_applicable` with a justification; or `deviation` (temporary non-compliance) with justification, deviation.owner (a human project member: user id, or ownerEmail) and deviation.deadline (after today, at most 365 days ahead), optionally decision (ADR) and deviation.followUpTask.',
+        'It creates an OPEN PROPOSAL only, never the decision itself: the control keeps its coverage status (e.g. unmapped) until a maintainer accepts the proposal in SpecHub, and a deviation additionally needs a human approval afterwards. Tell the human to review the proposal. Needs project scope "propose". `note` explains why (shown to the maintainers).',
+        'It does NOT accept proposals, approve deviations or change existing decisions (humans do that), and it does not create tasks.',
+      ].join('\n'),
+      inputSchema: z.object({
+        project,
+        catalog,
+        control: catalogItemIdSchema.describe('Subscribed control ID, case-sensitive'),
+        status: z.enum(['applicable', 'not_applicable', 'deviation']),
+        scope: z
+          .enum(['requirements', 'project'])
+          .optional()
+          .describe(
+            'applicable (default requirements) and deviation: "project" = applies project-wide',
+          ),
+        requirements: z
+          .array(requirementKeySchema)
+          .max(200)
+          .optional()
+          .describe(
+            'applicable / deviation with scope requirements: REQ-… keys of approved spec revisions',
+          ),
+        justification: z
+          .string()
+          .trim()
+          .max(20000)
+          .optional()
+          .describe('Mandatory for not_applicable and deviation'),
+        decision: decisionKeySchema.optional().describe('Linked ADR, e.g. "ADR-3"'),
+        deviation: deviationInputSchema
+          .extend({
+            ownerEmail: z
+              .email()
+              .optional()
+              .describe('E-mail of the owner (a human project member), instead of owner'),
+          })
+          .optional()
+          .describe(
+            'Mandatory for status deviation: { owner | ownerEmail, deadline, followUpTask? }',
+          ),
+        note: z
+          .string()
+          .trim()
+          .min(1)
+          .max(5000)
+          .describe('Why you propose this (shown to the maintainers)'),
+      }),
+    },
+    async ({ project: p, catalog: cat, control, deviation, ...input }) => {
+      let dev = deviation;
+      if (dev?.ownerEmail !== undefined) {
+        const { ownerEmail, ...rest } = dev;
+        if (rest.owner !== undefined) {
+          throw new DomainError(
+            'VALIDATION_FAILED',
+            'Give deviation.owner or ownerEmail, not both.',
+            {
+              hint: 'Pass the owner as user id (owner) or e-mail (ownerEmail).',
+            },
+          );
+        }
+        const member = (await listMembers(ctx, p)).find(
+          (m) => m.email?.toLowerCase() === ownerEmail.toLowerCase(),
+        );
+        if (!member) {
+          throw new DomainError('VALIDATION_FAILED', `${ownerEmail} is not a member of ${p}.`, {
+            hint: 'The deviation owner must be a human project member; ask the human who owns the deviation.',
+            details: { issues: [{ path: 'deviation.owner', message: 'not a project member' }] },
+          });
+        }
+        dev = { ...rest, owner: member.userId };
+      }
+      const proposal = await proposeMapping(ctx, p, cat, control, {
+        ...input,
+        ...(dev !== undefined && { deviation: dev }),
+      });
+      const current = (await getControl(ctx, cat, control, { project: p })).project;
+      return text(proposalSummary(proposal, current?.status ?? 'unmapped'), json(proposal));
     },
   );
 
@@ -517,7 +829,7 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
       title: 'Get the context bundle',
       readOnly: true,
       description:
-        'THE tool to call before working on a task: returns one Markdown document with the task, its linked requirements and acceptance criteria verbatim (from the approved revision), relevant spec sections, accepted decisions, answered questions and references, plus a STALE warning if the spec changed. Give either `task` or `spec` (optionally `revision`). It does NOT claim the task or change anything.',
+        'THE tool to call before working on a task: returns one Markdown document with the task, its linked requirements and acceptance criteria verbatim (from the approved revision), relevant spec sections, accepted decisions, the compliance controls that apply (mapped to the requirements or project-wide, with catalog, revision and control text), answered questions and references, plus a STALE warning if the spec changed. Give either `task` or `spec` (optionally `revision`). It does NOT claim the task or change anything.',
       inputSchema: z.object({
         project,
         task: taskKeySchema.optional().describe('Task key, e.g. "TASK-4"'),
@@ -856,10 +1168,10 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
       title: 'Record a decision the human took in this conversation',
       readOnly: false,
       description: [
-        'Records a decision that the HUMAN you are talking to EXPLICITLY took in this conversation: approve a spec revision, accept or reject a decision (ADR), resolve a comment thread, answer a question, or (compliance managers) approve a catalog revision. Use it ONLY when the human clearly said so (e.g. "ja, SPEC-3 Revision 2 abnehmen"); never infer, assume or suggest a decision, and never record your own opinion.',
+        'Records a decision that the HUMAN you are talking to EXPLICITLY took in this conversation: approve a spec revision, accept or reject a decision (ADR), resolve a comment thread, answer a question, approve a proposed deviation of a control (deviation.approve; the human must be allowed to approve deviations under the project setting deviationApproval), or (compliance managers) approve a catalog revision. Use it ONLY when the human clearly said so (e.g. "ja, SPEC-3 Revision 2 abnehmen"); never infer, assume or suggest a decision, and never record your own opinion.',
         "`quote` must be the human's words from the conversation, VERBATIM (no paraphrase). Name the human with humanUserId or humanEmail.",
-        'Mode `confirm` (default): the decision is stored as PENDING and takes effect only after the human confirms it in SpecHub ("Im Chat entschieden"); tell the human to do so. Mode `delegation` (solo mode): it takes effect at once if the human granted you an active mandate for this action; otherwise it is refused with a hint. Mode `off`: refused; the human must act in SpecHub. Project actions follow the project setting; catalog.approve follows the workspace setting for catalogs and needs catalog scope "propose".',
-        "project: required for all actions except catalog.approve (workspace-level, omit project). target per action: approve_revision {spec, revision}; accept_decision / reject_decision {decision}; resolve_thread {thread}; answer_question {question}; catalog.approve {catalog, revision} (a catalog revision in review). payload: approve_revision / catalog.approve {overrideReason?} (solo mode, only if the human gave a reason to approve despite open points); accept_decision {supersedes?}; reject_decision {reason?}; answer_question {answer} (the human's answer).",
+        'Mode `confirm` (default): the decision is stored as PENDING and takes effect only after the human confirms it in SpecHub ("Im Chat entschieden"); tell the human to do so. Mode `delegation` (solo mode): it takes effect at once if the human granted you an active mandate for this action; otherwise it is refused with a hint. Mode `off`: refused; the human must act in SpecHub. Project actions (including deviation.approve) follow the project setting; catalog.approve follows the workspace setting for catalogs and needs catalog scope "propose".',
+        "project: required for all actions except catalog.approve (workspace-level, omit project). target per action: approve_revision {spec, revision}; accept_decision / reject_decision {decision}; resolve_thread {thread}; answer_question {question}; deviation.approve {catalog, control} (a deviation in state proposed in this project); catalog.approve {catalog, revision} (a catalog revision in review). payload: approve_revision / catalog.approve {overrideReason?} (solo mode, only if the human gave a reason to approve despite open points); accept_decision {supersedes?}; reject_decision {reason?}; answer_question {answer} (the human's answer).",
         'All gates still apply (open comments, blocking questions, base check, permissions of the human).',
       ].join('\n'),
       inputSchema: z.object({
@@ -874,7 +1186,9 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
             .positive()
             .optional()
             .describe('approve_revision / catalog.approve: revision number'),
-          catalog: catalogKeySchema.optional().describe('catalog.approve: catalog key'),
+          catalog: catalogKeySchema
+            .optional()
+            .describe('catalog.approve / deviation.approve: catalog key'),
         }),
         payload: chatDecisionPayloadSchema.optional(),
         quote: z
@@ -983,6 +1297,7 @@ function sdkToolError(code: string, message: string, hint: string) {
 const HUMAN_ONLY_NAME = /approve|accept|reject|decide|resolve|answer/i;
 const CATALOG_NAME = /catalog/i;
 const DEVIATION_NAME = /deviation/i;
+const MAPPING_NAME = /mapping|applicab|proposal/i;
 
 /**
  * Catalog chat-decision mode for MCP hints: the workspace setting `catalogChatDecisions` if the
@@ -1008,7 +1323,8 @@ async function catalogChatDecisionsModeFor(
  * Approve/accept attempts get the human-approval hint, plus record_human_decision when the
  * project (or, without a project argument, any project of the agent) accepts chat decisions;
  * catalog names point to request_review for catalogs and the workspace catalog setting,
- * deviation names to the humans who approve deviations; everything else the tool list.
+ * deviation names to the humans who approve deviations, mapping names to the maintainers;
+ * everything else the tool list.
  */
 export function unknownToolHint(name: string, mode: ChatDecisionsMode | null = null): string {
   if (HUMAN_ONLY_NAME.test(name) && CATALOG_NAME.test(name)) {
@@ -1018,7 +1334,13 @@ export function unknownToolHint(name: string, mode: ChatDecisionsMode | null = n
     return `${base} If a compliance manager explicitly approved it in this conversation, record it with record_human_decision (action catalog.approve, target {catalog, revision}, no project), quoting their words verbatim${mode === 'confirm' ? '; the human then confirms it in SpecHub' : ''}.`;
   }
   if (HUMAN_ONLY_NAME.test(name) && DEVIATION_NAME.test(name)) {
-    return 'Deviations are approved by humans only (maintainer and/or compliance manager, per project setting). Tell the human to approve it in SpecHub (project tab "Compliance"), or ask a question.';
+    const base =
+      'Deviations are approved by humans only (maintainer and/or compliance manager, per project setting deviationApproval). Tell the human to approve it in SpecHub (project tab "Compliance"), or ask a question; to propose a deviation use propose_mapping with status deviation.';
+    if (mode === null || mode === 'off') return base;
+    return `${base} If a human who may approve deviations explicitly approved it in this conversation, record it with record_human_decision (action deviation.approve, project, target {catalog, control}), quoting their words verbatim${mode === 'confirm' ? '; the human then confirms it in SpecHub' : ''}.`;
+  }
+  if (HUMAN_ONLY_NAME.test(name) && MAPPING_NAME.test(name)) {
+    return 'Mapping proposals are accepted or rejected by maintainers only, in SpecHub (project tab "Compliance"). Use propose_mapping to propose an applicability decision and tell the human to review it.';
   }
   if (HUMAN_ONLY_NAME.test(name)) {
     const base =

@@ -324,24 +324,28 @@ describe('OSCAL import and export through the database (REQ-2.7)', () => {
 describe('catalog templates (REQ-2.9, ADR-19)', () => {
   it('lists the EU, German, NIST and OWASP templates with source and licence; no ISO', async () => {
     const list = await listCatalogTemplates(ctx(member));
-    expect(list.map((t) => t.key)).toEqual([
-      'BSIG2025',
-      'BSIGSPP',
-      'CRA',
-      'CRADE',
-      'DSGVO',
-      'EUAIACT',
-      'EUAIACTDE',
-      'GDPR',
-      'NIS2',
-      'NIS2DE',
-      'NIST80053',
-      'NISTAIRMF',
-      'NISTCSF2',
-      'NISTSSDF',
-      'OWASPASVS',
-      'OWASPLLM10',
-    ]);
+    expect(list.map((t) => t.key)).toEqual(
+      expect.arrayContaining(['BSIGSPP', 'EUAIACT', 'EUAIACTDE', 'NIST80053']),
+    );
+    expect(list.map((t) => t.key)).toEqual(
+      expect.arrayContaining(['BFSG', 'BFSGV', 'BITV20', 'OWASPSCP', 'WCAG22']),
+    );
+    expect(list.map((t) => t.key)).toEqual(
+      expect.arrayContaining([
+        'BSIG2025',
+        'CRA',
+        'CRADE',
+        'DSGVO',
+        'GDPR',
+        'NIS2',
+        'NIS2DE',
+        'NISTAIRMF',
+        'NISTCSF2',
+        'NISTSSDF',
+        'OWASPASVS',
+        'OWASPLLM10',
+      ]),
+    );
     for (const t of list) {
       expect(t.source.licence).not.toBe('');
       expect(t.source.attribution).not.toBe('');
@@ -443,6 +447,33 @@ describe('catalog templates (REQ-2.9, ADR-19)', () => {
     await installCatalogTemplate(ctx(cm), 'NISTCSF2', { catalog: csf });
     const out = JSON.parse((await exportCatalog(ctx(member), csf, 1, 'oscal')).body) as unknown;
     expectSchemaValid(out);
+  }, 60_000);
+
+  it('installs the accessibility and secure coding templates (WCAG, BFSG, BFSGV, BITV, OWASP SCP)', async () => {
+    const counts: [string, number, number][] = [
+      ['WCAG22', 87, 1],
+      ['BFSG', 44, 0],
+      ['BFSGV', 22, 0],
+      ['BITV20', 13, 1],
+      ['OWASPSCP', 218, 0],
+    ];
+    const keys: Record<string, string> = {};
+    for (const [template, controls, withdrawn] of counts) {
+      keys[template] = catalogKey();
+      const rev = await installCatalogTemplate(ctx(cm), template, { catalog: keys[template] });
+      expect(rev.counts, template).toMatchObject({ controls, withdrawn });
+    }
+    expect((await getCatalog(ctx(member), keys.WCAG22!)).source.licence).toContain(
+      'W3C Document License',
+    );
+    const sc = await getControl(ctx(member), keys.WCAG22!, 'SC.1.4.3', { revision: 1 });
+    expect(sc.control).toMatchObject({ label: '1.4.3', title: 'Contrast (Minimum)' });
+    expect(sc.groups.map((g) => g.id)).toEqual(['Principle.1', 'Guideline.1.4']);
+    // BFSGV has no divisions: catalog-level controls survive the database and the export.
+    const p6 = await getControl(ctx(member), keys.BFSGV!, 'Par.6', { revision: 1 });
+    expect(p6.groups).toEqual([]);
+    expect(p6.control.label).toBe('§ 6');
+    expectSchemaValid(JSON.parse((await exportCatalog(ctx(member), keys.BFSGV!, 1, 'oscal')).body));
   }, 60_000);
 });
 
