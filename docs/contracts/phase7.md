@@ -346,7 +346,7 @@ revision, supersededRevision, subscribedRevision }`) is emitted for every projec
   audited as `deviation.approval_added`. `approveDeviation` has no `opts.override` (no gate to
   override). Chat decisions: `action: 'deviation.approve'`, `target: { catalog, control }`;
   the human must qualify under `deviationApproval`.
-- Deviation job: `runDeviationCheck(db, now)` (`pg_try_advisory_xact_lock(7461002)`) checks
+- Deviation job: `runDeviationCheck(db, now)` (`pg_try_advisory_xact_lock(7461004)`; 7461002 is the workspace bootstrap lock) checks
   `proposed` and `approved` deviations: overdue when `deadline < today` (UTC), reminder once
   when `deadline - deviationReminderDays <= today <= deadline`. The server runs it at start and
   every `DEVIATION_CHECK_INTERVAL_MS` (default hourly, `0` = off).
@@ -442,6 +442,31 @@ fromRevision, toRevision, before, after }` (spec approval: one `applicability.ma
   `record_human_decision` with `deviation.approve`; `accept_mapping*` / `*proposal*` /
   `*applicab*` approve-like names point to the maintainers and `propose_mapping`.
 
+### Notes from the phase 7 wrap-up (agent A3)
+
+- Acceptance flow (T-7.16): `packages/server/test/compliance-acceptance.test.ts` (8 ordered
+  steps, see the test plan below and `docs/final-report.md` section 8). It imports the BSI
+  fixture under a random key (the workspace is shared by all test files), switches the
+  workspace to catalog solo mode and restores the previous settings afterwards, and runs
+  `runDeviationCheck(db, deadline + 1 day)` directly (the job itself is not started in tests).
+  `ajv` is resolved from the core package (its dev dependency).
+- Flaky `staleness (REQ-2.6)` test in `packages/core/test/compliance.test.ts`: not reproducible
+  in 2 + 4 + 8 parallel runs on the build box (also with tiny hook timeouts: the setup takes
+  about 0.2 s). The failure mode that fits "only under load" is overlap: vitest's `hookTimeout`
+  was the default 10 s while `testTimeout` is 20 s, and the per-test setup of this file (team,
+  approved catalog, approved spec, subscription) does more work than most tests; a hook or test
+  that overruns its timeout keeps running in the background while the next test starts, and
+  `auditOf` took every audit entry written after it started, so the overrunning work's entries
+  ended up in the next test's assertion (`['spec.revision_approved',
+'applicability.marked_stale']`). Fixes: `hookTimeout` = `testTimeout` (vitest config);
+  `auditOf` runs its function under a unique request id (AsyncLocalStorage; `ctx()` contexts
+  read it lazily, outside `auditOf` they carry an id of their own) and returns only entries
+  with that id or none (system actor); the file's `beforeEach` builds team and catalog in locals
+  and publishes them at the end, so an overrunning hook cannot swap them under the next test.
+- The deviation job's advisory lock key was 7461002, the same key as the workspace bootstrap
+  lock (`ensureDefaultWorkspace`); a bootstrap running at the same time made the job skip
+  silently. It is now 7461004.
+
 ## Test plan
 
 - Unit (core, no DB): `catalogEditsSchema`, catalog diff incl. `altId` rename, coverage status
@@ -495,7 +520,7 @@ deviation?: { owner, deadline, state? } }] }] }`. Props in `urn:spechub:oscal` b
     as JSON value or text) parses with `parseOscalCatalog`, validates with
     `catalogDocumentSchema` but stores the parsed document itself (the schema trims titles;
     NIST has a title with a trailing space), creates the catalog when the key is new (key
-    absent: a free key from the first word of the title, e.g. `ANWENDERKA`; `kind: external`;
+    absent: `suggestCatalogKey`, made free with a counter, see below; `kind: external`;
     `source.edition`/`publishedAt` from the metadata, given `source` fields win) and always a
     draft revision based on the latest approved one. One audit entry `catalog.imported`
     (`CATALOG/<KEY>/r<n>`, `after` with the revision summary, `catalogCreated`, `oscal: {
@@ -503,6 +528,15 @@ title, version, oscalVersion, sha256 }`, `template` for installations). Complian
     only (agents: `FORBIDDEN`). Returns the revision without content. Extra:
     `previewCatalogImport` (`POST /api/v1/catalogs/import/preview`: title, version, counts,
     `suggestedKey`, `catalog`, `exists`, `sha256`) for the UI's preview before import.
+    Key suggestion (agent A3, `suggestCatalogKey(document, sourceUuid)`): the key of a shipped
+    template whose `catalog.uuid` or document/template title equals the import (BSI fixture →
+    `BSIGSPP`, NIST → `NIST80053`), else a known standard named in the title (`KNOWN_STANDARDS`:
+    SP 800-53/171/218, CSF, AI RMF, Grundschutz, BSIG, AI Act, DSGVO/GDPR, NIS 2, CRA, DORA,
+    ASVS, OWASP LLM, WCAG 2.2, ISO/IEC 27001/27002/42001, PCI DSS, CIS Controls, FedRAMP, HIPAA,
+    SOC 2), else an acronym of the significant title words (`catalogKeyFromTitle`: words in
+    capitals kept whole, numbers as digits, other words by their initial, stop words and generic
+    words such as "catalog"/"controls"/"version" dropped, at most 10 characters, `CATALOG` when
+    nothing is left). A taken key gets a counter (`BSIGSPP2`).
     Measured on the build box: NIST import 0.8 s, BSI 0.5 s through the database.
   - `exportCatalog(ctx, key, revision, format, { asTemplate? })` returns `{ catalog, revision,
 format, contentType, filename, body }` (REST streams `body` as a download

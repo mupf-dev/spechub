@@ -87,21 +87,26 @@ build box/CI.
 Contract: `docs/contracts/phase7.md`. Prerequisite: ADR-22, ADR-23 and ADR-24 accepted,
 migration 0008 (chat decisions) merged.
 
-| Task   | Title                                                                                                               | Requirements                        | Depends on            | Status |
-| ------ | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | --------------------- | ------ |
-| T-7.1  | Migration 0011, workspace roles and settings, catalog model, revisions, edits, diff, comments on catalog revisions  | REQ-2.1, REQ-2.2                    | –                     | Todo   |
-| T-7.2  | Catalog approval: team/solo with override, chat decisions and catalog mandates, agent catalog scopes                | REQ-2.2, REQ-2.14, REQ-2.15         | T-7.1                 | Todo   |
-| T-7.3  | Migration 0012, subscriptions, applicability (scope, requirement mapping), mapping proposals, bidirectional trace   | REQ-2.3, REQ-2.4, REQ-2.12          | T-7.1                 | Todo   |
-| T-7.4  | Deviations: fields, human approval, daily reminder/overdue job, events                                              | REQ-2.13, REQ-2.15                  | T-7.3                 | Todo   |
-| T-7.5  | Staleness on subscription upgrade and on spec approvals that change mapped requirements                             | REQ-2.6                             | T-7.3                 | Todo   |
-| T-7.6  | Compliance coverage view, statement of applicability (CSV, JSON, Markdown)                                          | REQ-2.5, REQ-2.13                   | T-7.4                 | Todo   |
-| T-7.7  | Context bundle section `## Controls` (mapped and project-wide), requirement trace, search                           | REQ-2.10, REQ-2.12                  | T-7.3                 | Todo   |
-| T-7.8  | OSCAL module: parse/render catalog (subset + passthrough, ADR-24), NIST and BSI fixtures, schema validation         | REQ-2.7                             | –                     | Todo   |
-| T-7.9  | OSCAL import/export wiring, SoA as OSCAL component definition                                                       | REQ-2.7, REQ-2.17                   | T-7.1, T-7.6, T-7.8   | Todo   |
-| T-7.10 | Update sources and scheduled draft creation                                                                         | REQ-2.8                             | T-7.9                 | Todo   |
-| T-7.11 | Templates: EU AI Act, BSI Grundschutz++, NIST SP 800-53 (decided 2026-12-15, SpecHub ADR-29); ISO after legal check | REQ-2.9                             | T-7.9                 | Todo   |
-| T-7.12 | REST routes for catalogs and compliance, OpenAPI schemas                                                            | REQ-2.10, REQ-2.16                  | T-7.2, T-7.6          | Todo   |
-| T-7.13 | MCP tools `list_controls`, `get_control`, `propose_catalog_change`, `propose_mapping`                               | REQ-2.16                            | T-7.2, T-7.3          | Todo   |
-| T-7.14 | Web UI: catalog area, workspace admin, project tab "Compliance"                                                     | REQ-2.2–REQ-2.6, REQ-2.13, REQ-2.14 | T-7.12                | Todo   |
-| T-7.15 | Audit coverage for catalogs, subscriptions, applicability and deviations                                            | REQ-2.11                            | T-7.1–T-7.4           | Todo   |
-| T-7.16 | Compliance acceptance flow test                                                                                     | all of SPEC-2                       | T-7.9, T-7.13, T-7.14 | Todo   |
+| Task   | Title                                                                                                                | Requirements                        | Depends on            | Status |
+| ------ | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | --------------------- | ------ |
+| T-7.1  | Migration 0011, workspace roles and settings, catalog model, revisions, edits, diff, comments on catalog revisions   | REQ-2.1, REQ-2.2                    | –                     | Done   |
+| T-7.2  | Catalog approval: team/solo with override, chat decisions and catalog mandates, agent catalog scopes                 | REQ-2.2, REQ-2.14, REQ-2.15         | T-7.1                 | Done   |
+| T-7.3  | Migration 0012, subscriptions, applicability (scope, requirement mapping), mapping proposals, bidirectional trace    | REQ-2.3, REQ-2.4, REQ-2.12          | T-7.1                 | Done   |
+| T-7.4  | Deviations: fields, human approval, daily reminder/overdue job, events                                               | REQ-2.13, REQ-2.15                  | T-7.3                 | Done   |
+| T-7.5  | Staleness on subscription upgrade and on spec approvals that change mapped requirements                              | REQ-2.6                             | T-7.3                 | Done   |
+| T-7.6  | Compliance coverage view, statement of applicability (CSV, JSON, Markdown)                                           | REQ-2.5, REQ-2.13                   | T-7.4                 | Done   |
+| T-7.7  | Context bundle section `## Controls` (mapped and project-wide), requirement trace, search                            | REQ-2.10, REQ-2.12                  | T-7.3                 | Done   |
+| T-7.8  | OSCAL module: parse/render catalog (subset + passthrough, ADR-24), NIST and BSI fixtures, schema validation          | REQ-2.7                             | –                     | Done   |
+| T-7.9  | OSCAL import/export wiring, SoA as OSCAL component definition                                                        | REQ-2.7, REQ-2.17                   | T-7.1, T-7.6, T-7.8   | Done   |
+| T-7.10 | Update sources and scheduled draft creation                                                                          | REQ-2.8                             | T-7.9                 | Done   |
+| T-7.11 | Templates: EU AI Act, BSI Grundschutz++, NIST SP 800-53 (decided 2026-12-15, SpecHub ADR-29); ISO after legal check¹ | REQ-2.9                             | T-7.9                 | Done   |
+| T-7.12 | REST routes for catalogs and compliance, OpenAPI schemas                                                             | REQ-2.10, REQ-2.16                  | T-7.2, T-7.6          | Done   |
+| T-7.13 | MCP tools `list_controls`, `get_control`, `propose_catalog_change`, `propose_mapping`                                | REQ-2.16                            | T-7.2, T-7.3          | Done   |
+| T-7.14 | Web UI: catalog area, workspace admin, project tab "Compliance"                                                      | REQ-2.2–REQ-2.6, REQ-2.13, REQ-2.14 | T-7.12                | Done   |
+| T-7.15 | Audit coverage for catalogs, subscriptions, applicability and deviations                                             | REQ-2.11                            | T-7.1–T-7.4           | Done   |
+| T-7.16 | Compliance acceptance flow test                                                                                      | all of SPEC-2                       | T-7.9, T-7.13, T-7.14 | Done   |
+
+¹ T-7.11 shipped 21 templates (EU AI Act, GDPR, NIS 2, CRA in EN/DE; BSIG 2025; BSI Grundschutz++;
+NIST SP 800-53, CSF 2.0, SSDF, AI RMF; OWASP ASVS, LLM Top 10, Secure Coding Practices; WCAG 2.2,
+BFSG, BFSGV, BITV 2.0). ISO skeletons stay blocked by the legal check (ADR-19); NIST AI 600-1
+was skipped because NIST publishes it as PDF only (no machine-readable source).
