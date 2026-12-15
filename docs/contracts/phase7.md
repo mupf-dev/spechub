@@ -490,7 +490,13 @@ revision, basedOn, version, summary }`, one event per project subscribed to the 
     Official Journal XHTML (Cellar, CELEX 32024R1689) by `scripts/build-eu-ai-act-template.py`:
     13 chapters and 16 sections as groups (`Ch.III`, `Ch.III.Sec.2`), 113 articles (`Art.13`,
     label `Article 13`/`Artikel 13`) and 13 annexes (`Annex.III`, group `Annexes`) with full
-    text. `GET /api/v1/catalogs/templates` → `{ key, title, description, language, source,
+    text. Added later (agent T): `GDPR`/`DSGVO`, `NIS2`/`NIS2DE`, `CRA`/`CRADE` (CRA Annex I
+    as group `Annex.I` with one control per requirement) by `scripts/build-eu-oj-templates.py`,
+    `BSIG2025` (gesetze-im-internet.de XML) by `scripts/build-bsig-template.py`, `NISTCSF2`,
+    `NISTSSDF`, `NISTAIRMF` (NIST CPRT JSON) by `scripts/build-nist-cprt-templates.py`,
+    `OWASPASVS` (5.0.0) and `OWASPLLM10` (2025) by `scripts/build-owasp-templates.py`; every
+    template is parsed, round-tripped and schema-validated in `oscal.test.ts`.
+    `GET /api/v1/catalogs/templates` → `{ key, title, description, language, source,
 notice, installed }` (every human; agents with a catalog scope);
     `POST /api/v1/catalogs/templates/{key}/install` (`{ catalog? }`, compliance managers) →
     draft revision 1, `CONFLICT` if the key exists. No seeding.

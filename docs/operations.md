@@ -490,10 +490,14 @@ it existed and are still in the outbox. No adapters ship yet; external reference
   `…/import/preview`); every import is a draft revision. `GET
 /api/v1/catalogs/{key}/revisions/{n|approved|latest}/export?format=oscal|markdown` writes OSCAL
   1.2.3 with the catalog's licence and attribution (`urn:spechub:oscal` props).
-- **Templates** (REQ-2.9, ADR-19): `packages/core/templates/catalogs/` ships the EU AI Act (EN
-  and DE, built from the Official Journal by `scripts/build-eu-ai-act-template.py`), BSI
-  Grundschutz++ (CC BY-SA 4.0) and NIST SP 800-53 Rev. 5 (public domain), each with
-  `NOTICE.md`. Nothing is installed automatically, also not on upgrades; a compliance manager
+- **Templates** (REQ-2.9, ADR-19): `packages/core/templates/catalogs/` ships the EU AI Act,
+  GDPR, NIS 2 Directive and Cyber Resilience Act (EN and DE, built from the Official Journal by
+  `scripts/build-eu-ai-act-template.py` and `scripts/build-eu-oj-templates.py`), the BSI-Gesetz
+  after the NIS 2 implementation (`BSIG2025`, from gesetze-im-internet.de), BSI Grundschutz++
+  (CC BY-SA 4.0), NIST SP 800-53 Rev. 5, CSF 2.0, SSDF 1.1 and AI RMF 1.0 (public domain; the
+  latter three from NIST CPRT) and OWASP ASVS 5.0.0 and Top 10 for LLM Applications 2025
+  (CC BY-SA 4.0), each with `NOTICE.md` (source URL, retrieval date, SHA-256, licence); the
+  list is in `packages/core/templates/catalogs/NOTICE.md`. Nothing is installed automatically, also not on upgrades; a compliance manager
   installs a template (`POST /api/v1/catalogs/templates/{key}/install`) and approves its draft.
   No ISO content is shipped.
 - **Update sources** (REQ-2.8): `PUT /api/v1/catalogs/{key}/update-source` (`https` URL of an

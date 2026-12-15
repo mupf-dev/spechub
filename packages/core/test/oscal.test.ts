@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { gunzipSync } from 'node:zlib';
 import { Ajv, type ValidateFunction } from 'ajv';
@@ -363,6 +363,123 @@ describe('OSCAL BSI Grundschutz++ resolved catalog (685defc)', () => {
     const out = renderOscalCatalog(doc);
     expect(firstDiff(comparable(out), comparable(source))).toBeUndefined();
     expectSchemaValid(validateCatalog, out);
+  });
+});
+
+describe('shipped catalog templates (REQ-2.9, ADR-19, ADR-24)', () => {
+  const dir = new URL('../templates/catalogs/', import.meta.url);
+  const template = (key: string) => {
+    const source = JSON.parse(
+      gunzipSync(readFileSync(new URL(`${key}/catalog.json.gz`, dir))).toString('utf8'),
+    ) as unknown;
+    return { source, doc: parseOscalCatalog(source) };
+  };
+  /** Groups (all levels) and controls (with enhancements) per template. */
+  const counts: Record<string, [number, number]> = {
+    BSIG2025: [15, 70],
+    BSIGSPP: [160, 1001],
+    CRA: [12, 100],
+    CRADE: [12, 100],
+    DSGVO: [26, 99],
+    EUAIACT: [30, 126],
+    EUAIACTDE: [30, 126],
+    GDPR: [26, 99],
+    NIS2: [10, 49],
+    NIS2DE: [10, 49],
+    NIST80053: [20, 1196],
+    NISTAIRMF: [23, 72],
+    NISTCSF2: [28, 106],
+    NISTSSDF: [23, 42],
+    OWASPASVS: [97, 345],
+    OWASPLLM10: [1, 10],
+  };
+
+  it('ships exactly the expected templates', () => {
+    const keys = readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name)
+      .sort();
+    expect(keys).toEqual(Object.keys(counts).sort());
+  });
+
+  it.each(Object.entries(counts))(
+    '%s parses, round-trips unchanged and validates against the v1.2.3 schema',
+    (key, [groups, controls]) => {
+      const { source, doc } = template(key);
+      expect([...walkGroups(doc.groups)]).toHaveLength(groups);
+      expect([...walkControls(doc)]).toHaveLength(controls);
+      for (const c of walkControls(doc)) {
+        if (!c.withdrawn && c.controls.length === 0 && key !== 'NIST80053') {
+          expect(c.statement, `${key} ${c.id}`).not.toBe('');
+        }
+      }
+      const out = renderOscalCatalog(doc);
+      expect(firstDiff(comparable(out), comparable(source))).toBeUndefined();
+      expectSchemaValid(validateCatalog, out);
+    },
+    60_000,
+  );
+
+  it('CRA: Annex I essential requirements are one control per requirement', () => {
+    const { doc } = template('CRA');
+    const annex = doc.groups.find((g) => g.id === 'Annex.I')!;
+    expect(annex.groups.map((g) => [g.id, g.controls.length])).toEqual([
+      ['Annex.I.Part.I', 14],
+      ['Annex.I.Part.II', 8],
+    ]);
+    const a = findControl(doc, 'Annex.I.Part.I.2.a')!;
+    expect(a.label).toBe('Annex I Part I (2)(a)');
+    expect(a.statement).toContain('products with digital elements shall:');
+    expect(a.statement).toContain('without known exploitable vulnerabilities');
+    expect(findControl(doc, 'Annex.I.Part.II.1')!.statement).toContain(
+      'software bill of materials',
+    );
+    expect(findControl(doc, 'Art.14')!.title).toBe('Reporting obligations of manufacturers');
+    const de = template('CRADE').doc;
+    expect(findControl(de, 'Annex.I.Part.I.2.a')!.label).toBe('Anhang I Teil I (2)a)');
+  });
+
+  it('GDPR, NIS 2 and BSIG: articles and sections with their text', () => {
+    const gdpr = template('GDPR').doc;
+    expect(findControl(gdpr, 'Art.32')).toMatchObject({
+      label: 'Article 32',
+      title: 'Security of processing',
+    });
+    const dsgvo = template('DSGVO').doc;
+    expect(findControl(dsgvo, 'Art.32')).toMatchObject({
+      label: 'Artikel 32',
+      title: 'Sicherheit der Verarbeitung',
+    });
+    const nis2 = template('NIS2').doc;
+    expect(findControl(nis2, 'Art.21')!.title).toBe('Cybersecurity risk-management measures');
+    expect(findControl(nis2, 'Annex.I')!.statement).toMatch(/^\| Sector \| Subsector \|/);
+    const bsig = template('BSIG2025').doc;
+    const p30 = findControl(bsig, 'Par.30')!;
+    expect(p30.label).toBe('§ 30');
+    expect(p30.statement).toContain('- 2. Bewältigung von Sicherheitsvorfällen,');
+    expect(findControl(bsig, 'Par.66-2')!.label).toBe('§ 66');
+  });
+
+  it('NIST CSF 2.0, SSDF, AI RMF and OWASP: identifiers, guidance and props', () => {
+    const csf = template('NISTCSF2').doc;
+    expect(csf.groups.map((g) => g.id)).toEqual(['GV', 'ID', 'PR', 'DE', 'RS', 'RC']);
+    expect(findControl(csf, 'GV.OC-01')!.guidance).toContain('Implementation examples');
+    expect(findControl(csf, 'ID.AM-06')).toBeUndefined(); // withdrawn since CSF 1.1
+    expect(findControl(template('NISTSSDF').doc, 'PO.1.1')!.guidance).toContain('Example 1');
+    const ai = template('NISTAIRMF').doc;
+    expect(ai.groups.map((g) => g.id)).toEqual(['GOVERN', 'MAP', 'MEASURE', 'MANAGE']);
+    expect(findControl(ai, 'GOVERN-1.1')).toMatchObject({ label: 'GOVERN 1.1' });
+    expect(findControl(ai, 'GOVERN-1.1')!.guidance).toContain('Suggested actions');
+    const asvs = template('OWASPASVS').doc;
+    const v = findControl(asvs, 'V1.1.1')!;
+    expect(v.statement).toMatch(/^Verify that/);
+    expect(v.props).toContainEqual({ name: 'level', value: '2' });
+    const llm = template('OWASPLLM10').doc;
+    expect(findControl(llm, 'LLM01')).toMatchObject({
+      label: 'LLM01:2025',
+      title: 'Prompt Injection',
+    });
+    expect(findControl(llm, 'LLM01')!.guidance).toContain('Prevention and Mitigation Strategies');
   });
 });
 
