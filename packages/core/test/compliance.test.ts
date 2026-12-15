@@ -122,7 +122,7 @@ async function approveRevision2(key: string) {
 }
 
 /** SPEC-1 revision 1 approved with REQ-1.1 and REQ-1.2. */
-async function approvedSpec() {
+async function approvedSpec(t: Team) {
   await createSpec(ctx(t.contributor), t.key, {
     title: 'Checkout',
     content: {
@@ -160,9 +160,17 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  t = await makeTeam();
-  K = await approvedCatalog();
-  await approvedSpec();
+  // Built in locals and published at the end: a hook that overran its timeout must not swap
+  // the team or catalog of the test that runs after it.
+  const [team, key] = await Promise.all([
+    makeTeam().then(async (team) => {
+      await approvedSpec(team);
+      return team;
+    }),
+    approvedCatalog(),
+  ]);
+  t = team;
+  K = key;
 });
 
 async function subscribed(selection?: Parameters<typeof subscribe>[2]['selection']) {

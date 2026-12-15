@@ -1565,7 +1565,7 @@ export async function runDeviationCheck(
   return db.transaction().execute(async (trx) => {
     const lock = await sql<{
       ok: boolean;
-    }>`select pg_try_advisory_xact_lock(7461002) as ok`.execute(trx);
+    }>`select pg_try_advisory_xact_lock(7461004) as ok`.execute(trx);
     if (!lock.rows[0]?.ok) return { reminded: 0, overdue: 0 };
     const select = () =>
       trx

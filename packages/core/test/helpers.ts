@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { afterAll, expect, inject } from 'vitest';
 import type { AgentActor, AgentScope, HumanActor, ProjectRole } from '../src/actor.ts';
 import type { ServiceContext } from '../src/context.ts';
@@ -66,7 +67,24 @@ export async function makeScopedAgent(
   return { kind: 'agent', agentId: a.id, tokenId: randomUUID(), displayName: name };
 }
 
-export const ctx = (actor: ServiceContext['actor']): ServiceContext => ({ db, actor });
+/** Request id of the `auditOf` call the current async call chain runs in. */
+const auditScope = new AsyncLocalStorage<string>();
+
+/**
+ * A service context. Its request id (stored in every audit entry) is the one of the enclosing
+ * `auditOf` call, else an id of its own, so `auditOf` can tell the entries of the code under
+ * test from writes of anything else that runs at the same time (see `auditOf`).
+ */
+export const ctx = (actor: ServiceContext['actor']): ServiceContext => {
+  const own = `test-${randomUUID()}`;
+  return {
+    db,
+    actor,
+    get requestId() {
+      return auditScope.getStore() ?? own;
+    },
+  };
+};
 
 export const projectKey = () => `P${randomBytes(5).toString('hex').toUpperCase()}`;
 
@@ -109,16 +127,23 @@ export async function expectCode(p: Promise<unknown>, code: ErrorCode): Promise<
   await expect(p).rejects.toMatchObject({ name: 'DomainError', code });
 }
 
-/** Runs fn and returns the audit entries it wrote. */
+/**
+ * Runs fn and returns the audit entries it wrote. The audit log is shared by every test of the
+ * run, so entries after the start are taken only when they carry fn's request id (contexts from
+ * `ctx` use it while fn runs) or none (the system actor of jobs, services called without a
+ * context). Writes of other work that overlaps fn – a hook or test that overran its timeout
+ * keeps running in the background – carry another request id and are left out.
+ */
 export async function auditOf(fn: () => Promise<unknown>) {
   const last = await db
     .selectFrom('audit_log')
     .select((eb) => eb.fn.max('id').as('id'))
     .executeTakeFirst();
   const lastId = (last?.id as string | null) ?? '0';
+  const requestId = `audit-${randomUUID()}`;
   let error: unknown;
   try {
-    await fn();
+    await auditScope.run(requestId, fn);
   } catch (e) {
     error = e;
   }
@@ -126,6 +151,7 @@ export async function auditOf(fn: () => Promise<unknown>) {
     .selectFrom('audit_log')
     .selectAll()
     .where('id', '>', lastId)
+    .where((eb) => eb.or([eb('request_id', '=', requestId), eb('request_id', 'is', null)]))
     .orderBy('id')
     .execute();
   return { entries, error };
