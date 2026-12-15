@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminUserView } from '../src/api/types';
 import {
+  describeUserAgent,
   isLastAdmin,
   passwordIssue,
   readAccountLink,
   sortApiKeys,
+  sortSessions,
   sortUsers,
   validApiKeyDays,
 } from '../src/lib/accounts';
@@ -66,5 +68,40 @@ describe('local accounts (ADR-25)', () => {
       k('new', 'active', '2026-05-01'),
     ]);
     expect(sorted.map((x) => x.id)).toEqual(['new', 'old', 'rev']);
+  });
+
+  it('sessions (REQ-1.37): current first, then by last activity', () => {
+    const s = (id: string, current: boolean, lastSeenAt: string) => ({ id, current, lastSeenAt });
+    const sorted = sortSessions([
+      s('old', false, '2026-12-01T10:00:00Z'),
+      s('cur', true, '2026-12-01T09:00:00Z'),
+      s('new', false, '2026-12-02T10:00:00Z'),
+    ]);
+    expect(sorted.map((x) => x.id)).toEqual(['cur', 'new', 'old']);
+  });
+
+  it('describes user agents as browser and system', () => {
+    expect(
+      describeUserAgent('Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0'),
+    ).toBe('Firefox · Linux');
+    expect(
+      describeUserAgent(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+      ),
+    ).toBe('Safari · iOS');
+    expect(
+      describeUserAgent(
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 Edg/140.0',
+      ),
+    ).toBe('Edge · Windows');
+    expect(
+      describeUserAgent(
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36',
+      ),
+    ).toBe('Chrome · macOS');
+    expect(describeUserAgent('curl/8.5.0')).toBe('curl');
+    expect(describeUserAgent('custom-tool')).toBe('custom-tool');
+    expect(describeUserAgent('x'.repeat(80))).toHaveLength(60);
+    expect(describeUserAgent(null)).toBeNull();
   });
 });
