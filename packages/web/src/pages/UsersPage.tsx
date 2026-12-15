@@ -63,6 +63,31 @@ export function UsersPage({ me }: { me: Me }) {
           onLink={(name, link) => setShown({ title: t('users.resetLinkTitle', { name }), link })}
         />
       )}
+      <EndAllSessions />
+    </section>
+  );
+}
+
+/** Ends the sessions of all users, e.g. after an incident (REQ-1.37); the own one stays. */
+function EndAllSessions() {
+  const toast = useToast();
+  const end = useMutation({
+    mutationFn: api.endAllSessions,
+    onSuccess: (r) => toast(t('users.allSessionsEnded', { n: r.endedSessions })),
+  });
+  return (
+    <section aria-labelledby="end-all-title">
+      <h2 id="end-all-title">{t('users.endAllTitle')}</h2>
+      <p className="muted">{t('users.endAllLead')}</p>
+      <ErrorBox error={end.error} />
+      <button
+        type="button"
+        className="danger"
+        disabled={end.isPending}
+        onClick={() => window.confirm(t('users.confirmEndAll')) && end.mutate()}
+      >
+        {t('users.endAll')}
+      </button>
     </section>
   );
 }
@@ -131,6 +156,11 @@ function UserTable({
   const [keysOf, setKeysOf] = useState<string | null>(null);
   const [eraseOf, setEraseOf] = useState<AdminUserView | null>(null);
   const [emailOf, setEmailOf] = useState<AdminUserView | null>(null);
+  const endSessions = useMutation({
+    mutationFn: (u: AdminUserView) => api.endUserSessions(u.id),
+    onSuccess: (r, u) =>
+      toast(t('users.sessionsEnded', { name: u.displayName, n: r.endedSessions })),
+  });
   const reset = useMutation({
     mutationFn: (u: AdminUserView) => api.passwordLink(u.id),
     onSuccess: (link, u) => {
@@ -140,7 +170,7 @@ function UserTable({
   });
   return (
     <>
-      <ErrorBox error={update.error ?? reset.error} />
+      <ErrorBox error={update.error ?? reset.error ?? endSessions.error} />
       {eraseOf && (
         <EraseDialog
           user={eraseOf}
@@ -246,6 +276,19 @@ function UserTable({
                         }
                       >
                         {u.disabled ? t('users.enable') : t('users.disable')}
+                      </button>
+                    )}{' '}
+                    {!u.disabled && (
+                      <button
+                        type="button"
+                        className="small"
+                        disabled={endSessions.isPending}
+                        onClick={() =>
+                          window.confirm(t('users.confirmEndSessions', { name: u.displayName })) &&
+                          endSessions.mutate(u)
+                        }
+                      >
+                        {t('users.endSessions')}
                       </button>
                     )}{' '}
                     {canErase(u, me.id) && (

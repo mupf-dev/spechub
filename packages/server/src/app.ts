@@ -10,6 +10,7 @@ import fastifySwagger from '@fastify/swagger';
 import {
   configureIntegrations,
   configurePersonalData,
+  configurePasswordPolicy,
   DomainError,
   isReady,
   type Config,
@@ -30,6 +31,8 @@ import { registerAuthHook, registerAuthRoutes, type AuthResolver } from './auth.
 import { problem, sendProblem, toProblem } from './problem.ts';
 import { problemResponse } from './responses.ts';
 import { registerAccountRoutes } from './routes-accounts.ts';
+import { registerSessionRoutes } from './routes-sessions.ts';
+import { actorRef, pathOf, securityEvent } from './security-events.ts';
 import { registerApiRoutes } from './routes.ts';
 import { grantSampleAccess } from './seed.ts';
 
@@ -40,6 +43,8 @@ export type AppOptions = {
   logStream?: NodeJS.WritableStream | { write(msg: string): void };
   /** Extra auth resolvers, tried before agent bearer tokens and session cookies. */
   authResolvers?: AuthResolver[];
+  /** fetch for the password breach check (tests); default the global fetch. */
+  passwordFetch?: typeof fetch;
 };
 
 const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -109,14 +114,16 @@ async function registerSecurity(app: FastifyInstance, config: Config): Promise<v
   // Rate limits: sign-in endpoints per client IP, writes with agent tokens per token.
   await app.register(fastifyRateLimit, { global: false });
   const timeWindow = config.RATE_LIMIT_WINDOW_SECONDS * 1000;
-  const limited = (what: string) => (_req: FastifyRequest, ctx: { after?: unknown }) =>
-    new DomainError(
+  const limited = (what: string) => (req: FastifyRequest, ctx: { after?: unknown }) => {
+    securityEvent(req, 'rate_limit.exceeded', { limit: what, path: pathOf(req) });
+    return new DomainError(
       'RATE_LIMITED',
       `Too many ${what}. Retry in ${String(ctx.after ?? 'a moment')}.`,
       {
         hint: 'Wait until the time given in the Retry-After header and slow down; agents should back off exponentially.',
       },
     );
+  };
   const authLimit =
     config.RATE_LIMIT_AUTH_MAX > 0
       ? app.rateLimit({
@@ -165,6 +172,8 @@ async function registerSecurity(app: FastifyInstance, config: Config): Promise<v
 }
 
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
+/** Error codes that mean an authorization was refused (security event `authz.denied`). */
+const DENIED = new Set(['FORBIDDEN', 'SCOPE_INSUFFICIENT', 'HUMAN_APPROVAL_REQUIRED']);
 
 export async function buildApp(
   config: Config,
@@ -187,6 +196,17 @@ export async function buildApp(
   configureIntegrations({
     secretKey: config.WEBHOOK_SECRET_KEY,
     allowPrivate: config.WEBHOOK_ALLOW_PRIVATE,
+  });
+  // Password policy (REQ-1.34): context words and the optional breach check (fails open).
+  configurePasswordPolicy({
+    contextWords: config.PASSWORD_CONTEXT_WORDS,
+    breachCheck: config.PASSWORD_BREACH_CHECK,
+    ...(opts.passwordFetch && { fetch: opts.passwordFetch }),
+    onBreachCheckError: ({ reason }) =>
+      app.log.warn(
+        { event: 'password.breach_check_failed', reason },
+        'password breach check unavailable; accepted without it',
+      ),
   });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -252,6 +272,15 @@ export async function buildApp(
   });
 
   app.setErrorHandler((err, req, reply) => {
+    // Security event (REQ-1.37): a refused authorization.
+    if (err instanceof DomainError && DENIED.has(err.code)) {
+      securityEvent(req, 'authz.denied', {
+        actor: actorRef(req.auth?.actor),
+        permission: err.permission ?? null,
+        object: `${req.method} ${pathOf(req)}`,
+        code: err.code,
+      });
+    }
     let p;
     try {
       p = toProblem(err, req);
@@ -305,6 +334,7 @@ export async function buildApp(
   });
   registerApiRoutes(app, db);
   registerAccountRoutes(app, config, db);
+  registerSessionRoutes(app, db);
 
   // Static web UI with SPA fallback. API/auth paths never fall back to index.html.
   const webDist = resolve(config.WEB_DIST ?? DEFAULT_WEB_DIST);

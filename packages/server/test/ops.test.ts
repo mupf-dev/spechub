@@ -174,6 +174,11 @@ describe('OpenAPI (AC-1.19.2)', () => {
     // Correction and erasure of personal data (REQ-1.38, ADR-26)
     ['patch', '/api/v1/me'],
     ['post', '/api/v1/admin/users/{id}/erase'],
+    // Session management (REQ-1.37)
+    ['get', '/api/v1/me/sessions'],
+    ['post', '/api/v1/me/sessions/{sessionId}/end'],
+    ['post', '/api/v1/admin/users/{id}/sessions/end'],
+    ['post', '/api/v1/admin/sessions/end-all'],
     // Phase 7, catalogs (docs/contracts/phase7.md, milestone 1)
     ['get', '/api/v1/workspace/settings'],
     ['patch', '/api/v1/workspace/settings'],

@@ -2,7 +2,8 @@
 
 Conventions from phases 1–6 apply unchanged (problem+json with `code`/`hint`, `{ items,
 nextCursor }`, ISO dates, `X-Requested-With: spechub` for cookie writes, permissions only in
-core). Migrations `0009_local_accounts`, `0010_user_api_keys`.
+core). Migrations `0009_local_accounts`, `0010_user_api_keys`, `0015_sessions_security`
+(REQ-1.34, REQ-1.37).
 
 ## Configuration
 
@@ -14,13 +15,22 @@ refused in production. `GET /auth/config` →
 
 ## Users
 
-`users` gains `password_hash` (scrypt, `scrypt$N=32768,r=8,p=1$<salt>$<hash>`, salt per user),
+`users` gains `password_hash` (scrypt, `scrypt$N=131072,r=8,p=1$<salt>$<hash>`, salt per user;
+hashes with other parameters, e.g. the earlier `N=32768`, keep verifying and are replaced on the
+next successful sign-in),
 `password_changed_at`, `disabled_at`, `failed_logins`, `locked_until`. Local accounts have
 `issuer = 'local'`, `subject` = lower-case e-mail. Method shown in the UI: `local`, `oidc`,
 `dev` (issuer `dev-login`). `/auth/me` adds `method` and `hasPassword`.
 
-- Password policy: 12–256 characters, not on the deny list, not one repeated character, not the
-  e-mail or its local part (`VALIDATION_FAILED`, path `password`).
+- Password policy (REQ-1.34): 12–256 characters; not on the bundled deny list (20,000 common
+  passwords of 12+ characters from SecLists, `packages/core/data/`, compared lower-case and after
+  undoing leetspeak `0→o 1→i 3→e 4→a 5→s 7→t 8→b 9→g @→a $→s !→i`); not one repeated character;
+  not the e-mail or its local part; no context word of 4+ letters (product name `SpecHub`,
+  workspace names, `PASSWORD_CONTEXT_WORDS`; multi-word names also word by word; compared on the
+  letters of the password after undoing leetspeak). With `PASSWORD_BREACH_CHECK=on` additionally
+  not breached: `GET https://api.pwnedpasswords.com/range/<first 5 hex of SHA-1>` with
+  `Add-Padding: true`, 3 s timeout, fail open (log `password.breach_check_failed`). All failures
+  `VALIDATION_FAILED`, path `password`.
 - Disabled users cannot sign in by any method; disabling ends all sessions, unused one-time
   links and (with API keys) revokes their keys.
 
@@ -57,17 +67,21 @@ admin (or makes the local/dev-login user with that e-mail admin) and prints a pa
 
 ## REST (`/api/v1`, tag `users`)
 
-| Endpoint                                                         | Who             | Result                   |
-| ---------------------------------------------------------------- | --------------- | ------------------------ |
-| `GET /api/v1/admin/users`                                        | workspace admin | page of `AdminUserView`  |
-| `POST /api/v1/admin/users` `{email, displayName}`                | workspace admin | 201 `{ user, link }`     |
-| `PATCH /api/v1/admin/users/:id` `{disabled?, isWorkspaceAdmin?}` | workspace admin | `AdminUserView`          |
-| `POST /api/v1/admin/users/:id/password-link`                     | workspace admin | 201 `{ url, expiresAt }` |
-| `POST /api/v1/me/password` `{currentPassword, newPassword}`      | session only    | `{ endedSessions }`      |
-| `POST /api/v1/me/sessions/end-others`                            | session only    | `{ endedSessions }`      |
-| `PATCH /api/v1/me` `{displayName}` (REQ-1.38)                    | human           | `MeView`                 |
-| `PATCH /api/v1/admin/users/:id` `{email, currentPassword?}`      | admin, session  | `AdminUserView`          |
-| `POST /api/v1/admin/users/:id/erase` `{confirm}` (REQ-1.38)      | admin, session  | `AdminUserView`          |
+| Endpoint                                                         | Who                           | Result                   |
+| ---------------------------------------------------------------- | ----------------------------- | ------------------------ |
+| `GET /api/v1/admin/users`                                        | workspace admin               | page of `AdminUserView`  |
+| `POST /api/v1/admin/users` `{email, displayName}`                | workspace admin               | 201 `{ user, link }`     |
+| `PATCH /api/v1/admin/users/:id` `{disabled?, isWorkspaceAdmin?}` | workspace admin               | `AdminUserView`          |
+| `POST /api/v1/admin/users/:id/password-link`                     | workspace admin               | 201 `{ url, expiresAt }` |
+| `POST /api/v1/me/password` `{currentPassword, newPassword}`      | session only                  | `{ endedSessions }`      |
+| `POST /api/v1/me/sessions/end-others`                            | session only                  | `{ endedSessions }`      |
+| `GET /api/v1/me/sessions`                                        | human                         | page of `SessionView`    |
+| `POST /api/v1/me/sessions/:sessionId/end`                        | session only                  | `{ endedSessions }`      |
+| `POST /api/v1/admin/users/:id/sessions/end`                      | workspace admin, session only | `{ endedSessions }`      |
+| `POST /api/v1/admin/sessions/end-all`                            | workspace admin, session only | `{ endedSessions }`      |
+| `PATCH /api/v1/me` `{displayName}` (REQ-1.38)                    | human                         | `MeView`                 |
+| `PATCH /api/v1/admin/users/:id` `{email, currentPassword?}`      | admin, session                | `AdminUserView`          |
+| `POST /api/v1/admin/users/:id/erase` `{confirm}` (REQ-1.38)      | admin, session                | `AdminUserView`          |
 
 `AdminUserView = { id, displayName, email, method, isWorkspaceAdmin, disabled, pending, erased,
 lockedUntil, lastLoginAt, createdAt }`; `link = { url, expiresAt }` (shown once,
@@ -87,6 +101,26 @@ if already erased); `confirm` must equal the display name exactly (`VALIDATION_F
 keys → `FORBIDDEN`. Afterwards `displayName` is `Gelöschte Person (#<id prefix>)`, `email`
 null, `erased` true; enabling, granting admin or changing the e-mail → `INVALID_TRANSITION`; the
 OIDC identity cannot sign in again (`FORBIDDEN`).
+
+Sessions (REQ-1.37): `SessionView = { id, createdAt, lastSeenAt, expiresAt, userAgent, current }`
+– `id` is a public UUID (migration 0015), never the cookie token or its hash; `userAgent` is the
+`User-Agent` at sign-in (control characters dropped, max 512 characters); `current` marks the
+session of the request (always false with an API key). Only unexpired sessions are listed, current
+first in the UI. Ending another user's session id, an unknown or ended one → `NOT_FOUND`. Admins
+ending their own sessions or all sessions keep the session of the request. Parallel sessions are
+allowed.
+
+## Security events (REQ-1.37)
+
+JSON log lines at level warn with `event`, `clientIp` and the request id; never passwords, tokens,
+cookies or hashes. `auth.failed` (`method`: `local` | `oidc` | `dev` | `api_key` |
+`agent_token`, `accountId` or null, `reason`: `unknown_user` | `wrong_password` | `locked` |
+`disabled` | `invalid_token` | `provider_error` | `state`), `account.locked` (`accountId`),
+`authz.denied` (`actor { kind, id, tokenId? }`, `permission` or null, `object` = `<METHOD>
+<path>` or `tool:<name>` on MCP, `code`: `FORBIDDEN` | `SCOPE_INSUFFICIENT` |
+`HUMAN_APPROVAL_REQUIRED`), `csrf.missing` (`method`, `path`, `actor`), `rate_limit.exceeded`
+(`limit`, `path`). The refused permission travels on `DomainError.permission` and is not part of
+the problem document.
 
 ## Personal API keys (`user_api_keys`)
 
@@ -118,7 +152,10 @@ Workspace-level entries (`project_id` null, `object_type` `user`, `object_id` us
 `user.setup_completed`, `user.admin_created` (CLI, actor system), `user.invited`,
 `user.invitation_accepted`, `user.password_link_created`, `user.password_reset`,
 `user.password_changed`, `user.sessions_ended`, `user.disabled`, `user.enabled`,
-`user.admin_granted`, `user.admin_revoked`, `user.locked`. Documents hold e-mail, name, method,
+`user.admin_granted`, `user.admin_revoked`, `user.locked`; `user.sessions_ended` is also written
+when a user ends one session (`{ endedSessions: 1, sessionId }`) and when a workspace admin ends
+the sessions of a user (`{ endedSessions, by: 'workspace_admin' }`); ending the sessions of all
+users writes `workspace.sessions_ended` (`object_type` `workspace`, `{ endedSessions }`). Documents hold e-mail, name, method,
 admin and disabled flags and link ids/kinds/expiry – never passwords, hashes or tokens.
 REQ-1.38 adds `user.display_name_changed`, `user.email_changed` (old and new value) and
 `user.erased` (counts only). Names and e-mail addresses in all entries are encrypted per person

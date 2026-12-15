@@ -944,7 +944,7 @@ export const de = {
   'account.toLogin': 'Zur Anmeldung',
   'account.newPassword': 'Neues Passwort',
   'account.passwordRules':
-    'Mindestens {n} Zeichen, kein gängiges Passwort. Eine Passphrase aus mehreren Wörtern eignet sich gut.',
+    'Mindestens {n} Zeichen, kein gängiges Passwort, ohne den Produkt-, Workspace- oder Organisationsnamen. Eine Passphrase aus mehreren Wörtern eignet sich gut.',
   'account.confirmPassword': 'Passwort wiederholen',
   'account.passwordShort': 'Das Passwort muss mindestens {n} Zeichen haben.',
   'account.passwordMismatch': 'Die Passwörter stimmen nicht überein.',
@@ -961,7 +961,7 @@ export const de = {
   'account.changePasswordSubmit': 'Passwort ändern',
   'account.sessions': 'Sitzungen',
   'account.sessionsLead':
-    'Meldet Sie überall sonst ab, z. B. auf anderen Geräten. Diese Sitzung bleibt bestehen.',
+    'Hier sind Sie angemeldet. Beenden Sie Sitzungen, die Sie nicht kennen oder nicht mehr brauchen; diese Sitzung bleibt bestehen.',
   'account.sessionsEnded': '{n} andere Sitzung(en) beendet',
   'account.endOthers': 'Andere Sitzungen abmelden',
   'account.displayName': 'Anzeigename',
@@ -969,6 +969,13 @@ export const de = {
     'So erscheinen Sie in SpecHub. Bei Anmeldung über den Identity Provider bleibt Ihre Korrektur erhalten.',
   'account.saveName': 'Namen speichern',
   'account.nameSaved': 'Anzeigename gespeichert: {name}',
+  'account.sessionDevice': 'Gerät',
+  'account.sessionCreated': 'Angemeldet',
+  'account.sessionLastSeen': 'Zuletzt aktiv',
+  'account.sessionCurrent': 'Diese Sitzung',
+  'account.sessionUnknownDevice': 'Unbekanntes Gerät',
+  'account.endSession': 'Beenden',
+  'account.sessionEnded': 'Sitzung beendet',
   'users.title': 'Benutzer',
   'users.adminOnly': 'Nur Workspace-Admins verwalten Benutzer.',
   'users.intro':
@@ -1013,6 +1020,15 @@ export const de = {
   'users.yourPassword': 'Ihr Passwort (zur Bestätigung)',
   'users.enable': 'Aktivieren',
   'users.disable': 'Deaktivieren',
+  'users.endSessions': 'Alle Sitzungen beenden',
+  'users.confirmEndSessions': 'Alle Sitzungen von {name} beenden? {name} muss sich neu anmelden.',
+  'users.sessionsEnded': '{n} Sitzung(en) von {name} beendet',
+  'users.endAllTitle': 'Sitzungen aller Benutzer',
+  'users.endAllLead':
+    'Meldet alle Benutzer ab, z. B. nach einem Sicherheitsvorfall. Ihre eigene Sitzung bleibt bestehen. Die Aktion wird im Audit-Log festgehalten.',
+  'users.endAll': 'Sitzungen aller Benutzer beenden',
+  'users.confirmEndAll': 'Wirklich alle Benutzer abmelden? Ihre eigene Sitzung bleibt bestehen.',
+  'users.allSessionsEnded': '{n} Sitzung(en) beendet',
   // Personal API keys (ADR-25)
   'users.apiKeys': 'API-Schlüssel',
   'apiKeys.title': 'API-Schlüssel',

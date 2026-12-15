@@ -1,15 +1,21 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { Me } from '../api/types';
 import { OwnApiKeys } from '../components/ApiKeys';
-import { ErrorBox } from '../components/common';
+import { ErrorBox, Loading } from '../components/common';
 import { useToast } from '../components/toast';
-import { t } from '../i18n';
-import { passwordIssue, PASSWORD_MIN_LENGTH, validDisplayName } from '../lib/accounts';
+import { formatDate, t } from '../i18n';
+import {
+  describeUserAgent,
+  passwordIssue,
+  PASSWORD_MIN_LENGTH,
+  sortSessions,
+  validDisplayName,
+} from '../lib/accounts';
 
-/** "Konto" (ADR-25, REQ-1.38): display name, own password, other sessions, personal API keys. */
+/** "Konto" (ADR-25, REQ-1.37, REQ-1.38): display name, password, sessions, personal API keys. */
 export function AccountPage({ me }: { me: Me }) {
   return (
     <section>
@@ -27,7 +33,7 @@ export function AccountPage({ me }: { me: Me }) {
       </dl>
       <DisplayNameForm me={me} />
       {me.hasPassword && <ChangePassword />}
-      <OtherSessions />
+      <Sessions />
       <OwnApiKeys />
     </section>
   );
@@ -149,20 +155,81 @@ function ChangePassword() {
   );
 }
 
-function OtherSessions() {
+/** "Sitzungen" (REQ-1.37): active sessions with device and times; end one or all others. */
+function Sessions() {
   const toast = useToast();
-  const end = useMutation({
+  const qc = useQueryClient();
+  const sessions = useQuery({ queryKey: ['mySessions'], queryFn: api.mySessions });
+  const refresh = () => qc.invalidateQueries({ queryKey: ['mySessions'] });
+  const endOthers = useMutation({
     mutationFn: api.endOtherSessions,
-    onSuccess: (r) => toast(t('account.sessionsEnded', { n: r.endedSessions })),
+    onSuccess: (r) => {
+      toast(t('account.sessionsEnded', { n: r.endedSessions }));
+      void refresh();
+    },
   });
+  const endOne = useMutation({
+    mutationFn: (id: string) => api.endSession(id),
+    onSuccess: () => {
+      toast(t('account.sessionEnded'));
+      void refresh();
+    },
+  });
+  const list = sortSessions(sessions.data ?? []);
+  const others = list.filter((s) => !s.current).length;
   return (
     <section aria-labelledby="sessions-title">
       <h2 id="sessions-title">{t('account.sessions')}</h2>
       <p className="muted">{t('account.sessionsLead')}</p>
-      <ErrorBox error={end.error} />
-      <button type="button" disabled={end.isPending} onClick={() => end.mutate()}>
-        {t('account.endOthers')}
-      </button>
+      {sessions.isPending && <Loading />}
+      <ErrorBox error={sessions.error ?? endOne.error ?? endOthers.error} />
+      {sessions.data && (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>{t('account.sessionDevice')}</th>
+              <th>{t('account.sessionCreated')}</th>
+              <th>{t('account.sessionLastSeen')}</th>
+              <th>{t('common.actions')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((s) => (
+              <tr key={s.id}>
+                <td title={s.userAgent ?? undefined}>
+                  {describeUserAgent(s.userAgent) ?? t('account.sessionUnknownDevice')}
+                  {s.current && (
+                    <span className="badge status-approved"> {t('account.sessionCurrent')}</span>
+                  )}
+                </td>
+                <td className="nowrap">{formatDate(s.createdAt)}</td>
+                <td className="nowrap">{formatDate(s.lastSeenAt)}</td>
+                <td className="actions-cell">
+                  {!s.current && (
+                    <button
+                      type="button"
+                      className="small danger"
+                      disabled={endOne.isPending}
+                      onClick={() => endOne.mutate(s.id)}
+                    >
+                      {t('account.endSession')}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div className="actions">
+        <button
+          type="button"
+          disabled={endOthers.isPending || (sessions.data !== undefined && others === 0)}
+          onClick={() => endOthers.mutate()}
+        >
+          {t('account.endOthers')}
+        </button>
+      </div>
     </section>
   );
 }

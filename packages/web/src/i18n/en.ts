@@ -932,7 +932,7 @@ export const en: Catalogue = {
   'account.toLogin': 'Go to sign-in',
   'account.newPassword': 'New password',
   'account.passwordRules':
-    'At least {n} characters, not a common password. A passphrase of several words works well.',
+    'At least {n} characters, not a common password, without the product, workspace or organisation name. A passphrase of several words works well.',
   'account.confirmPassword': 'Repeat password',
   'account.passwordShort': 'The password must have at least {n} characters.',
   'account.passwordMismatch': 'The passwords do not match.',
@@ -949,7 +949,7 @@ export const en: Catalogue = {
   'account.changePasswordSubmit': 'Change password',
   'account.sessions': 'Sessions',
   'account.sessionsLead':
-    'Signs you out everywhere else, e.g. on other devices. This session stays.',
+    'Where you are signed in. End sessions you do not recognise or no longer need; this session stays.',
   'account.sessionsEnded': '{n} other session(s) ended',
   'account.endOthers': 'Sign out other sessions',
   'account.displayName': 'Display name',
@@ -957,6 +957,13 @@ export const en: Catalogue = {
     'This is how you appear in SpecHub. Your correction is kept when you sign in via the identity provider.',
   'account.saveName': 'Save name',
   'account.nameSaved': 'Display name saved: {name}',
+  'account.sessionDevice': 'Device',
+  'account.sessionCreated': 'Signed in',
+  'account.sessionLastSeen': 'Last active',
+  'account.sessionCurrent': 'This session',
+  'account.sessionUnknownDevice': 'Unknown device',
+  'account.endSession': 'End',
+  'account.sessionEnded': 'Session ended',
   'users.title': 'Users',
   'users.adminOnly': 'Only workspace admins manage users.',
   'users.intro':
@@ -1000,6 +1007,15 @@ export const en: Catalogue = {
   'users.yourPassword': 'Your password (to confirm)',
   'users.enable': 'Enable',
   'users.disable': 'Disable',
+  'users.endSessions': 'End all sessions',
+  'users.confirmEndSessions': 'End all sessions of {name}? {name} has to sign in again.',
+  'users.sessionsEnded': '{n} session(s) of {name} ended',
+  'users.endAllTitle': 'Sessions of all users',
+  'users.endAllLead':
+    'Signs out all users, e.g. after a security incident. Your own session stays. The action is recorded in the audit log.',
+  'users.endAll': 'End sessions of all users',
+  'users.confirmEndAll': 'Really sign out all users? Your own session stays.',
+  'users.allSessionsEnded': '{n} session(s) ended',
   // Personal API keys (ADR-25)
   'users.apiKeys': 'API keys',
   'apiKeys.title': 'API keys',

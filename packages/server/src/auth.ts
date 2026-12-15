@@ -6,6 +6,7 @@ import {
   DomainError,
   inspectAccountToken,
   isApiKey,
+  loginFailureOf,
   resolveUserApiKey,
   localLoginSchema,
   loginLocal,
@@ -27,6 +28,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import * as oidc from 'openid-client';
 import { z } from 'zod';
 import { problem, sendProblem } from './problem.ts';
+import { actorRef, pathOf, securityEvent } from './security-events.ts';
 
 export const SESSION_COOKIE = 'spechub_session';
 const OIDC_COOKIE = 'spechub_oidc';
@@ -87,6 +89,11 @@ export function bearerResolver(db: Db): AuthResolver {
       ? await resolveUserApiKey(db, token)
       : await resolveAgentToken(db, token);
     if (!actor) {
+      securityEvent(req, 'auth.failed', {
+        method: isApiKey(token) ? 'api_key' : 'agent_token',
+        accountId: null,
+        reason: 'invalid_token',
+      });
       throw new DomainError('UNAUTHENTICATED', 'Invalid bearer token.', {
         hint: isApiKey(token)
           ? 'API key unknown, expired or revoked – create a new one under Konto → API-Schlüssel'
@@ -135,6 +142,11 @@ export function registerAuthHook(
       auth?.via !== 'bearer' &&
       req.headers[CSRF_HEADER] !== CSRF_VALUE
     ) {
+      securityEvent(req, 'csrf.missing', {
+        method: req.method,
+        path: pathOf(req),
+        actor: actorRef(auth?.actor),
+      });
       return sendProblem(
         req,
         reply,
@@ -193,8 +205,9 @@ const meSchema = z.object({
 });
 
 /** Disabled users cannot sign in by any method (ADR-25). */
-function assertEnabled(user: UserRow): void {
+function assertEnabled(req: FastifyRequest, user: UserRow, method: 'oidc' | 'dev'): void {
   if (user.disabled_at) {
+    securityEvent(req, 'auth.failed', { method, accountId: user.id, reason: 'disabled' });
     throw new DomainError('UNAUTHENTICATED', 'This account is disabled.', {
       hint: 'Ask a workspace admin to re-enable it.',
     });
@@ -202,6 +215,11 @@ function assertEnabled(user: UserRow): void {
 }
 
 const emptyBody = z.object({}).optional();
+
+/** The browser's User-Agent for the session list (REQ-1.37). */
+const userAgentOf = (req: FastifyRequest) => ({
+  userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
+});
 
 /** OIDC client configuration, discovered lazily on first use and cached. */
 function oidcClient(config: Config) {
@@ -281,8 +299,8 @@ export function registerAuthRoutes(
   const localOnly = async () => {
     if (!config.localEnabled) throw new DomainError('NOT_FOUND', 'Local sign-in is disabled.');
   };
-  const startSession = async (reply: FastifyReply, user: UserRow) => {
-    const s = await createSession(db, user.id, config.SESSION_TTL_HOURS);
+  const startSession = async (req: FastifyRequest, reply: FastifyReply, user: UserRow) => {
+    const s = await createSession(db, user.id, config.SESSION_TTL_HOURS, userAgentOf(req));
     setSessionCookie(reply, config, s.token, s.expiresAt);
     return userView(db, user.id);
   };
@@ -299,9 +317,25 @@ export function registerAuthRoutes(
       preValidation: localOnly,
     },
     async (req, reply) => {
-      const user = await loginLocal(db, req.body);
+      let user: UserRow;
+      try {
+        user = await loginLocal(db, req.body);
+      } catch (err) {
+        // Security events (REQ-1.37): never the password, only the account if known.
+        const failure = loginFailureOf(err);
+        if (failure) {
+          securityEvent(req, 'auth.failed', {
+            method: 'local',
+            accountId: failure.userId ?? null,
+            reason: failure.reason,
+          });
+          if (failure.lockedNow)
+            securityEvent(req, 'account.locked', { accountId: failure.userId ?? null });
+        }
+        throw err;
+      }
       req.log.info({ userId: user.id }, 'local login');
-      return startSession(reply, user);
+      return startSession(req, reply, user);
     },
   );
 
@@ -319,7 +353,7 @@ export function registerAuthRoutes(
     async (req, reply) => {
       const user = await completeSetup(db, req.body, String(req.id));
       req.log.info({ userId: user.id }, 'first admin set up');
-      return startSession(reply, user);
+      return startSession(req, reply, user);
     },
   );
 
@@ -369,7 +403,7 @@ export function registerAuthRoutes(
     async (req, reply) => {
       const user = await setPasswordWithToken(db, req.body, String(req.id));
       req.log.info({ userId: user.id }, 'password set via link');
-      return startSession(reply, user);
+      return startSession(req, reply, user);
     },
   );
 
@@ -409,9 +443,9 @@ export function registerAuthRoutes(
         displayName: req.body.displayName,
         bootstrapAdminEmail: config.BOOTSTRAP_ADMIN_EMAIL,
       });
-      assertEnabled(user);
+      assertEnabled(req, user, 'dev');
       if (opts.onDevLogin) await opts.onDevLogin(user.id);
-      const s = await createSession(db, user.id, config.SESSION_TTL_HOURS);
+      const s = await createSession(db, user.id, config.SESSION_TTL_HOURS, userAgentOf(req));
       setSessionCookie(reply, config, s.token, s.expiresAt);
       req.log.info({ userId: user.id }, 'dev login');
       return userView(db, user.id);
@@ -480,6 +514,7 @@ export function registerAuthRoutes(
       const unsigned = raw ? req.unsignCookie(raw) : null;
       reply.clearCookie(OIDC_COOKIE, { path: '/auth/callback' });
       if (!unsigned?.valid || !unsigned.value) {
+        securityEvent(req, 'auth.failed', { method: 'oidc', accountId: null, reason: 'state' });
         throw new DomainError(
           'UNAUTHENTICATED',
           'The sign-in attempt expired or was started in another browser.',
@@ -512,6 +547,11 @@ export function registerAuthRoutes(
           { errName: (err as Error).name, errCode: (err as { code?: string }).code },
           'oidc callback failed',
         );
+        securityEvent(req, 'auth.failed', {
+          method: 'oidc',
+          accountId: null,
+          reason: 'provider_error',
+        });
         throw new DomainError('UNAUTHENTICATED', 'Sign-in failed at the identity provider.', {
           hint: 'Start the sign-in again via /auth/login.',
         });
@@ -529,8 +569,8 @@ export function registerAuthRoutes(
         displayName,
         bootstrapAdminEmail: config.BOOTSTRAP_ADMIN_EMAIL,
       });
-      assertEnabled(user);
-      const s = await createSession(db, user.id, config.SESSION_TTL_HOURS);
+      assertEnabled(req, user, 'oidc');
+      const s = await createSession(db, user.id, config.SESSION_TTL_HOURS, userAgentOf(req));
       setSessionCookie(reply, config, s.token, s.expiresAt);
       req.log.info({ userId: user.id }, 'oidc login');
       return reply.redirect('/', 302);

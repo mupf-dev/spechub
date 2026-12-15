@@ -106,17 +106,33 @@ export const erasedSubject = (issuer: string, subject: string) =>
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
-/** Creates a session; only the SHA-256 hash of the random token is stored. */
+/**
+ * Creates a session; only the SHA-256 hash of the random token is stored. The user agent is
+ * kept (shortened) for the session list (REQ-1.37).
+ */
 export async function createSession(
   db: Db,
   userId: string,
   ttlHours: number,
+  meta: { userAgent?: string | null | undefined } = {},
 ): Promise<{ token: string; expiresAt: Date }> {
   const token = randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + ttlHours * 3600_000);
+  // Control characters are dropped (log and UI safety), the length is capped.
+  const userAgent =
+    Array.from(meta.userAgent ?? '')
+      .filter((c) => c >= ' ' && c !== '\u007f')
+      .join('')
+      .trim()
+      .slice(0, 512) || null;
   await db
     .insertInto('sessions')
-    .values({ id_hash: hashToken(token), user_id: userId, expires_at: expiresAt })
+    .values({
+      id_hash: hashToken(token),
+      user_id: userId,
+      expires_at: expiresAt,
+      user_agent: userAgent,
+    })
     .execute();
   return { token, expiresAt };
 }

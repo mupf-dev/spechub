@@ -8,8 +8,9 @@ import type { Db } from '../db/index.ts';
 import type { AccountTokenKind, AccountTokenRow, Database, UserRow } from '../db/types.ts';
 import { DomainError, validation } from '../errors.ts';
 import {
-  assertPasswordPolicy,
+  assertNewPassword,
   hashPassword,
+  needsRehash,
   PASSWORD_MAX_LENGTH,
   verifyPassword,
 } from '../passwords.ts';
@@ -306,7 +307,7 @@ export async function completeSetup(
   requestId?: string,
 ): Promise<UserRow> {
   const data = parseInput(setupAdminSchema, input);
-  assertPasswordPolicy(data.password, data.email);
+  await assertNewPassword(db, data.password, data.email);
   const hash = await hashPassword(data.password);
   const ws = await ensureDefaultWorkspace(db);
   return db.transaction().execute(async (trx) => {
@@ -421,15 +422,34 @@ export async function createAdminAccount(
 // ---------------------------------------------------------------------------------------------
 // Sign-in
 
-const loginFailed = () =>
+/**
+ * Why a local sign-in failed, for the security event `auth.failed` (REQ-1.37); never shown to
+ * the client. `lockedNow`: this failure locked the account (event `account.locked`).
+ */
+export type LoginFailure = {
+  reason: 'unknown_user' | 'wrong_password' | 'locked' | 'disabled';
+  userId?: string;
+  lockedNow?: boolean;
+};
+
+const loginFailed = (failure: LoginFailure) =>
   new DomainError('UNAUTHENTICATED', 'Sign-in failed: e-mail or password is wrong.', {
     hint: `Check e-mail and password. After ${MAX_FAILED_LOGINS} failed attempts the account is locked for ${LOCKOUT_MINUTES} minutes.`,
+    details: { loginFailure: failure },
   });
+
+/** The internal failure info of a `loginLocal` error, if any (server-side logging only). */
+export function loginFailureOf(err: unknown): LoginFailure | null {
+  if (!(err instanceof DomainError) || err.code !== 'UNAUTHENTICATED') return null;
+  const d = err.details as { loginFailure?: LoginFailure } | undefined;
+  return d?.loginFailure ?? null;
+}
 
 /**
  * Password sign-in. Unknown users, wrong passwords, locked and disabled accounts all yield the
  * same UNAUTHENTICATED error; a dummy hash is verified for unknown users (timing). After
- * MAX_FAILED_LOGINS failures the account is locked for LOCKOUT_MINUTES.
+ * MAX_FAILED_LOGINS failures the account is locked for LOCKOUT_MINUTES. A hash with older scrypt
+ * parameters is replaced by one with the current parameters (REQ-1.34, AC-1.34.1).
  */
 export async function loginLocal(
   db: Db,
@@ -443,11 +463,12 @@ export async function loginLocal(
     .where('subject', '=', data.email)
     .executeTakeFirst();
   const ok = await verifyPassword(data.password, user?.password_hash ?? null);
-  if (!user) throw loginFailed();
+  if (!user) throw loginFailed({ reason: 'unknown_user' });
   const now = Date.now();
-  if (user.locked_until && user.locked_until.getTime() > now) throw loginFailed();
+  if (user.locked_until && user.locked_until.getTime() > now)
+    throw loginFailed({ reason: 'locked', userId: user.id });
   if (!ok) {
-    await db.transaction().execute(async (trx) => {
+    const lockedNow = await db.transaction().execute(async (trx) => {
       const row = await trx
         .updateTable('users')
         .set({ failed_logins: sql<number>`failed_logins + 1` })
@@ -465,17 +486,29 @@ export async function loginLocal(
           lockedUntil: until.toISOString(),
           failedLogins: row.failed_logins,
         });
+        return true;
       }
+      return false;
     });
-    throw loginFailed();
+    throw loginFailed({ reason: 'wrong_password', userId: user.id, lockedNow });
   }
-  if (user.disabled_at) throw loginFailed();
-  return db
+  if (user.disabled_at) throw loginFailed({ reason: 'disabled', userId: user.id });
+  const signedIn = await db
     .updateTable('users')
     .set({ failed_logins: 0, locked_until: null, last_login_at: new Date(now) })
     .where('id', '=', user.id)
     .returningAll()
     .executeTakeFirstOrThrow();
+  if (!needsRehash(user.password_hash)) return signedIn;
+  // Upgrade the hash to the current parameters; skipped if the password changed meanwhile.
+  const upgraded = await db
+    .updateTable('users')
+    .set({ password_hash: await hashPassword(data.password) })
+    .where('id', '=', user.id)
+    .where('password_hash', '=', user.password_hash)
+    .returningAll()
+    .executeTakeFirst();
+  return upgraded ?? signedIn;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -511,7 +544,7 @@ export async function setPasswordWithToken(
   // Validate the link before hashing, so policy errors do not burn it.
   const info = await inspectAccountToken(db, data.token);
   if (!info || info.kind === 'setup') throw invalidLink();
-  assertPasswordPolicy(data.password, info.email);
+  await assertNewPassword(db, data.password, info.email);
   const hash = await hashPassword(data.password);
   return db.transaction().execute(async (trx) => {
     const t = await takeToken(trx, data.token, ['invite', 'reset']);
@@ -590,7 +623,7 @@ export async function changeOwnPassword(
       issues: [{ path: 'currentPassword', message: 'wrong password' }],
     });
   }
-  assertPasswordPolicy(data.newPassword, user.email);
+  await assertNewPassword(ctx.db, data.newPassword, user.email);
   const hash = await hashPassword(data.newPassword);
   return ctx.db.transaction().execute(async (trx) => {
     await trx

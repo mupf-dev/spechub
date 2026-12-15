@@ -80,6 +80,8 @@ variables (never their values).
 | `DEV_LOGIN`                   | `false` (compose: `true`)           | Enables `POST /auth/dev-login` (log in as any e-mail without an IdP). Refused with `NODE_ENV=production`.                                                                                                                                                                                                                        |
 | `AUTH_METHODS`                | `oidc` if configured, else `local`  | Sign-in methods (ADR-25): comma list from `oidc`, `local`. `oidc` needs `OIDC_ISSUER` and `OIDC_CLIENT_ID`. See "Login".                                                                                                                                                                                                         |
 | `SESSION_TTL_HOURS`           | `12`                                | Absolute session lifetime.                                                                                                                                                                                                                                                                                                       |
+| `PASSWORD_CONTEXT_WORDS`      | –                                   | Comma-separated extra words new passwords must not contain (REQ-1.34), e.g. organisation names. The product name and the workspace names always count.                                                                                                                                                                           |
+| `PASSWORD_BREACH_CHECK`       | `off`                               | `on`: new passwords are also checked against breached passwords at Have I Been Pwned via k-anonymity (only the first 5 characters of the SHA-1 leave the server; 3 s timeout; if the service is unreachable the password is accepted and `password.breach_check_failed` is logged). Keep `off` for offline installations.        |
 | `SESSION_IDLE_MINUTES`        | `120`                               | Session idle timeout.                                                                                                                                                                                                                                                                                                            |
 | `OIDC_ISSUER`                 | –                                   | OIDC issuer URL (discovery via `/.well-known/openid-configuration`). Used when `AUTH_METHODS` contains `oidc` (default when `OIDC_ISSUER` and `OIDC_CLIENT_ID` are set).                                                                                                                                                         |
 | `OIDC_CLIENT_ID`              | –                                   | Client (application) ID.                                                                                                                                                                                                                                                                                                         |
@@ -145,10 +147,14 @@ method. The dev login is separate (`DEV_LOGIN`, development only).
 
 ### Local accounts (e-mail + password)
 
-- Passwords: at least 12 characters, no common password (small deny list), not the e-mail;
-  stored as scrypt hashes (salt per user, parameters in the hash). Sign-in is rate limited per
-  IP (`RATE_LIMIT_AUTH_MAX`) and an account is locked for 15 minutes after 10 failed attempts.
-  All failures show the same message.
+- Passwords (REQ-1.34): at least 12 characters, not on the bundled list of 20,000 common
+  passwords (also in leetspeak or other case; source and licence in
+  `packages/core/data/NOTICE.md`), not the e-mail and without context words (product name,
+  workspace names, `PASSWORD_CONTEXT_WORDS`); optionally not breached (`PASSWORD_BREACH_CHECK`).
+  Stored as scrypt hashes (N=2^17, r=8, p=1, salt per user, parameters in the hash); older hashes
+  are upgraded on the next successful sign-in. Hashing needs about 128 MiB per concurrent
+  sign-in. Sign-in is rate limited per IP (`RATE_LIMIT_AUTH_MAX`) and an account is locked for
+  15 minutes after 10 failed attempts. All failures show the same message.
 - **First admin.** While no enabled workspace admin with a local password exists, every start
   logs a one-time setup link (level warn, field `setupUrl`, valid 24 h, single use; a restart
   replaces it):
@@ -171,10 +177,14 @@ method. The dev login is separate (`DEV_LOGIN`, development only).
 - **Users** (top bar **Benutzer**, workspace admins): invite by e-mail and name – SpecHub shows a
   one-time invitation link (72 h, single use) to copy and hand over; no e-mail is sent. Further
   actions: new invitation or password reset link (24 h), disable/enable (disabling ends all
-  sessions and revokes the user's API keys at once), grant or revoke workspace admin. The last
-  workspace admin keeps the rights and admins cannot disable themselves.
+  sessions and revokes the user's API keys at once), grant or revoke workspace admin, **Alle
+  Sitzungen beenden** for one user and **Sitzungen aller Benutzer beenden** (e.g. after an
+  incident; your own session stays; both audited). The last workspace admin keeps the rights and
+  admins cannot disable themselves.
 - **Own account** (click the name in the top bar, **Konto**): change the password (ends the other
-  sessions), sign out other sessions, personal API keys.
+  sessions), **Sitzungen** (REQ-1.37: active sessions with device, sign-in time and last
+  activity; end single sessions or all others), personal API keys. Parallel sessions are allowed;
+  each ends after `SESSION_TTL_HOURS` or `SESSION_IDLE_MINUTES` without activity.
 - Links contain a secret: hand them over through a trusted channel. Their query strings and the
   `Referer` header are not written to the request log.
 - All user-management actions are in the audit log (`object_type` `user`, workspace level) without
@@ -358,6 +368,21 @@ same-origin`. With an `https:` `PUBLIC_URL` additionally HSTS (1 year) and
 - **Body limits**: 2 MiB per request (Markdown import included), 16 KiB for webhook
   configuration; larger bodies get 413 `PAYLOAD_TOO_LARGE`.
 - **CSRF**: cookie-authenticated writes require `X-Requested-With: spechub` (ADR-6).
+- **Security events** (REQ-1.37): dedicated JSON log lines at level `warn` with a field `event`,
+  the client IP (`clientIp`) and the request id; never passwords, tokens, cookies or hashes.
+  Alert on them in your log system:
+
+  | `event`               | Fields                                                                                              |
+  | --------------------- | --------------------------------------------------------------------------------------------------- |
+  | `auth.failed`         | `method` (`local`, `oidc`, `dev`, `api_key`, `agent_token`), `accountId` (if known), `reason`       |
+  | `account.locked`      | `accountId` (after 10 failed local sign-ins)                                                        |
+  | `authz.denied`        | `actor` (`kind`, `id`, `tokenId`), `permission` (if known), `object` (method and path, or MCP tool) |
+  | `csrf.missing`        | `method`, `path`, `actor`                                                                           |
+  | `rate_limit.exceeded` | `limit`, `path`                                                                                     |
+
+  The MCP server writes `auth.failed` (invalid agent token) and `authz.denied` (refused tool
+  call) the same way.
+
 - **Logs** are JSON lines without bodies; `Authorization`, `Cookie`, `Set-Cookie`,
   `X-SpecHub-Signature` and `Proxy-Authorization` headers are redacted, the OIDC callback query
   is dropped. Tests assert that tokens, session cookies, webhook secrets and signatures never

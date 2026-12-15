@@ -13,6 +13,8 @@ x-spechub-env: &spechub-env
   DEV_LOGIN: ${DEV_LOGIN:-true}
   SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
   SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-120}
+  PASSWORD_CONTEXT_WORDS: ${PASSWORD_CONTEXT_WORDS:-}
+  PASSWORD_BREACH_CHECK: ${PASSWORD_BREACH_CHECK:-off}
   OIDC_SCOPES: ${OIDC_SCOPES:-openid profile email}
   SEED_SAMPLE_DATA: ${SEED_SAMPLE_DATA:-true}
   # Optional values: passed through only when set (empty strings would fail validation).
