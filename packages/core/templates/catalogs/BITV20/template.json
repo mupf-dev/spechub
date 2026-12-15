@@ -1,0 +1,15 @@
+{
+  "key": "BITV20",
+  "title": "Barrierefreie-Informationstechnik-Verordnung (BITV 2.0)",
+  "description": "Verordnung zur Schaffung barrierefreier Informationstechnik nach dem Behindertengleichstellungsgesetz: alle Paragrafen (§§ 1–10 einschließlich 2a) und Anlage 2 (Deutsche Gebärdensprache, Leichte Sprache) mit ihrem Text; Anlage 1 ist weggefallen. Konsolidierte Fassung von gesetze-im-internet.de. Die in Bezug genommenen harmonisierten Normen (EN 301 549) sind nicht enthalten.",
+  "language": "de",
+  "source": {
+    "publisher": "Bundesministerium der Justiz und für Verbraucherschutz und Bundesamt für Justiz (gesetze-im-internet.de)",
+    "url": "https://www.gesetze-im-internet.de/bitv_2_0/",
+    "edition": "BGBl. I 2011, 1843; zuletzt geändert durch Art. 1 V v. 24.10.2023 I Nr. 286",
+    "publishedAt": "2011-09-12",
+    "licence": "Amtliches Werk nach § 5 Abs. 1 UrhG (Verordnung), kein urheberrechtlicher Schutz",
+    "attribution": "Barrierefreie-Informationstechnik-Verordnung vom 12. September 2011 (BGBl. I S. 1843), zuletzt geändert durch Artikel 1 der Verordnung vom 24. Oktober 2023 (BGBl. 2023 I Nr. 286). Quelle: gesetze-im-internet.de, ein Angebot des Bundesministeriums der Justiz und für Verbraucherschutz und des Bundesamts für Justiz. Nichtamtliche konsolidierte Fassung; maßgeblich ist allein die im Bundesgesetzblatt verkündete Fassung. Layout nach OSCAL/Markdown umgewandelt durch SpecHub.",
+    "textRestricted": false
+  }
+}
