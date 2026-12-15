@@ -1,0 +1,15 @@
+{
+  "key": "NISTCSF2",
+  "title": "NIST Cybersecurity Framework (CSF) 2.0",
+  "description": "NIST Cybersecurity Framework 2.0 (NIST CSWP 29) core: 6 functions, 22 categories and 106 subcategories with their implementation examples, from the NIST Cybersecurity and Privacy Reference Tool (CPRT).",
+  "language": "en",
+  "source": {
+    "publisher": "National Institute of Standards and Technology (NIST), U.S. Department of Commerce",
+    "url": "https://doi.org/10.6028/NIST.CSWP.29",
+    "edition": "CSF 2.0 (NIST CSWP 29), CPRT CSF_2_0_0",
+    "publishedAt": "2024-02-26",
+    "licence": "Public domain in the United States: work of the U.S. Government (17 U.S.C. § 105)",
+    "attribution": "The NIST Cybersecurity Framework (CSF) 2.0, NIST CSWP 29, National Institute of Standards and Technology, U.S. Department of Commerce, https://doi.org/10.6028/NIST.CSWP.29; data from the NIST Cybersecurity and Privacy Reference Tool (CPRT).",
+    "textRestricted": false
+  }
+}
