@@ -17,6 +17,9 @@ export const DOMAIN_EVENT_TYPES = [
   'decision.accepted',
   'decision.rejected',
   'task.status_changed',
+  // Phase 7 (REQ-2.8): a catalog update source published a new edition; one event per
+  // project subscribed to the catalog, written by `checkCatalogUpdate`.
+  'catalog.update_available',
 ] as const;
 export type DomainEventType = (typeof DOMAIN_EVENT_TYPES)[number];
 

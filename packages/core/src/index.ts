@@ -36,6 +36,7 @@ export * from './catalog-model.ts';
 export * from './services/workspace.ts';
 export * from './services/catalogs.ts';
 export * from './services/catalog-comments.ts';
+export * from './services/catalog-oscal.ts';
 export * from './integrations/events.ts';
 export * from './integrations/adapter.ts';
 export * from './integrations/outbox.ts';

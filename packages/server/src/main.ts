@@ -6,7 +6,9 @@ import {
   ensureDefaultWorkspace,
   loadConfig,
   migrateToLatest,
+  startCatalogUpdateWorker,
   startOutboxWorker,
+  type CatalogUpdateWorker,
   type OutboxWorker,
 } from '@spechub/core';
 import { buildApp } from './app.ts';
@@ -85,6 +87,14 @@ async function main(): Promise<void> {
       log: (level, msg, extra) => app.log[level](extra ?? {}, msg),
     });
   }
+  // Catalog update sources (REQ-2.8): due sources are checked daily/weekly, drafts only.
+  let catalogUpdates: CatalogUpdateWorker | null = null;
+  if (config.CATALOG_UPDATE_INTERVAL_MS > 0) {
+    catalogUpdates = startCatalogUpdateWorker(db, {
+      intervalMs: config.CATALOG_UPDATE_INTERVAL_MS,
+      log: (level, msg, extra) => app.log[level](extra ?? {}, msg),
+    });
+  }
 
   let closing = false;
   const shutdown = async (signal: string) => {
@@ -96,6 +106,7 @@ async function main(): Promise<void> {
     try {
       await app.close();
       await worker?.stop();
+      await catalogUpdates?.stop();
       await db.destroy();
       process.exit(0);
     } catch (err) {

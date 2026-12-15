@@ -1,5 +1,21 @@
 import {
   addCatalogComment,
+  catalogUpdateSourceSchema,
+  checkCatalogUpdate,
+  exportCatalog,
+  importCatalog,
+  importCatalogSchema,
+  installCatalogTemplate,
+  installCatalogTemplateSchema,
+  listCatalogTemplates,
+  previewCatalogImport,
+  previewCatalogImportSchema,
+  removeCatalogUpdateSource,
+  setCatalogUpdateSource,
+  type CatalogImportPreview,
+  type CatalogTemplateView,
+  type CatalogUpdateCheck,
+  type CatalogUpdateSourceView,
   agentCatalogScopeSchema,
   approveCatalogRevision,
   catalogCommentInputSchema,
@@ -48,7 +64,7 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { auditEntryView, pageOf } from './responses.ts';
+import { auditEntryView, noContent, pageOf } from './responses.ts';
 import { ifMatch } from './routes.ts';
 
 /** Compliance catalogs at workspace level (SPEC-2, docs/contracts/phase7.md, milestone 1). */
@@ -180,16 +196,58 @@ export const catalogSummary = o({
   updatedAt: ts,
 });
 
+export const catalogUpdateSourceView = o({
+  kind: z.literal('url'),
+  url: z.string(),
+  format: z.literal('oscal-json'),
+  interval: z.enum(['daily', 'weekly']),
+  lastCheckedAt: nts,
+  lastStatus: z
+    .string()
+    .nullable()
+    .describe('unchanged, unchanged content, draft revision N created, pending: …, error: …'),
+});
+
 export const catalogView = catalogSummary.extend({
-  updateSource: o({
-    kind: z.literal('url'),
-    url: z.string(),
-    format: z.literal('oscal-json'),
-    interval: z.enum(['daily', 'weekly']),
-    lastCheckedAt: nts,
-    lastStatus: z.string().nullable(),
-  }).nullable(),
+  updateSource: catalogUpdateSourceView.nullable(),
   revisions: z.array(catalogRevisionSummary),
+});
+
+const diffSummary = o({
+  added: z.number().int(),
+  removed: z.number().int(),
+  changed: z.number().int(),
+  renamed: z.number().int(),
+});
+
+export const catalogUpdateCheck = o({
+  catalog: z.string(),
+  changed: z.boolean().describe('A new draft revision was created'),
+  revision: z.number().int().optional().describe('The created draft revision'),
+  status: z.string(),
+  summary: diffSummary.optional().describe('Diff against the latest approved revision'),
+});
+
+export const catalogImportPreview = o({
+  title: z.string(),
+  version: z.string(),
+  oscalVersion: z.string(),
+  published: z.string().nullable(),
+  counts,
+  suggestedKey: z.string().describe('Free key derived from the title'),
+  catalog: z.string().describe('Key the import would use'),
+  exists: z.boolean().describe('true: the import adds a draft revision to this catalog'),
+  sha256: z.string(),
+});
+
+export const catalogTemplateView = o({
+  key: z.string(),
+  title: z.string(),
+  description: z.string(),
+  language: z.string(),
+  source: catalogSource,
+  notice: z.string().describe('NOTICE.md of the template (source, licence, attribution)'),
+  installed: z.boolean().describe('A catalog with the template key exists'),
 });
 
 const controlFields = o({
@@ -315,6 +373,10 @@ const checks: true[] = [
   true as Same<typeof workspaceSettingsView, WorkspaceSettingsView>,
   true as Same<typeof workspaceRoleView, WorkspaceRoleView>,
   true as Same<typeof agentCatalogScopeChange, AgentCatalogScopeChange>,
+  true as Same<typeof catalogUpdateSourceView, CatalogUpdateSourceView>,
+  true as Same<typeof catalogUpdateCheck, CatalogUpdateCheck>,
+  true as Same<typeof catalogImportPreview, CatalogImportPreview>,
+  true as Same<typeof catalogTemplateView, CatalogTemplateView>,
 ];
 void checks;
 
@@ -337,6 +399,8 @@ const etag = (reply: FastifyReply, version: number) => reply.header('ETag', `"${
 const toRef = (v: string): CatalogRevisionSelector =>
   v === 'approved' || v === 'latest' ? v : Number(v);
 const bodyLimit = 32 * 1024 * 1024;
+// OSCAL documents up to 64 MiB (contract phase 7) plus JSON envelope.
+const importBodyLimit = 65 * 1024 * 1024;
 
 export function registerCatalogRoutes(
   app: FastifyInstance,
@@ -495,6 +559,115 @@ export function registerCatalogRoutes(
     async (req) => page(await getCatalogHistory(ctx(req), req.params.catalog)),
   );
 
+  // OSCAL import, templates (REQ-2.7, REQ-2.9)
+  r.post(
+    '/api/v1/catalogs/import',
+    {
+      bodyLimit: importBodyLimit,
+      schema: {
+        tags,
+        summary:
+          'Import an OSCAL catalog (JSON, oscal-version 1.0–1.2.x, compliance manager): into an existing catalog as a new draft, or a new catalog (source edition/date from the OSCAL metadata). Returns the draft without content.',
+        body: importCatalogSchema,
+        response: { 201: catalogRevisionView },
+      },
+    },
+    async (req, reply) => {
+      const v = await importCatalog(ctx(req), req.body);
+      etag(reply, v.version);
+      return reply.code(201).send(v);
+    },
+  );
+  r.post(
+    '/api/v1/catalogs/import/preview',
+    {
+      bodyLimit: importBodyLimit,
+      schema: {
+        tags,
+        summary:
+          'Check an OSCAL catalog without importing it: title, version, counts, suggested key (compliance manager)',
+        body: previewCatalogImportSchema,
+        response: { 200: catalogImportPreview },
+      },
+    },
+    async (req) => previewCatalogImport(ctx(req), req.body),
+  );
+  r.get(
+    '/api/v1/catalogs/templates',
+    {
+      schema: {
+        tags,
+        summary:
+          'Catalog templates shipped with SpecHub (EU AI Act, BSI Grundschutz++, NIST SP 800-53) with source and licence notice',
+        response: { 200: pageOf(catalogTemplateView) },
+      },
+    },
+    async (req) => page(await listCatalogTemplates(ctx(req))),
+  );
+  r.post(
+    '/api/v1/catalogs/templates/:template/install',
+    {
+      schema: {
+        tags,
+        summary:
+          'Install a template (compliance manager): creates the catalog with source and licence and a draft revision 1 to review and approve',
+        params: z.object({ template: z.string().min(1).max(64) }),
+        body: installCatalogTemplateSchema.optional(),
+        response: { 201: catalogRevisionView },
+      },
+    },
+    async (req, reply) => {
+      const v = await installCatalogTemplate(ctx(req), req.params.template, req.body ?? {});
+      etag(reply, v.version);
+      return reply.code(201).send(v);
+    },
+  );
+
+  // Update source (REQ-2.8)
+  r.put(
+    `${C}/update-source`,
+    {
+      schema: {
+        tags,
+        summary:
+          'Link the catalog to an OSCAL update source (compliance manager); checked daily or weekly, changes arrive as a draft revision, never approved automatically',
+        params: catalogParams,
+        body: catalogUpdateSourceSchema,
+        response: { 200: catalogUpdateSourceView },
+      },
+    },
+    async (req) => setCatalogUpdateSource(ctx(req), req.params.catalog, req.body),
+  );
+  r.delete(
+    `${C}/update-source`,
+    {
+      schema: {
+        tags,
+        summary: 'Remove the update source of the catalog (compliance manager)',
+        params: catalogParams,
+        response: { 204: noContent },
+      },
+    },
+    async (req, reply) => {
+      await removeCatalogUpdateSource(ctx(req), req.params.catalog);
+      return reply.code(204).send(null);
+    },
+  );
+  r.post(
+    `${C}/update-source/check`,
+    {
+      schema: {
+        tags,
+        summary:
+          'Check the update source now (compliance manager): a changed edition creates one draft revision with the diff (GET …/diff), at most one open update draft',
+        params: catalogParams,
+        body: emptyBody,
+        response: { 200: catalogUpdateCheck },
+      },
+    },
+    async (req) => checkCatalogUpdate(ctx(req), req.params.catalog),
+  );
+
   // Revisions
   r.get(
     `${C}/revisions`,
@@ -646,6 +819,48 @@ export function registerCatalogRoutes(
       },
     },
     async (req) => diffCatalogRevisions(ctx(req), req.params.catalog, req.query.from, req.query.to),
+  );
+  r.get(
+    `${R}/export`,
+    {
+      schema: {
+        tags,
+        summary:
+          'Export a revision (approved, latest or a number) as OSCAL catalog JSON (oscal-version 1.2.3) or Markdown, with source and licence attribution. asTemplate=true refuses licensed text of text-restricted catalogs.',
+        params: revisionRefParams,
+        querystring: z.object({
+          format: z.enum(['oscal', 'markdown']).optional().describe('oscal (default) or markdown'),
+          asTemplate: boolQuery.optional(),
+        }),
+        produces: ['application/json', 'text/markdown'],
+        response: {
+          200: {
+            description: 'OSCAL catalog (application/json) or Markdown (text/markdown) as a file',
+            content: {
+              'application/json': {
+                schema: o({ catalog: o({}) }).describe('OSCAL 1.2.3 catalog'),
+              },
+              'text/markdown': { schema: z.string() },
+            },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const out = await exportCatalog(
+        ctx(req),
+        req.params.catalog,
+        toRef(req.params.n),
+        req.query.format ?? 'oscal',
+        { asTemplate: req.query.asTemplate ?? false },
+      );
+      const safe = out.filename.replace(/[^A-Za-z0-9._-]/g, '_');
+      return reply
+        .type(out.contentType)
+        .header('Content-Disposition', `attachment; filename="${safe}"`)
+        .serializer((body: unknown) => body as string)
+        .send(out.body);
+    },
   );
   r.get(
     `${C}/controls/:control`,

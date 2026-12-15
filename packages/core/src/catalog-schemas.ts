@@ -321,3 +321,70 @@ export const grantCatalogMandateSchema = z
     message: 'Give exactly one of expiresInDays or expiresAt (an expiry is mandatory).',
     path: ['expiresInDays'],
   });
+
+/** Source fields given with an import; missing ones come from the OSCAL metadata. */
+export const catalogSourcePatchSchema = z.strictObject({
+  publisher: z.string().trim().max(2000).optional(),
+  url: z
+    .url({ protocol: /^https?$/ })
+    .max(2000)
+    .nullable()
+    .optional(),
+  edition: z.string().trim().max(200).optional(),
+  publishedAt: z.string().trim().max(40).nullable().optional(),
+  licence: z.string().trim().max(500).optional(),
+  attribution: z.string().trim().max(5000).optional(),
+  textRestricted: z.boolean().optional(),
+});
+
+const oscalInput = z
+  .unknown()
+  .refine((v) => v !== undefined && v !== null, 'Required')
+  .describe('OSCAL catalog document (JSON object, or JSON text)');
+
+/** OSCAL catalog import (REQ-2.7): into an existing catalog (new draft) or a new catalog. */
+export const importCatalogSchema = z.strictObject({
+  catalog: catalogKeySchema
+    .optional()
+    .describe(
+      'Catalog key: an existing catalog gets a new draft revision, otherwise the catalog is created with this key. Absent: a free key derived from the OSCAL title.',
+    ),
+  oscal: oscalInput,
+  title: z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .optional()
+    .describe('Title of a new catalog; default: the OSCAL metadata title'),
+  description: z.string().max(20000).optional(),
+  source: catalogSourcePatchSchema
+    .optional()
+    .describe(
+      'Source and licence of a new catalog (edition and publishedAt default to the OSCAL metadata)',
+    ),
+  note: z.string().trim().max(5000).optional().describe('Note on the created draft revision'),
+});
+
+/** Preview of an import (counts, suggested key) without writing anything. */
+export const previewCatalogImportSchema = z.strictObject({
+  catalog: catalogKeySchema.optional(),
+  oscal: oscalInput,
+});
+
+export const installCatalogTemplateSchema = z.strictObject({
+  catalog: catalogKeySchema
+    .optional()
+    .describe('Key of the new catalog; default: the template key'),
+});
+
+/** Update source of a catalog (REQ-2.8). */
+export const catalogUpdateSourceSchema = z.strictObject({
+  kind: z.literal('url').default('url'),
+  url: z
+    .url({ protocol: /^https?$/ })
+    .max(2000)
+    .describe('OSCAL catalog JSON; https (http only where private targets are allowed)'),
+  format: z.literal('oscal-json').default('oscal-json'),
+  interval: z.enum(['daily', 'weekly']).default('weekly'),
+});
