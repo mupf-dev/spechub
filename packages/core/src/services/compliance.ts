@@ -1410,7 +1410,10 @@ async function approverRoles(
 }
 
 /** Whether approver roles satisfy the project's `deviationApproval` setting (ADR-23). */
-export function qualifiesForDeviationApproval(project: ProjectRow, roles: DeviationApproverRole[]): boolean {
+export function qualifiesForDeviationApproval(
+  project: ProjectRow,
+  roles: DeviationApproverRole[],
+): boolean {
   if (roles.includes('owner')) return true;
   switch (project.deviation_approval) {
     case 'maintainer':

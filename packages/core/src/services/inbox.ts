@@ -627,7 +627,8 @@ async function deviations(ctx: ServiceContext, me: HumanActor, ps: Visible[], cm
         catalog: r.catalog_key,
         key: r.control_id,
         title: r.justification,
-        since: reason === 'deviation_approval_needed' ? iso(r.updated_at) : `${deadline}T00:00:00.000Z`,
+        since:
+          reason === 'deviation_approval_needed' ? iso(r.updated_at) : `${deadline}T00:00:00.000Z`,
         facts: { by: r.updated_by_label, deadline },
         target: { control: r.control_id },
       }),

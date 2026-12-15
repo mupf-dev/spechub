@@ -107,14 +107,14 @@ describe('spec revisions in review', () => {
     const own = async () =>
       (await inbox(t.maintainer, 'spec_review')).filter((i) => i.key === 'SPEC-3 r1');
     expect(await own()).toEqual([]);
-    let p = await getProject(ctx(t.admin), t.key);
-    p = await updateProject(ctx(t.admin), t.key, { approvalMode: 'solo' }, p.version);
+    const p = await getProject(ctx(t.admin), t.key);
+    const solo = await updateProject(ctx(t.admin), t.key, { approvalMode: 'solo' }, p.version);
     expect(await own()).toHaveLength(1);
-    p = await updateProject(
+    await updateProject(
       ctx(t.admin),
       t.key,
       { approvalMode: 'team', authorMayApprove: true },
-      p.version,
+      solo.version,
     );
     expect(await own()).toHaveLength(1);
   });
@@ -180,9 +180,7 @@ describe('decisions, tasks, questions', () => {
     expect(INBOX_KIND_LIMIT).toBe(50);
 
     // The contributor: no decisions to decide, only the task they created, no own questions.
-    expect(keys(await inbox(t.contributor))).toEqual([
-      ['task_review', 'TASK-1', 'task_in_review'],
-    ]);
+    expect(keys(await inbox(t.contributor))).toEqual([['task_review', 'TASK-1', 'task_in_review']]);
     // Readers act on nothing.
     expect(await inbox(t.reader)).toEqual([]);
     expect((await countMyInbox(ctx(t.reader))).byProject[t.key]).toBeUndefined();
@@ -307,16 +305,14 @@ describe('compliance', () => {
     });
     const devOf = async (who: HumanActor) =>
       keys((await inbox(who, 'deviation')).filter((i) => i.catalog === K));
-    expect(await devOf(t.maintainer2)).toEqual([
-      ['deviation', 'C.2', 'deviation_approval_needed'],
-    ]);
+    expect(await devOf(t.maintainer2)).toEqual([['deviation', 'C.2', 'deviation_approval_needed']]);
     expect(await devOf(t.maintainer)).toEqual([]);
     expect(await devOf(t.contributor)).toEqual([]);
     expect(await devOf(cm)).toEqual([]);
     // deviationApproval = compliance_manager: a member compliance manager approves instead.
     await setMember(ctx(t.admin), t.key, cm.userId, 'reader');
-    let p = await getProject(ctx(t.admin), t.key);
-    p = await updateProject(
+    const p = await getProject(ctx(t.admin), t.key);
+    await updateProject(
       ctx(t.admin),
       t.key,
       { deviationApproval: 'compliance_manager' },
