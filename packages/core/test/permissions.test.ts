@@ -210,4 +210,22 @@ describe('permission matrix (ADR-8)', () => {
       expect.objectContaining({ code: 'FORBIDDEN', hint: expect.stringContaining('contributor') }),
     );
   });
+
+  it('refusals carry the permission for the security event authz.denied (REQ-1.37)', () => {
+    const refused = (fn: () => void) => {
+      try {
+        fn();
+      } catch (e) {
+        return e as { code: string; permission?: string };
+      }
+      throw new Error('not refused');
+    };
+    expect(refused(() => assertCan(human, 'spec.approve', { role: 'reader' }))).toMatchObject({
+      code: 'FORBIDDEN',
+      permission: 'spec.approve',
+    });
+    expect(
+      refused(() => assertCan(agent, 'spec.approve', { agentScope: 'propose' })),
+    ).toMatchObject({ code: 'HUMAN_APPROVAL_REQUIRED', permission: 'spec.approve' });
+  });
 });

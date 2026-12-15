@@ -220,6 +220,18 @@ describe('HTTP endpoint and auth', () => {
     }
     // Human session cookies are not accepted.
     expect((await rpc({ cookie: 'spechub_session=abc' })).status).toBe(401);
+    // Security event (REQ-1.37) per presented invalid token, never the token itself.
+    const failed = logs
+      .map((l) => JSON.parse(l) as Record<string, unknown>)
+      .filter((l) => l.event === 'auth.failed');
+    expect(failed).toHaveLength(2);
+    expect(failed[0]).toMatchObject({
+      level: 'warn',
+      method: 'agent_token',
+      accountId: null,
+      reason: 'invalid_token',
+    });
+    expect(logs.join('\n')).not.toContain('sh_aaaaaaaa_xxxx');
   });
 
   it('the SDK client fails with HTTP 401 without or with a bad token', async () => {
@@ -312,6 +324,16 @@ describe('tools', () => {
     expect(e.hint).toMatch(/propose/);
     await fails(c, 'propose_decision', { project: key, title: 'x' }, 'SCOPE_INSUFFICIENT');
     await c.close();
+    // Security event authz.denied (REQ-1.37) with the agent, the permission and the tool.
+    const denied = logs
+      .map((l) => JSON.parse(l) as Record<string, unknown>)
+      .filter((l) => l.event === 'authz.denied');
+    expect(denied.at(-1)).toMatchObject({
+      actor: { kind: 'agent' },
+      permission: 'decision.propose',
+      object: 'tool:propose_decision',
+      code: 'SCOPE_INSUFFICIENT',
+    });
   });
 
   it('happy path over every tool with a propose token', async () => {

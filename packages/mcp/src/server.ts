@@ -38,6 +38,9 @@ export function hostnameOf(host: string | undefined): string | null {
   }
 }
 
+/** Error codes that mean an authorization was refused (security event `authz.denied`). */
+const DENIED = new Set(['FORBIDDEN', 'SCOPE_INSUFFICIENT', 'HUMAN_APPROVAL_REQUIRED']);
+
 const BEARER = /^Bearer\s+(\S+)\s*$/i;
 const REALM = 'Bearer realm="spechub"';
 const INVALID_TOKEN_HINT =
@@ -75,13 +78,25 @@ export function createMcpHttpServer(opts: McpHttpOptions): Server & { closeMcp()
       return buildMcpServer(
         opts.db,
         actor,
-        (e) =>
+        (e) => {
           log(e.ok ? 'info' : 'warn', 'tool call', {
             ...e,
             agentId: actor.agentId,
             tokenId: actor.tokenId,
             requestId,
-          }),
+          });
+          // Security event (REQ-1.37): a refused tool call.
+          if (e.code && DENIED.has(e.code)) {
+            log('warn', 'authz.denied', {
+              event: 'authz.denied',
+              actor: { kind: 'agent', id: actor.agentId, tokenId: actor.tokenId },
+              permission: e.permission ?? null,
+              object: `tool:${e.tool}`,
+              code: e.code,
+              requestId,
+            });
+          }
+        },
         requestId,
       );
     },
@@ -125,6 +140,17 @@ export function createMcpHttpServer(opts: McpHttpOptions): Server & { closeMcp()
     const m = BEARER.exec(req.headers.authorization ?? '');
     const actor = m ? await resolveAgentToken(opts.db, m[1]!) : null;
     if (!actor) {
+      // Security event (REQ-1.37) for a presented but invalid token; never the token itself.
+      if (m) {
+        log('warn', 'auth.failed', {
+          event: 'auth.failed',
+          method: 'agent_token',
+          accountId: null,
+          reason: 'invalid_token',
+          clientIp: req.socket.remoteAddress ?? null,
+          requestId,
+        });
+      }
       return problem(
         res,
         401,

@@ -38,6 +38,7 @@ export function withChatDecisionHint(e: unknown, project: ProjectRow): unknown {
   return new DomainError(e.code, e.message, {
     hint: e.hint ? `${e.hint} ${extra}` : extra,
     details: e.details,
+    permission: e.permission,
   });
 }
 
