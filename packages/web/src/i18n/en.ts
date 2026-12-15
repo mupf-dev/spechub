@@ -1287,6 +1287,42 @@ export const en: Catalogue = {
     'The update check created this draft with the full content of the source.',
   'catalogUpdate.neverAuto': 'Please review the changes; only humans approve.',
   'catalogUpdate.available': 'A new edition of the source is available as draft r{n}.',
+  // Working agreement and default reviewers (REQ-1.32)
+  'project.tab.agreement': 'Working agreement',
+  'shortcuts.tabAgreement': 'Working agreement tab',
+  'agreement.intro':
+    'How agents and humans work with SpecHub in this project. Agents receive the text via MCP (get_working_agreement) and in the context bundle; they cannot change it and suggest changes with a question.',
+  'agreement.introWorkspace':
+    'Applies to every project without its own working agreement. Agents receive it via MCP and in the context bundle.',
+  'agreement.workspaceTitle': 'Working agreement (default)',
+  'agreement.source.project': 'Project’s own agreement',
+  'agreement.source.workspace': 'Workspace default',
+  'agreement.source.none': 'No working agreement set',
+  'agreement.versionBy': 'Version {n} by {who}, {when}',
+  'agreement.none': 'No working agreement set yet.',
+  'agreement.edit': 'Edit',
+  'agreement.createOwn': 'Create own agreement',
+  'agreement.adminOnly': 'Only workspace admins change the default.',
+  'agreement.maintainerOnly': 'Project maintainers and admins change the working agreement.',
+  'agreement.saved': 'Version {n} saved.',
+  'agreement.text': 'Working agreement (Markdown)',
+  'agreement.note': 'Change note',
+  'agreement.notePlaceholder': 'What changed and why?',
+  'agreement.conflict': 'The working agreement was changed in the meantime.',
+  'agreement.save': 'Save new version',
+  'agreement.reset': 'Reset to workspace default',
+  'agreement.confirmReset':
+    'Remove the project’s own agreement? The workspace default applies again; the versions are kept.',
+  'agreement.history': 'Versions',
+  'agreement.historyEmpty': 'No versions yet.',
+  'agreement.resetEntry': 'reset to the default',
+  'settings.defaultReviewers': 'Default reviewers',
+  'settings.defaultReviewersHelp':
+    'Requested automatically when someone – including an agent – requests a review without reviewers. Members with role contributor or higher only.',
+  'settings.defaultReviewersNone': 'No eligible members.',
+  'settings.defaultReviewersStale':
+    '{n} default reviewers are no longer eligible members and are skipped.',
+  'settings.defaultReviewersPrune': 'Remove',
   // Phase 7 milestone 2: project compliance (separate block, see compliance.en.ts).
   ...complianceEn,
 };

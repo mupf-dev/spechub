@@ -84,6 +84,8 @@ import type {
   TaskTraceView,
   TaskUpdate,
   TaskView,
+  WorkingAgreementVersionView,
+  WorkingAgreementView,
 } from './types';
 
 /** Error carrying the RFC 9457 problem document returned by the server. */
@@ -158,6 +160,8 @@ const S = (key: string, spec: string) => `${P(key)}/specs/${enc(spec)}`;
 const D = (key: string, adr: string) => `${P(key)}/decisions/${enc(adr)}`;
 const PL = (key: string, plan: string) => `${P(key)}/plans/${enc(plan)}`;
 const TK = (key: string, task: string) => `${P(key)}/tasks/${enc(task)}`;
+const WA = (key: string | null) =>
+  key === null ? '/api/v1/workspace/working-agreement' : `${P(key)}/working-agreement`;
 const AG = (id: string) => `/api/v1/agents/${enc(id)}`;
 const CAT = (catalog: string) => `/api/v1/catalogs/${enc(catalog)}`;
 const CREV = (catalog: string, n: number | 'approved' | 'latest') =>
@@ -237,10 +241,21 @@ export const api = {
         | 'chatDecisions'
         | 'deviationApproval'
         | 'deviationReminderDays'
+        | 'defaultReviewers'
       >
     >,
     version: number,
   ) => request<ProjectView>(P(key), { method: 'PATCH', body: input, ifMatch: version }),
+
+  // Working agreement (REQ-1.32): key null = workspace default
+  workingAgreement: (key: string | null) => request<WorkingAgreementView>(WA(key)),
+  saveWorkingAgreement: (
+    key: string | null,
+    input: { text: string; note: string },
+    version: number,
+  ) => request<WorkingAgreementView>(WA(key), { method: 'PUT', body: input, ifMatch: version }),
+  workingAgreementHistory: (key: string | null) =>
+    request<Page<WorkingAgreementVersionView>>(`${WA(key)}/history`).then((p) => p.items),
   members: (key: string) => request<Page<MemberView>>(`${P(key)}/members`),
 
   // Chat decisions and mandates (REQ-1.29, ADR-21)

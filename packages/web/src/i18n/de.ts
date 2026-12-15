@@ -1304,6 +1304,42 @@ export const de = {
     'Die Aktualisierungsprüfung hat diesen Entwurf mit dem vollständigen Inhalt der Quelle angelegt.',
   'catalogUpdate.neverAuto': 'Bitte Änderungen prüfen; freigegeben wird nur von Menschen.',
   'catalogUpdate.available': 'Neue Ausgabe der Quelle als Entwurf r{n} verfügbar.',
+  // Working agreement „Arbeitsweise“ and default reviewers (REQ-1.32)
+  'project.tab.agreement': 'Arbeitsweise',
+  'shortcuts.tabAgreement': 'Tab Arbeitsweise',
+  'agreement.intro':
+    'So arbeiten Agenten und Menschen in diesem Projekt mit SpecHub. Agenten erhalten den Text über MCP (get_working_agreement) und im Kontextpaket; ändern können sie ihn nicht, Vorschläge machen sie per Frage.',
+  'agreement.introWorkspace':
+    'Gilt für alle Projekte ohne eigene Arbeitsweise. Agenten erhalten ihn über MCP und im Kontextpaket.',
+  'agreement.workspaceTitle': 'Arbeitsweise (Standard)',
+  'agreement.source.project': 'Eigene Arbeitsweise des Projekts',
+  'agreement.source.workspace': 'Standard des Arbeitsbereichs',
+  'agreement.source.none': 'Keine Arbeitsweise festgelegt',
+  'agreement.versionBy': 'Version {n} von {who}, {when}',
+  'agreement.none': 'Noch keine Arbeitsweise festgelegt.',
+  'agreement.edit': 'Bearbeiten',
+  'agreement.createOwn': 'Eigene Arbeitsweise anlegen',
+  'agreement.adminOnly': 'Nur Admins des Arbeitsbereichs ändern den Standard.',
+  'agreement.maintainerOnly': 'Maintainer und Admins des Projekts ändern die Arbeitsweise.',
+  'agreement.saved': 'Version {n} gespeichert.',
+  'agreement.text': 'Arbeitsweise (Markdown)',
+  'agreement.note': 'Notiz zur Änderung',
+  'agreement.notePlaceholder': 'Was wurde geändert und warum?',
+  'agreement.conflict': 'Die Arbeitsweise wurde inzwischen geändert.',
+  'agreement.save': 'Neue Version speichern',
+  'agreement.reset': 'Auf Standard zurücksetzen',
+  'agreement.confirmReset':
+    'Eigene Arbeitsweise entfernen? Danach gilt wieder der Standard des Arbeitsbereichs; die Versionen bleiben erhalten.',
+  'agreement.history': 'Versionen',
+  'agreement.historyEmpty': 'Noch keine Versionen.',
+  'agreement.resetEntry': 'auf Standard zurückgesetzt',
+  'settings.defaultReviewers': 'Standard-Prüfer',
+  'settings.defaultReviewersHelp':
+    'Werden automatisch angefragt, wenn jemand – auch ein Agent – eine Prüfung ohne Prüfer anfordert. Nur Mitglieder ab Rolle Contributor.',
+  'settings.defaultReviewersNone': 'Keine geeigneten Mitglieder.',
+  'settings.defaultReviewersStale':
+    '{n} Standard-Prüfer sind keine geeigneten Mitglieder mehr und werden übersprungen.',
+  'settings.defaultReviewersPrune': 'Entfernen',
   // Phase 7 milestone 2: project compliance (separate block, see compliance.de.ts).
   ...complianceDe,
 } satisfies Record<string, string>;

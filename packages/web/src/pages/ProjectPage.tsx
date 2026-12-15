@@ -12,10 +12,12 @@ import {
 import { ErrorBox, Loading, roleLabel, StatusBadge } from '../components/common';
 import { Crumbs, PageTitle } from '../components/page';
 import { useShortcuts } from '../components/shortcuts';
+import { WorkingAgreementPanel } from '../components/WorkingAgreement';
 import { t } from '../i18n';
 import { useProjectAdmin } from '../lib/project-admin';
 import { chatModeOf, delegationAllowed, effectiveChatMode } from '../lib/chat';
 import { deviationSettings } from '../lib/compliance';
+import { reviewerCandidates, staleReviewers, toggleReviewer } from '../lib/working-agreement';
 import type { DeviationApproval } from '../api/compliance-types';
 import { ComplianceTab } from './compliance/ComplianceTab';
 import { DecisionsTab } from './DecisionsTab';
@@ -25,12 +27,21 @@ import { ProjectAgentsTab } from './ProjectAgentsTab';
 import { ProjectWebhooksTab } from './ProjectWebhooksTab';
 
 type Tab =
-  'specs' | 'plans' | 'decisions' | 'compliance' | 'members' | 'agents' | 'settings' | 'webhooks';
+  | 'specs'
+  | 'plans'
+  | 'decisions'
+  | 'compliance'
+  | 'agreement'
+  | 'members'
+  | 'agents'
+  | 'settings'
+  | 'webhooks';
 const TABS: Tab[] = [
   'specs',
   'plans',
   'decisions',
   'compliance',
+  'agreement',
   'members',
   'agents',
   'settings',
@@ -56,6 +67,7 @@ export function ProjectPage() {
       { keys: 'g l', label: 'shortcuts.tabPlans', run: () => selectTab('plans') },
       { keys: 'g d', label: 'shortcuts.tabDecisions', run: () => selectTab('decisions') },
       { keys: 'g c', label: 'shortcuts.tabCompliance', run: () => selectTab('compliance') },
+      { keys: 'g v', label: 'shortcuts.tabAgreement', run: () => selectTab('agreement') },
       { keys: 'g m', label: 'shortcuts.tabMembers', run: () => selectTab('members') },
       { keys: 'g a', label: 'shortcuts.tabAgents', run: () => selectTab('agents') },
       { keys: 'g e', label: 'shortcuts.tabSettings', run: () => selectTab('settings') },
@@ -121,6 +133,7 @@ export function ProjectPage() {
           {tab === 'plans' && <PlansTab project={p} />}
           {tab === 'decisions' && <DecisionsTab project={p} />}
           {tab === 'compliance' && <ComplianceTab project={p} />}
+          {tab === 'agreement' && <WorkingAgreementPanel project={p.key} />}
           {tab === 'members' && <MembersTab project={p} />}
           {tab === 'agents' && <ProjectAgentsTab project={p} />}
           {tab === 'settings' && <SettingsTab project={p} />}
@@ -472,6 +485,13 @@ function SettingsTab({ project }: { project: ProjectView }) {
     deviationSettings(project).approval,
   );
   const [reminderDays, setReminderDays] = useState(deviationSettings(project).reminderDays);
+  const [reviewers, setReviewers] = useState<string[]>(project.defaultReviewers ?? []);
+  const members = useQuery({
+    queryKey: ['members', project.key],
+    queryFn: () => api.members(project.key),
+    enabled: project.defaultReviewers !== undefined,
+  });
+  const staleIds = members.data ? staleReviewers(reviewers, members.data.items) : [];
   const [saved, setSaved] = useState(false);
   const save = useMutation({
     mutationFn: () =>
@@ -489,6 +509,7 @@ function SettingsTab({ project }: { project: ProjectView }) {
             deviationApproval: devApproval,
             deviationReminderDays: reminderDays,
           }),
+          ...(project.defaultReviewers !== undefined && { defaultReviewers: reviewers }),
         },
         project.version,
       ),
@@ -512,6 +533,7 @@ function SettingsTab({ project }: { project: ProjectView }) {
     setChat(chatModeOf(fresh));
     setDevApproval(deviationSettings(fresh).approval);
     setReminderDays(deviationSettings(fresh).reminderDays);
+    setReviewers(fresh.defaultReviewers ?? []);
     save.reset();
   };
 
@@ -606,6 +628,42 @@ function SettingsTab({ project }: { project: ProjectView }) {
             </p>
           )}
         </fieldset>
+        {project.defaultReviewers !== undefined && (
+          <fieldset className="default-reviewers">
+            <legend>{t('settings.defaultReviewers')}</legend>
+            <p className="muted small">{t('settings.defaultReviewersHelp')}</p>
+            <ErrorBox error={members.error} />
+            {members.data &&
+              (reviewerCandidates(members.data.items).length === 0 ? (
+                <p className="muted small">{t('settings.defaultReviewersNone')}</p>
+              ) : (
+                reviewerCandidates(members.data.items).map((m) => (
+                  <label key={m.userId} className="inline">
+                    <input
+                      type="checkbox"
+                      checked={reviewers.includes(m.userId)}
+                      onChange={(e) =>
+                        setReviewers(toggleReviewer(reviewers, m.userId, e.target.checked))
+                      }
+                    />
+                    {m.displayName} ({roleLabel(m.role)})
+                  </label>
+                ))
+              ))}
+            {staleIds.length > 0 && (
+              <p className="muted small">
+                {t('settings.defaultReviewersStale', { n: staleIds.length })}{' '}
+                <button
+                  type="button"
+                  className="ghost small"
+                  onClick={() => setReviewers(reviewers.filter((id) => !staleIds.includes(id)))}
+                >
+                  {t('settings.defaultReviewersPrune')}
+                </button>
+              </p>
+            )}
+          </fieldset>
+        )}
         {project.deviationApproval !== undefined && (
           <fieldset className="deviation-settings">
             <legend>{t('compliance.settings.title')}</legend>
