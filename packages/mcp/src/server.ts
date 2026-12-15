@@ -2,8 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler } from '@modelcontextprotocol/server';
-import { isReady, resolveAgentToken, type AgentActor, type Db } from '@spechub/core';
-import { buildMcpServer } from './tools.ts';
+import {
+  DomainError,
+  isReady,
+  RateLimiter,
+  resolveAgentToken,
+  type AgentActor,
+  type Db,
+} from '@spechub/core';
+import { buildMcpServer, EXPENSIVE_TOOLS } from './tools.ts';
 
 /**
  * MCP HTTP endpoint (REQ-1.20, ADR-11): stateless Streamable HTTP at `/mcp` on the v2 SDK
@@ -26,6 +33,11 @@ export type McpHttpOptions = {
    * protection (MCP_ALLOWED_HOSTS). Empty or absent: any host.
    */
   allowedHosts?: string[];
+  /**
+   * Rate limits per agent token (REQ-1.36): `max` MCP requests and `expensiveMax` expensive
+   * tool calls (search, context bundles) per window; 0 or absent disables a limit.
+   */
+  rateLimits?: { max: number; expensiveMax: number; windowMs: number };
 };
 
 /** Hostname of a Host header (`example.com:3001` -> `example.com`, `[::1]:3001` -> `[::1]`). */
@@ -67,6 +79,9 @@ export function createMcpHttpServer(opts: McpHttpOptions): Server & { closeMcp()
   const log = opts.log ?? jsonLog;
   const allowedOrigins = new Set(opts.allowedOrigins ?? []);
   const allowedHosts = new Set((opts.allowedHosts ?? []).map((h) => h.toLowerCase()));
+  const windowMs = opts.rateLimits?.windowMs ?? 60_000;
+  const requestLimit = new RateLimiter(opts.rateLimits?.max ?? 0, windowMs);
+  const expensiveLimit = new RateLimiter(opts.rateLimits?.expensiveMax ?? 0, windowMs);
   const handler = createMcpHandler(
     ({ authInfo, requestInfo }) => {
       const actor = (authInfo?.extra as { actor?: AgentActor } | undefined)?.actor;
@@ -83,6 +98,25 @@ export function createMcpHttpServer(opts: McpHttpOptions): Server & { closeMcp()
             requestId,
           }),
         requestId,
+        (tool) => {
+          if (!EXPENSIVE_TOOLS.has(tool)) return;
+          const r = expensiveLimit.hit(`token:${actor.tokenId}`);
+          if (r.ok) return;
+          log('warn', 'rate limit exceeded', {
+            event: 'rate_limit.exceeded',
+            tool,
+            agentId: actor.agentId,
+            tokenId: actor.tokenId,
+          });
+          throw new DomainError(
+            'RATE_LIMITED',
+            `Too many expensive tool calls (search, context bundles). Retry in ${r.retryAfterSeconds} s.`,
+            {
+              hint: `Wait ${r.retryAfterSeconds} seconds before calling ${tool} again; reuse earlier results instead of repeating the call.`,
+              details: { retryAfterSeconds: r.retryAfterSeconds },
+            },
+          );
+        },
       );
     },
     {
@@ -139,6 +173,28 @@ export function createMcpHttpServer(opts: McpHttpOptions): Server & { closeMcp()
           requestId,
         },
         { 'WWW-Authenticate': m ? `${REALM}, error="invalid_token"` : REALM },
+      );
+    }
+    const limited = requestLimit.hit(`token:${actor.tokenId}`);
+    if (!limited.ok) {
+      log('warn', 'rate limit exceeded', {
+        event: 'rate_limit.exceeded',
+        requestId,
+        agentId: actor.agentId,
+        tokenId: actor.tokenId,
+      });
+      return problem(
+        res,
+        429,
+        {
+          type: 'urn:spechub:problem:rate-limited',
+          title: 'Too Many Requests',
+          code: 'RATE_LIMITED',
+          detail: `Too many MCP requests with this token. Retry in ${limited.retryAfterSeconds} s.`,
+          hint: 'Wait until the time given in the Retry-After header and slow down; back off exponentially.',
+          requestId,
+        },
+        { 'Retry-After': String(limited.retryAfterSeconds) },
       );
     }
     req.headers['x-request-id'] = requestId;

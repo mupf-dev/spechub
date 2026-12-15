@@ -107,9 +107,11 @@ function checkUrl(url: string): void {
   if (problem) {
     throw new DomainError('VALIDATION_FAILED', `url: ${problem}.`, {
       hint:
-        problem === 'private target not allowed'
-          ? 'Use a public http(s) URL. Private, loopback and link-local targets are blocked (operators can allow them with WEBHOOK_ALLOW_PRIVATE=true for development).'
-          : 'Use an absolute http:// or https:// URL without credentials.',
+        problem === 'host not in OUTBOUND_ALLOWED_HOSTS'
+          ? 'The operator restricts outgoing requests to the hosts in OUTBOUND_ALLOWED_HOSTS; ask them to add this host.'
+          : problem === 'private target not allowed'
+            ? 'Use a public http(s) URL. Private, loopback and link-local targets are blocked (operators can allow them with WEBHOOK_ALLOW_PRIVATE=true for development).'
+            : 'Use an absolute http:// or https:// URL without credentials.',
       details: { issues: [{ path: 'url', message: problem }] },
     });
   }

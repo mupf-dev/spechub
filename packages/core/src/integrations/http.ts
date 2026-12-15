@@ -2,6 +2,7 @@ import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { request as httpRequest, type RequestOptions } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
+import { integrationSettings } from './secrets.ts';
 
 /**
  * Outgoing webhook HTTP (ADR-12) with SSRF protection: only http(s); targets resolving to
@@ -64,8 +65,26 @@ export class BlockedTargetError extends Error {
 }
 
 /**
- * Validates a webhook URL without network access: http(s), no credentials, and no literal
- * private address or `localhost` unless private targets are allowed. Returns an error message.
+ * True if `host` is on the outbound allowlist (REQ-1.36): an exact host name, or a
+ * `*.example.com` entry for its subdomains. An empty list allows every host.
+ */
+export function outboundHostAllowed(host: string, allowed: readonly string[]): boolean {
+  if (allowed.length === 0) return true;
+  const h = host
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '')
+    .toLowerCase();
+  return allowed.some((entry) => {
+    const e = entry.trim().toLowerCase();
+    if (e.startsWith('*.')) return h.endsWith(e.slice(1)) && h.length > e.length - 1;
+    return h === e.replace(/^\[|\]$/g, '');
+  });
+}
+
+/**
+ * Validates an outgoing URL (webhooks, catalog update sources) without network access:
+ * http(s), no credentials, host on OUTBOUND_ALLOWED_HOSTS if configured, and no literal private
+ * address or `localhost` unless private targets are allowed. Returns an error message.
  */
 export function webhookUrlProblem(raw: string, allowPrivate: boolean): string | null {
   let url: URL;
@@ -76,6 +95,9 @@ export function webhookUrlProblem(raw: string, allowPrivate: boolean): string | 
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'only http and https URLs';
   if (url.username || url.password) return 'credentials in the URL are not allowed';
+  if (!outboundHostAllowed(url.hostname, integrationSettings().outboundAllowedHosts ?? [])) {
+    return 'host not in OUTBOUND_ALLOWED_HOSTS';
+  }
   if (allowPrivate) return null;
   const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
   if (host === 'localhost' || host.endsWith('.localhost')) return 'private target not allowed';

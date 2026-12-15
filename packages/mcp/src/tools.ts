@@ -269,7 +269,20 @@ const reviewersLine = (reviewers: { displayName: string }[]) =>
   `Requested reviewers: ${reviewers.map((r) => r.displayName).join(', ')}.`;
 
 /** Builds a fresh MCP server for one request, bound to the authenticated agent. */
-export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestId?: string) {
+/** Tools with their own, lower rate limit per token (REQ-1.36). */
+export const EXPENSIVE_TOOLS: ReadonlySet<string> = new Set(['search', 'get_context_bundle']);
+
+/**
+ * `beforeTool` runs before every tool call (rate limits, REQ-1.36); a thrown DomainError
+ * becomes the tool error.
+ */
+export function buildMcpServer(
+  db: Db,
+  actor: AgentActor,
+  log: ToolLog,
+  requestId?: string,
+  beforeTool?: (name: string) => void,
+) {
   const ctx: ServiceContext = { db, actor, requestId };
   const server = new McpServer(
     { name: 'spechub', version: '0.1.0' },
@@ -299,6 +312,7 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
       (async (args: z.output<S>) => {
         const started = Date.now();
         try {
+          beforeTool?.(name);
           const r = await run(args);
           log({ tool: name, ok: true, durationMs: Date.now() - started });
           return r;

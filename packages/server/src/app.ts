@@ -7,22 +7,24 @@ import fastifyHelmet from '@fastify/helmet';
 import fastifyRateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import fastifySwagger from '@fastify/swagger';
-import { configureIntegrations, DomainError, isReady, type Config, type Db } from '@spechub/core';
-import Fastify, {
-  type FastifyInstance,
-  type FastifyRequest,
-  type FastifyServerOptions,
-} from 'fastify';
+import { configureIntegrations, isReady, type Config, type Db } from '@spechub/core';
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import {
   jsonSchemaTransform,
   serializerCompiler,
   validatorCompiler,
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
-import { registerAuthHook, registerAuthRoutes, type AuthResolver } from './auth.ts';
+import {
+  registerAuthHook,
+  registerAuthRoutes,
+  sessionCookieName,
+  type AuthResolver,
+} from './auth.ts';
 import { problem, sendProblem, toProblem } from './problem.ts';
 import { problemResponse } from './responses.ts';
 import { registerAccountRoutes } from './routes-accounts.ts';
+import { rateLimited, registerApiRateLimits } from './rate-limits.ts';
 import { registerApiRoutes } from './routes.ts';
 import { grantSampleAccess } from './seed.ts';
 
@@ -99,17 +101,10 @@ async function registerSecurity(app: FastifyInstance, config: Config): Promise<v
     referrerPolicy: { policy: 'same-origin' },
   });
 
-  // Rate limits: sign-in endpoints per client IP, writes with agent tokens per token.
+  // Sign-in endpoints: per client IP (before authentication). /api limits per actor:
+  // registerApiRateLimits (REQ-1.36).
   await app.register(fastifyRateLimit, { global: false });
   const timeWindow = config.RATE_LIMIT_WINDOW_SECONDS * 1000;
-  const limited = (what: string) => (_req: FastifyRequest, ctx: { after?: unknown }) =>
-    new DomainError(
-      'RATE_LIMITED',
-      `Too many ${what}. Retry in ${String(ctx.after ?? 'a moment')}.`,
-      {
-        hint: 'Wait until the time given in the Retry-After header and slow down; agents should back off exponentially.',
-      },
-    );
   const authLimit =
     config.RATE_LIMIT_AUTH_MAX > 0
       ? app.rateLimit({
@@ -117,23 +112,8 @@ async function registerSecurity(app: FastifyInstance, config: Config): Promise<v
           timeWindow,
           groupId: 'auth',
           keyGenerator: (req) => `auth:${req.ip}`,
-          errorResponseBuilder: limited('sign-in requests'),
-        })
-      : null;
-  const writeLimit =
-    config.RATE_LIMIT_WRITE_MAX > 0
-      ? app.rateLimit({
-          max: config.RATE_LIMIT_WRITE_MAX,
-          timeWindow,
-          groupId: 'token-writes',
-          // The token prefix identifies the token without a database lookup.
-          keyGenerator: (req) => {
-            const m = /^Bearer\s+(shu?)_([a-z2-7]{8})_/i.exec(
-              String(req.headers.authorization ?? ''),
-            );
-            return m ? `token:${m[1]!.toLowerCase()}:${m[2]!.toLowerCase()}` : `ip:${req.ip}`;
-          },
-          errorResponseBuilder: limited('write requests with this token'),
+          errorResponseBuilder: (_req, ctx) =>
+            rateLimited('sign-in requests', Math.ceil(ctx.ttl / 1000)),
         })
       : null;
   app.addHook('onRequest', async (req, reply) => {
@@ -146,18 +126,20 @@ async function registerSecurity(app: FastifyInstance, config: Config): Promise<v
     ) {
       return authLimit.call(app, req, reply);
     }
-    if (
-      writeLimit &&
-      path.startsWith('/api/') &&
-      !SAFE.has(req.method) &&
-      /^Bearer\s/i.test(String(req.headers.authorization ?? ''))
-    ) {
-      return writeLimit.call(app, req, reply);
-    }
+  });
+
+  // API and auth responses are never cached (REQ-1.35): they carry personal and secret data.
+  app.addHook('onSend', async (req, reply) => {
+    if (/^\/(api|auth)(\/|$)/.test(req.url)) reply.header('Cache-Control', 'no-store');
   });
 }
 
-const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
+/** TRUST_PROXY as Fastify option; a hop count trusts the first n hops (as proxy-addr does). */
+function trustProxyOption(v: Config['TRUST_PROXY']): boolean | string[] | TrustProxyFn {
+  if (typeof v !== 'number') return v;
+  return (_address, hop) => hop < v;
+}
+type TrustProxyFn = (address: string, hop: number) => boolean;
 
 export async function buildApp(
   config: Config,
@@ -170,12 +152,14 @@ export async function buildApp(
       const incoming = req.headers['x-request-id'];
       return typeof incoming === 'string' && REQUEST_ID.test(incoming) ? incoming : randomUUID();
     },
-    trustProxy: true,
+    // REQ-1.35: X-Forwarded-* only from configured proxies (default: none).
+    trustProxy: trustProxyOption(config.TRUST_PROXY),
     bodyLimit: 2 * 1024 * 1024,
   });
   configureIntegrations({
     secretKey: config.WEBHOOK_SECRET_KEY,
     allowPrivate: config.WEBHOOK_ALLOW_PRIVATE,
+    outboundAllowedHosts: config.OUTBOUND_ALLOWED_HOSTS,
   });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -215,7 +199,7 @@ export async function buildApp(
       },
       components: {
         securitySchemes: {
-          session: { type: 'apiKey', in: 'cookie', name: 'spechub_session' },
+          session: { type: 'apiKey', in: 'cookie', name: sessionCookieName(config) },
           bearer: {
             type: 'http',
             scheme: 'bearer',
@@ -259,6 +243,7 @@ export async function buildApp(
     if (req.method === 'POST' && (req.body === undefined || req.body === null)) req.body = {};
   });
   registerAuthHook(app, config, db, { resolvers: opts.authResolvers ?? [] });
+  registerApiRateLimits(app, config);
 
   const r = app.withTypeProvider<ZodTypeProvider>();
   r.get(
