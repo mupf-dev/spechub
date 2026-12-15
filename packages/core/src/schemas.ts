@@ -23,6 +23,19 @@ export const updateProjectSchema = z.object({
     .describe(
       'Decisions from a chat with an agent (REQ-1.29): off, confirm, delegation (solo only)',
     ),
+  deviationApproval: z
+    .enum(['maintainer', 'compliance_manager', 'both'])
+    .optional()
+    .describe(
+      'Who approves compliance deviations (ADR-23): maintainer, compliance_manager or both (four eyes)',
+    ),
+  deviationReminderDays: z
+    .number()
+    .int()
+    .min(1)
+    .max(180)
+    .optional()
+    .describe('Days before a deviation deadline when the reminder event is emitted (default 14)'),
 });
 
 /** Override of open points on an approval in solo mode (REQ-1.28, ADR-20). */
@@ -387,6 +400,7 @@ export const CHAT_DECISION_ACTIONS = [
   'reject_decision',
   'resolve_thread',
   'answer_question',
+  'deviation.approve',
 ] as const;
 export const chatDecisionActionSchema = z.enum(CHAT_DECISION_ACTIONS);
 export const MAX_MANDATE_DAYS = 30;
@@ -400,6 +414,12 @@ export const chatDecisionTargetSchema = z
       .describe('accept_decision / reject_decision: decision key, e.g. "ADR-3"'),
     thread: z.uuid().optional().describe('resolve_thread: comment thread id'),
     question: z.uuid().optional().describe('answer_question: question id'),
+    catalog: z
+      .string()
+      .regex(/^[A-Z][A-Z0-9]{1,11}$/)
+      .optional()
+      .describe('deviation.approve: catalog key'),
+    control: z.string().min(1).max(100).optional().describe('deviation.approve: control ID'),
   })
   .describe('What the human decided on; the fields depend on the action');
 
@@ -452,7 +472,7 @@ export const batchConfirmSchema = z.strictObject({
 export const grantMandateSchema = z
   .strictObject({
     agentId: z.uuid(),
-    actions: z.array(chatDecisionActionSchema).min(1).max(5),
+    actions: z.array(chatDecisionActionSchema).min(1).max(CHAT_DECISION_ACTIONS.length),
     expiresInDays: z
       .number()
       .int()

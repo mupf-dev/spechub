@@ -107,6 +107,13 @@ export const projectView = o({
   authorMayApprove: z.boolean(),
   approvalMode,
   chatDecisions: chatDecisionsMode,
+  deviationApproval: z
+    .enum(['maintainer', 'compliance_manager', 'both'])
+    .describe('Who approves compliance deviations (ADR-23)'),
+  deviationReminderDays: z
+    .number()
+    .int()
+    .describe('Days before a deviation deadline when compliance.deviation_due is emitted'),
   version: z.number().int(),
   createdAt: ts,
   myRole: role.nullable(),
@@ -301,6 +308,21 @@ export const requirementTrace = o({
   criteria: z.array(o({ key: z.string(), text: z.string() })),
   decisions: z.array(decisionSummary),
   tasks: z.array(traceTask),
+  controls: z
+    .array(
+      o({
+        catalog: z.string(),
+        revision: z.number().int().describe('Subscribed catalog revision'),
+        id: z.string(),
+        label: z.string().nullable(),
+        title: z.string(),
+        status: z.enum(['applicable', 'not_applicable', 'deviation']),
+        scope: z.enum(['requirements', 'project']).nullable(),
+        deviationState: z.enum(['proposed', 'approved', 'overdue', 'closed']).nullable(),
+        stale: z.boolean(),
+      }),
+    )
+    .describe('Subscribed controls mapped to the requirement (phase 7)'),
 });
 
 export const decisionTrace = o({
@@ -674,6 +696,9 @@ export const contextBundle = o({
     approvedAt: nts,
     stale: z.boolean(),
     generatedAt: ts,
+    controls: z
+      .array(z.string())
+      .describe('Controls in the "## Controls" section as CATALOG/controlId (phase 7)'),
   }),
 });
 

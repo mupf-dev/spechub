@@ -5,6 +5,7 @@ import { DomainError } from '../errors.ts';
 import { acKey, parseSpecKey, reqKey, specKey } from '../model.ts';
 import type { Db } from '../db/index.ts';
 import { loadDecision, toDecisionSummary, type DecisionSummary } from './decisions.ts';
+import { controlsMappedTo, type ControlTrace } from './compliance.ts';
 import { tasksLinking, type TraceTask } from './plans.ts';
 import { latestApprovedNo } from './specs.ts';
 
@@ -29,6 +30,8 @@ export type RequirementTrace = {
   decisions: DecisionSummary[];
   /** Tasks linking the requirement, with status, stale flag and evidence (phase 4). */
   tasks: TraceTask[];
+  /** Subscribed controls mapped to the requirement (phase 7, AC-2.4.2). */
+  controls: ControlTrace[];
 };
 
 /** A decision with what it affects (UX B2): specs, requirements with state, tasks. */
@@ -168,6 +171,7 @@ export async function getRequirementTrace(
     criteria: criteria.map((c) => ({ key: acKey(specNo, reqNo, c.number), text: c.text })),
     decisions: decisions.map(toDecisionSummary),
     tasks: await tasksLinking(ctx.db, project, key),
+    controls: await controlsMappedTo(ctx.db, project, key),
   };
 }
 

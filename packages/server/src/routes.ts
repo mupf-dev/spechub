@@ -124,6 +124,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { requireActor } from './auth.ts';
 import { registerCatalogRoutes } from './routes-catalogs.ts';
+import { registerComplianceRoutes } from './routes-compliance.ts';
 import { registerChatDecisionRoutes } from './routes-chat.ts';
 import { registerWebhookRoutes } from './routes-webhooks.ts';
 import {
@@ -672,6 +673,7 @@ export function registerApiRoutes(app: FastifyInstance, db: Db): void {
   registerWebhookRoutes(app, ctx);
   registerChatDecisionRoutes(app, ctx);
   registerCatalogRoutes(app, ctx);
+  registerComplianceRoutes(app, ctx);
 }
 
 const decisionStatusSchema = z.enum(['proposed', 'accepted', 'rejected', 'superseded']);

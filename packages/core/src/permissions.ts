@@ -34,7 +34,10 @@ export type Permission =
   | 'task.delete'
   | 'task.force'
   | 'chat_decision.record'
-  | 'mandate.grant';
+  | 'mandate.grant'
+  | 'compliance.manage'
+  | 'compliance.propose'
+  | 'deviation.approve';
 
 const roleRank: Record<ProjectRole, number> = {
   reader: 0,
@@ -77,6 +80,12 @@ const minimumRole: Record<Permission, ProjectRole> = {
   // mandate can be granted by any member who could perform at least one delegable action.
   'chat_decision.record': 'admin',
   'mandate.grant': 'contributor',
+  // Phase 7 (SPEC-2): subscriptions and applicability decisions are maintainer+ (humans);
+  // contributors and `propose` agents propose mappings. Who approves a deviation depends on the
+  // project setting `deviationApproval` (ADR-23); `deviation.approve` is the maintainer rule.
+  'compliance.manage': 'maintainer',
+  'compliance.propose': 'contributor',
+  'deviation.approve': 'maintainer',
 };
 
 /** Permissions only agents have; humans act directly instead (ADR-21). */
@@ -99,6 +108,7 @@ const proposeAgentPermissions = new Set<Permission>([
   'question.ask',
   'task.work',
   'chat_decision.record',
+  'compliance.propose',
 ]);
 
 /**
@@ -113,6 +123,8 @@ const agentForbiddenHint: Partial<Record<Permission, string>> = {
   'task.force': 'Only human maintainers can force this. Set the task to in_review instead.',
   'mandate.grant':
     'Mandates are granted by humans in SpecHub (Vollmachten); agents cannot grant them.',
+  'compliance.manage':
+    'Subscriptions and applicability decisions are made by human maintainers. Propose a mapping instead (propose_mapping; REST: POST /api/v1/projects/{key}/mapping-proposals).',
 };
 
 /** Permissions no agent ever has, with the hint telling the agent what to do instead. */
@@ -122,6 +134,8 @@ const humanOnlyHint: Partial<Record<Permission, string>> = {
   'decision.decide': 'A human maintainer must accept it; leave a comment or question instead.',
   'question.answer':
     'Questions are answered by humans. Leave a comment or ask a follow-up question instead.',
+  'deviation.approve':
+    'Deviations are approved by humans. Propose the deviation (propose_mapping) and ask a maintainer or compliance manager to approve it.',
 };
 const humanOnly = new Set<Permission>(Object.keys(humanOnlyHint) as Permission[]);
 
