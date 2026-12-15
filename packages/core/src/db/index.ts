@@ -17,6 +17,7 @@ import * as m0012 from './migrations/0012_compliance.ts';
 import * as m0013 from './migrations/0013_working_agreement.ts';
 import * as m0014 from './migrations/0014_mfa.ts';
 import * as m0015 from './migrations/0015_sessions_security.ts';
+import * as m0016 from './migrations/0016_person_keys.ts';
 
 export type Db = Kysely<Database>;
 
@@ -48,6 +49,7 @@ const migrations: Record<string, Migration> = {
   '0013_working_agreement': m0013,
   '0014_mfa': m0014,
   '0015_sessions_security': m0015,
+  '0016_person_keys': m0016,
 };
 
 class StaticProvider implements MigrationProvider {
@@ -59,6 +61,14 @@ class StaticProvider implements MigrationProvider {
 export async function migrateToLatest(db: Db): Promise<string[]> {
   const migrator = new Migrator({ db, provider: new StaticProvider() });
   const { error, results } = await migrator.migrateToLatest();
+  if (error) throw error;
+  return (results ?? []).filter((r) => r.status === 'Success').map((r) => r.migrationName);
+}
+
+/** Applies migrations up to and including `name` (tests of data conversions). */
+export async function migrateTo(db: Db, name: string): Promise<string[]> {
+  const migrator = new Migrator({ db, provider: new StaticProvider() });
+  const { error, results } = await migrator.migrateTo(name);
   if (error) throw error;
   return (results ?? []).filter((r) => r.status === 'Success').map((r) => r.migrationName);
 }

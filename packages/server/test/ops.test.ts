@@ -171,6 +171,9 @@ describe('OpenAPI (AC-1.19.2)', () => {
     ['post', '/api/v1/me/api-keys/{keyId}/revoke'],
     ['get', '/api/v1/admin/users/{id}/api-keys'],
     ['post', '/api/v1/admin/users/{id}/api-keys/{keyId}/revoke'],
+    // Correction and erasure of personal data (REQ-1.38, ADR-26)
+    ['patch', '/api/v1/me'],
+    ['post', '/api/v1/admin/users/{id}/erase'],
     // Second factor (REQ-1.33)
     ['get', '/api/v1/me/mfa'],
     ['post', '/api/v1/me/mfa/totp'],

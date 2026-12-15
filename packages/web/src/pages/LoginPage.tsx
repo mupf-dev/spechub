@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { ErrorBox, Loading } from '../components/common';
 import { Icon } from '../components/icons';
+import { LegalLinks } from '../components/LegalLinks';
 import { SecondFactorStepForm } from '../components/SecondFactor';
 import { t } from '../i18n';
 import { isSecondFactorStep } from '../lib/mfa';
@@ -74,6 +75,7 @@ function SignInMethods({
       )}
       {devLogin && <DevLoginForm />}
       {noMethod && <p className="alert">{t('auth.noMethod')}</p>}
+      <LegalLinks />
     </>
   );
 }

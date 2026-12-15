@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminUserView } from '../src/api/types';
 import {
+  canEditEmail,
+  canErase,
+  eraseConfirmed,
   describeUserAgent,
   isLastAdmin,
+  legalLinks,
   passwordIssue,
   readAccountLink,
   sortApiKeys,
   sortSessions,
   sortUsers,
   validApiKeyDays,
+  validDisplayName,
 } from '../src/lib/accounts';
+import { localizePersons, personMarker } from '../src/lib/persons';
 
 const user = (o: Partial<AdminUserView>): AdminUserView => ({
   id: o.id ?? 'u',
@@ -104,5 +110,75 @@ describe('local accounts (ADR-25)', () => {
     expect(describeUserAgent('custom-tool')).toBe('custom-tool');
     expect(describeUserAgent('x'.repeat(80))).toHaveLength(60);
     expect(describeUserAgent(null)).toBeNull();
+  });
+});
+
+describe('personal data (REQ-1.38)', () => {
+  it('display names: 1–200 characters after trimming', () => {
+    expect(
+      ['', '   ', 'A', ' Ada ', 'x'.repeat(200), 'x'.repeat(201)].map(validDisplayName),
+    ).toEqual([false, false, true, true, true, false]);
+  });
+
+  it('erasure is offered for disabled, not yet erased users other than oneself', () => {
+    const u = user({ id: 'u', displayName: 'Dora Doe', disabled: true });
+    expect(canErase(u, 'me')).toBe(true);
+    expect(canErase(u, 'u')).toBe(false);
+    expect(canErase({ ...u, disabled: false }, 'me')).toBe(false);
+    expect(canErase({ ...u, erased: true }, 'me')).toBe(false);
+  });
+
+  it('strong confirmation needs the exact display name', () => {
+    const u = user({ displayName: 'Dora Doe' });
+    expect(eraseConfirmed(u, 'Dora Doe')).toBe(true);
+    expect(eraseConfirmed(u, '  Dora Doe ')).toBe(true);
+    expect(eraseConfirmed(u, 'dora doe')).toBe(false);
+    expect(eraseConfirmed(u, 'Dora')).toBe(false);
+    expect(eraseConfirmed(user({ displayName: ' ' }), ' ')).toBe(false);
+  });
+
+  it('only local accounts get the e-mail correction', () => {
+    expect(canEditEmail(user({ method: 'local' }))).toBe(true);
+    expect(canEditEmail(user({ method: 'oidc' }))).toBe(false);
+    expect(canEditEmail(user({ method: 'dev' }))).toBe(false);
+    expect(canEditEmail(user({ method: 'local', erased: true }))).toBe(false);
+  });
+
+  it('privacy and imprint links: only configured http(s) URLs, privacy first', () => {
+    expect(legalLinks(undefined)).toEqual([]);
+    expect(legalLinks({})).toEqual([]);
+    expect(
+      legalLinks({ imprintUrl: 'https://x.test/imprint', privacyUrl: 'https://x.test/privacy' }),
+    ).toEqual([
+      { kind: 'privacy', url: 'https://x.test/privacy' },
+      { kind: 'imprint', url: 'https://x.test/imprint' },
+    ]);
+    expect(legalLinks({ privacyUrl: 'javascript:alert(1)' })).toEqual([]);
+  });
+});
+
+describe('erased person markers (REQ-1.38)', () => {
+  it('recognises placeholder strings and marker objects only', () => {
+    expect(personMarker('Erased person (#1a2b3c4d)')).toEqual({ kind: 'erased', id: '1a2b3c4d' });
+    expect(personMarker({ unreadable: true, label: 'Unreadable (#00ff00aa)' })).toEqual({
+      kind: 'unreadable',
+      id: '00ff00aa',
+    });
+    expect(personMarker('Erased person')).toBeNull();
+    expect(personMarker({ erased: true, label: 'x', extra: 1 })).toBeNull();
+    expect(personMarker(null)).toBeNull();
+  });
+
+  it('translates markers anywhere in audit documents', () => {
+    const doc = {
+      displayName: { erased: true, label: 'Erased person (#1a2b3c4d)' },
+      approvedBy: ['Ada', 'Erased person (#1a2b3c4d)'],
+      method: 'local',
+    };
+    expect(localizePersons(doc, (m) => `X-${m.id}`)).toEqual({
+      displayName: 'X-1a2b3c4d',
+      approvedBy: ['Ada', 'X-1a2b3c4d'],
+      method: 'local',
+    });
   });
 });

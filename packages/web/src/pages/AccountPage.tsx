@@ -13,9 +13,13 @@ import {
   passwordIssue,
   PASSWORD_MIN_LENGTH,
   sortSessions,
+  validDisplayName,
 } from '../lib/accounts';
 
-/** "Konto" (ADR-25, REQ-1.37): own password, second factor (REQ-1.33), sessions, personal API keys. */
+/**
+ * "Konto" (ADR-25, REQ-1.33, REQ-1.37, REQ-1.38): display name, password, second factor,
+ * sessions, personal API keys.
+ */
 export function AccountPage({ me }: { me: Me }) {
   return (
     <section>
@@ -31,11 +35,57 @@ export function AccountPage({ me }: { me: Me }) {
         <dt>{t('users.method')}</dt>
         <dd>{t(`users.method.${me.method ?? 'oidc'}` as const)}</dd>
       </dl>
+      <DisplayNameForm me={me} />
       {me.hasPassword && <ChangePassword />}
       <MfaSettings />
       <Sessions />
       <OwnApiKeys />
     </section>
+  );
+}
+
+/** Correction of the own display name (REQ-1.38, DSGVO Art. 16). */
+function DisplayNameForm({ me }: { me: Me }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [name, setName] = useState(me.displayName);
+  const valid = validDisplayName(name);
+  const save = useMutation({
+    mutationFn: () => api.updateMe(name.trim()),
+    onSuccess: (u) => {
+      toast(t('account.nameSaved', { name: u.displayName }));
+      void qc.invalidateQueries({ queryKey: ['me'] });
+    },
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (valid) save.mutate();
+  };
+  return (
+    <form className="form narrow" onSubmit={submit} aria-labelledby="name-title">
+      <h2 id="name-title">{t('account.displayName')}</h2>
+      <p className="muted small">{t('account.displayNameLead')}</p>
+      <label>
+        {t('auth.name')}
+        <input
+          required
+          maxLength={200}
+          autoComplete="name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </label>
+      <ErrorBox error={save.error} />
+      <div className="actions">
+        <button
+          type="submit"
+          className="primary"
+          disabled={save.isPending || !valid || name.trim() === me.displayName}
+        >
+          {t('account.saveName')}
+        </button>
+      </div>
+    </form>
   );
 }
 

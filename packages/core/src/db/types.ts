@@ -80,6 +80,19 @@ export interface UsersTable {
   disabled_at: NullableTimestamp;
   failed_logins: Generated<number>;
   locked_until: NullableTimestamp;
+  /** The user corrected the display name (REQ-1.38); OIDC sign-ins no longer overwrite it. */
+  display_name_set_by_user: Generated<boolean>;
+  /** Personal data erased (crypto-shredding, ADR-26); name and e-mail are placeholders. */
+  erased_at: NullableTimestamp;
+}
+
+/** Person keys for crypto-shredding (ADR-26); wrapped with the PERSONAL_DATA_KEY KEK. */
+export interface PersonKeysTable {
+  person_id: string;
+  wrapped_key: string | null;
+  kek_id: string | null;
+  created_at: Generated<Date>;
+  erased_at: NullableTimestamp;
 }
 
 export interface UserApiKeysTable {
@@ -295,6 +308,10 @@ export interface AuditLogTable {
   request_id: string | null;
   prev_hash: string | null;
   hash: string;
+  /** 1: legacy clear-text entry; 2: personal fields encrypted (ADR-26). */
+  format: Generated<number>;
+  /** Original format-1 hash of an entry converted by migration 0016 (ADR-26). */
+  legacy_hash: string | null;
 }
 
 export type DecisionStatusValue = 'proposed' | 'accepted' | 'rejected' | 'superseded';
@@ -915,6 +932,7 @@ export interface Database {
   workspaces: WorkspacesTable;
   users: UsersTable;
   sessions: SessionsTable;
+  person_keys: PersonKeysTable;
   account_tokens: AccountTokensTable;
   user_api_keys: UserApiKeysTable;
   user_totp: UserTotpTable;

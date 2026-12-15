@@ -5,6 +5,17 @@ import { formatDate, t } from '../i18n';
 import { chatOriginOfAudit } from '../lib/chat';
 import { ChatBadge } from './chat';
 import { HISTORY_TYPES, historyPath, jsonDiff, objectPath, showValue } from '../lib/audit';
+import { localizePersons, personMarker, type PersonMarker } from '../lib/persons';
+
+/** Translated placeholder of an erased (or unreadable) person (REQ-1.38). */
+export const personMarkerText = (m: PersonMarker) =>
+  t(m.kind === 'erased' ? 'person.erased' : 'person.unreadable', { id: m.id });
+
+/** A person name as shown: placeholders of erased persons are translated. */
+export function personName(name: string): string {
+  const m = personMarker(name);
+  return m ? personMarkerText(m) : name;
+}
 
 /** Actor kind label (Mensch/Agent/System); unknown kinds are shown as delivered. */
 export function actorKindLabel(kind: string): string {
@@ -23,7 +34,7 @@ export function ActorBadge({ kind }: { kind: string }) {
 export function ActorName({ name, kind }: { name: string; kind: string }) {
   return (
     <span className="actor">
-      {name}
+      {personName(name)}
       {kind !== 'human' && ' '}
       <ActorBadge kind={kind} />
     </span>
@@ -35,7 +46,7 @@ export function ActorText({ actor }: { actor: AuditActor }) {
   return (
     <span className="actor">
       <span className={`badge actor-${actor.kind}`}>{actorKindLabel(actor.kind)}</span>{' '}
-      {actor.label || actor.id || '–'}
+      {(actor.label && personName(actor.label)) || actor.id || '–'}
       {actor.tokenId && (
         <span className="muted small"> · {t('actor.token', { id: actor.tokenId })}</span>
       )}
@@ -45,7 +56,9 @@ export function ActorText({ actor }: { actor: AuditActor }) {
 
 /** Expandable before/after diff of one audit entry. */
 export function EntryChanges({ entry }: { entry: AuditEntryView }) {
-  const changes = useMemo(() => jsonDiff(entry.before, entry.after), [entry]);
+  const before = useMemo(() => localizePersons(entry.before, personMarkerText), [entry]);
+  const after = useMemo(() => localizePersons(entry.after, personMarkerText), [entry]);
+  const changes = useMemo(() => jsonDiff(before, after), [before, after]);
   return (
     <details className="audit-details">
       <summary>{t('audit.changes', { n: changes.length })}</summary>
@@ -77,8 +90,8 @@ export function EntryChanges({ entry }: { entry: AuditEntryView }) {
         <summary className="small">{t('audit.raw')}</summary>
         <div className="textdiff">
           <div className="cols">
-            <pre className="text removed">{JSON.stringify(entry.before ?? null, null, 2)}</pre>
-            <pre className="text added">{JSON.stringify(entry.after ?? null, null, 2)}</pre>
+            <pre className="text removed">{JSON.stringify(before ?? null, null, 2)}</pre>
+            <pre className="text added">{JSON.stringify(after ?? null, null, 2)}</pre>
           </div>
         </div>
       </details>

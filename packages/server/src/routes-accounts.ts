@@ -10,10 +10,15 @@ import {
   changePasswordSchema,
   createPasswordResetLink,
   DomainError,
+  eraseUserSchema,
+  eraseWorkspaceUser,
+  getMe,
   inviteUser,
   inviteUserSchema,
   listWorkspaceUsers,
   logoutOtherSessions,
+  updateOwnProfile,
+  updateOwnProfileSchema,
   updateUserSchema,
   updateWorkspaceUser,
   type AccountLink,
@@ -25,6 +30,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { requireActor } from './auth.ts';
+import { meView } from './responses.ts';
 
 /** Local accounts and user management (ADR-25, docs/contracts/accounts.md). */
 export const adminUserView = z.object({
@@ -35,6 +41,7 @@ export const adminUserView = z.object({
   isWorkspaceAdmin: z.boolean(),
   disabled: z.boolean(),
   pending: z.boolean().describe('Invited, password not set yet'),
+  erased: z.boolean().describe('Personal data erased (REQ-1.38); name and e-mail are placeholders'),
   lockedUntil: z.string().nullable(),
   lastLoginAt: z.string().nullable(),
   createdAt: z.string(),
@@ -123,13 +130,52 @@ export function registerAccountRoutes(app: FastifyInstance, config: Config, db: 
       schema: {
         tags,
         summary:
-          'Disable or re-enable a user, grant or revoke workspace admin (the last admin stays)',
+          'Disable or re-enable a user, grant or revoke workspace admin (the last admin stays), correct the e-mail of a local account (browser session, recent re-authentication)',
         params: userParams,
         body: updateUserSchema,
         response: { 200: adminUserView },
       },
     },
-    async (req) => updateWorkspaceUser(ctx(req), req.params.id, req.body),
+    async (req) => {
+      // E-mail correction (REQ-1.38): browser session and a recent re-authentication (REQ-1.33).
+      if (req.body.email !== undefined) {
+        await assertRecentAuth(db, sessionOnly(req), 'correct an e-mail address');
+      }
+      return updateWorkspaceUser(ctx(req), req.params.id, req.body);
+    },
+  );
+  r.post(
+    `${U}/:id/erase`,
+    {
+      schema: {
+        tags,
+        summary:
+          'Erase the personal data of a disabled user (crypto-shredding, irreversible; browser session, recent re-authentication; confirm with the exact display name)',
+        params: userParams,
+        body: eraseUserSchema,
+        response: { 200: adminUserView },
+      },
+    },
+    async (req) => {
+      await assertRecentAuth(db, sessionOnly(req), 'erase personal data');
+      return eraseWorkspaceUser(ctx(req), req.params.id, req.body);
+    },
+  );
+  r.patch(
+    '/api/v1/me',
+    {
+      schema: {
+        tags,
+        summary: 'Correct the own display name (REQ-1.38)',
+        body: updateOwnProfileSchema,
+        response: { 200: meView },
+      },
+    },
+    async (req) => {
+      const c = ctx(req);
+      await updateOwnProfile(c, req.body);
+      return getMe(c);
+    },
   );
   r.post(
     `${U}/:id/password-link`,

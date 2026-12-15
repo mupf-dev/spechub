@@ -234,8 +234,23 @@ export const api = {
       method: 'POST',
       body: { email, displayName },
     }),
-  updateUser: (id: string, input: { disabled?: boolean; isWorkspaceAdmin?: boolean }) =>
-    request<AdminUserView>(`/api/v1/admin/users/${enc(id)}`, { method: 'PATCH', body: input }),
+  updateUser: (
+    id: string,
+    input: {
+      disabled?: boolean;
+      isWorkspaceAdmin?: boolean;
+      email?: string;
+    },
+  ) => request<AdminUserView>(`/api/v1/admin/users/${enc(id)}`, { method: 'PATCH', body: input }),
+  /** REQ-1.38: irreversible; `confirm` is the user's exact display name. */
+  eraseUser: (id: string, confirm: string) =>
+    request<AdminUserView>(`/api/v1/admin/users/${enc(id)}/erase`, {
+      method: 'POST',
+      body: { confirm },
+    }),
+  /** REQ-1.38: correct the own display name. */
+  updateMe: (displayName: string) =>
+    request<Me>('/api/v1/me', { method: 'PATCH', body: { displayName } }),
   apiKeys: () => request<Page<ApiKeyView>>('/api/v1/me/api-keys').then((p) => p.items),
   createApiKey: (name: string, expiresInDays: number) =>
     request<CreatedApiKey>('/api/v1/me/api-keys', {

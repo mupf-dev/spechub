@@ -747,7 +747,12 @@ describe('audit log (REQ-1.18)', () => {
       .selectFrom('audit_log')
       .select((eb) => eb.fn.countAll<string>().as('n'))
       .executeTakeFirstOrThrow();
-    expect(ok).toEqual({ ok: true, checked: Number(total.n), firstBrokenId: null });
+    expect(ok).toEqual({
+      ok: true,
+      checked: Number(total.n),
+      firstBrokenId: null,
+      legacy: { entries: 0, recomputed: 0, erased: 0 },
+    });
 
     const victim = await db
       .selectFrom('audit_log')

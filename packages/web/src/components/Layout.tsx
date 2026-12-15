@@ -13,6 +13,7 @@ import { whoamiQuery } from '../pages/catalog/access';
 import { initials, projectNav, projectOfPath, type NavArea } from '../lib/shell';
 import { roleLabel } from './common';
 import { Icon, type IconName } from './icons';
+import { LegalLinks } from './LegalLinks';
 import { MenuButton, type MenuItem } from './MenuButton';
 import { SearchBox } from './SearchBox';
 import { useShortcuts } from './shortcuts';
@@ -490,6 +491,9 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
         <main id="main" tabIndex={-1}>
           {children}
         </main>
+        <footer className="app-footer">
+          <LegalLinks />
+        </footer>
       </div>
     </div>
   );

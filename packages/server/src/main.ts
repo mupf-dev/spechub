@@ -7,8 +7,11 @@ import {
   loadConfig,
   migrateDatabase,
   seedDefaultWorkingAgreement,
+  retentionPeriods,
   startDeviationJob,
   startOutboxWorker,
+  startRetentionJob,
+  type RetentionJob,
   type DeviationJob,
   startCatalogUpdateWorker,
   type CatalogUpdateWorker,
@@ -74,6 +77,10 @@ async function main(): Promise<void> {
     app.log.warn(
       'SESSION_SECRET is not set: using a random secret for this process. Pending OIDC sign-ins fail after a restart and across instances; set SESSION_SECRET (at least 32 characters).',
     );
+  if (config.personalDataKeyDerived)
+    app.log.warn(
+      'PERSONAL_DATA_KEY is not set: personal data in the audit log is encrypted with a development key derived from SESSION_SECRET (or a fixed public value). Set PERSONAL_DATA_KEY (at least 32 characters) before storing real personal data; see docs/operations.md.',
+    );
   if (config.DEV_LOGIN)
     app.log.warn(
       'DEV_LOGIN is enabled: anyone can sign in with any e-mail address. Never use in production.',
@@ -111,6 +118,16 @@ async function main(): Promise<void> {
     });
   }
 
+  // Retention of technical data (REQ-1.38): sessions, outbox, deliveries, one-time links.
+  let retention: RetentionJob | null = null;
+  if (config.RETENTION_INTERVAL_MS > 0) {
+    retention = startRetentionJob(db, {
+      intervalMs: config.RETENTION_INTERVAL_MS,
+      periods: retentionPeriods(config),
+      log: (level, msg, extra) => app.log[level](extra ?? {}, msg),
+    });
+  }
+
   let closing = false;
   const shutdown = async (signal: string) => {
     if (closing) return;
@@ -122,6 +139,7 @@ async function main(): Promise<void> {
       await app.close();
       await worker?.stop();
       await deviations?.stop();
+      await retention?.stop();
       await catalogUpdates?.stop();
       await db.destroy();
       process.exit(0);

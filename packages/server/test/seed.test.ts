@@ -89,7 +89,7 @@ describe('sample data (REQ-1.25)', () => {
     expect(specs.map((s) => s.key)).toEqual(['SPEC-1', 'SPEC-2']);
     const decisions = await listDecisions(ctx, SAMPLE_PROJECT_KEY);
     expect(decisions.map((d) => d.key)).toEqual(
-      Array.from({ length: 28 }, (_, i) => `ADR-${i + 1}`),
+      Array.from({ length: 29 }, (_, i) => `ADR-${i + 1}`),
     );
     const trace = await getSpecTrace(ctx, SAMPLE_PROJECT_KEY, 'SPEC-2');
     expect(trace.decisions.map((d) => d.key)).toEqual([
@@ -102,7 +102,7 @@ describe('sample data (REQ-1.25)', () => {
     ]);
     // A second run is a no-op.
     await seedSampleData(db, log);
-    expect(await listDecisions(ctx, SAMPLE_PROJECT_KEY)).toHaveLength(28);
+    expect(await listDecisions(ctx, SAMPLE_PROJECT_KEY)).toHaveLength(29);
     expect(await listTasks(ctx, SAMPLE_PROJECT_KEY)).toHaveLength(8);
   });
 
@@ -182,7 +182,7 @@ describe('sample data (REQ-1.25)', () => {
     const questions = await listQuestions(ctx, K, { spec: 'SPEC-1' });
     expect(questions).toHaveLength(2);
     const answered = questions.find((q) => q.status === 'answered')!;
-    expect(answered.followUps).toEqual([{ type: 'decision', key: 'ADR-26' }]);
+    expect(answered.followUps).toEqual([{ type: 'decision', key: 'ADR-27' }]);
     const blocking = questions.filter((q) => q.status === 'open' && q.blocking);
     expect(blocking).toHaveLength(1);
 
@@ -192,10 +192,10 @@ describe('sample data (REQ-1.25)', () => {
 
     const decisions = await listDecisions(ctx, K);
     const byKey = new Map(decisions.map((d) => [d.key, d]));
-    expect(byKey.get('ADR-26')!.status).toBe('proposed');
     expect(byKey.get('ADR-27')!.status).toBe('proposed');
-    expect(byKey.get('ADR-28')!.status).toBe('rejected');
-    expect(decisions.filter((d) => d.number <= 25).every((d) => d.status === 'accepted')).toBe(
+    expect(byKey.get('ADR-28')!.status).toBe('proposed');
+    expect(byKey.get('ADR-29')!.status).toBe('rejected');
+    expect(decisions.filter((d) => d.number <= 26).every((d) => d.status === 'accepted')).toBe(
       true,
     );
 

@@ -47,6 +47,7 @@ import {
   type CatalogStanding,
 } from '../permissions.ts';
 import { emitProjectEvent } from '../integrations/events.ts';
+import { revealAuditRows } from '../audit-pii.ts';
 import { toAuditEntryView, type AuditEntryView } from './audit-log.ts';
 import { getProjectControl, subscribedProjects, type ProjectControlInfo } from './compliance.ts';
 import { iso, isUniqueViolation, parseInput } from './input.ts';
@@ -1585,7 +1586,7 @@ export async function getCatalogHistory(
     .where((eb) => eb.or([eb('l.object_id', '=', id), eb('l.object_id', 'like', `${id}/%`)]))
     .orderBy('l.id')
     .execute();
-  return rows.map(toAuditEntryView);
+  return (await revealAuditRows(ctx.db, rows)).map(toAuditEntryView);
 }
 
 // ---------------------------------------------------------------------------------------------

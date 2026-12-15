@@ -527,6 +527,12 @@ export const auditEntryView = o({
     id: z.string().nullable(),
     label: z.string(),
     tokenId: z.string().nullable().describe('Agent token or personal API key used for the write'),
+    erased: z
+      .enum(['erased', 'unreadable'])
+      .optional()
+      .describe(
+        'REQ-1.38: label is a placeholder ("Erased person (#id8)" / "Unreadable (#id8)"); in before/after such values read { erased: true, label } or { unreadable: true, label }',
+      ),
   }),
   action: z.string(),
   objectType: z.string(),
@@ -545,6 +551,17 @@ export const auditVerify = o({
   ok: z.boolean(),
   checked: z.number().int(),
   firstBrokenId: z.string().nullable(),
+  legacy: o({
+    entries: z.number().int().describe('Entries converted from format 1 by migration 0016'),
+    recomputed: z
+      .number()
+      .int()
+      .describe('Converted entries whose original hash was recomputed from decrypted content'),
+    erased: z
+      .number()
+      .int()
+      .describe('Converted entries of erased persons (covered by the chain and anchor only)'),
+  }).describe('Crypto-shredding conversion (ADR-26)'),
 });
 
 const evidenceView = o({

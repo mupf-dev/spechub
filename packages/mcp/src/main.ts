@@ -1,4 +1,4 @@
-import { ConfigError, createDb, loadConfig } from '@spechub/core';
+import { ConfigError, configurePersonalData, createDb, loadConfig } from '@spechub/core';
 import { createMcpHttpServer, jsonLog as log } from './server.ts';
 
 /**
@@ -17,6 +17,10 @@ const config = (() => {
   }
 })();
 
+configurePersonalData({
+  key: config.PERSONAL_DATA_KEY,
+  previousKeys: config.PERSONAL_DATA_KEY_PREVIOUS,
+});
 const db = createDb(config.DATABASE_URL, 4);
 const origins = [config.PUBLIC_URL, config.MCP_PUBLIC_URL]
   .filter((u): u is string => !!u)

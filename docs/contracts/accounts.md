@@ -79,14 +79,31 @@ admin (or makes the local/dev-login user with that e-mail admin) and prints a pa
 | `POST /api/v1/me/sessions/:sessionId/end`                        | session only                  | `{ endedSessions }`      |
 | `POST /api/v1/admin/users/:id/sessions/end`                      | workspace admin, session only | `{ endedSessions }`      |
 | `POST /api/v1/admin/sessions/end-all`                            | workspace admin, session only | `{ endedSessions }`      |
+| `PATCH /api/v1/me` `{displayName}` (REQ-1.38)                    | human                         | `MeView`                 |
+| `PATCH /api/v1/admin/users/:id` `{email}`                        | admin, session                | `AdminUserView`          |
+| `POST /api/v1/admin/users/:id/erase` `{confirm}` (REQ-1.38)      | admin, session                | `AdminUserView`          |
 
-`AdminUserView = { id, displayName, email, method, isWorkspaceAdmin, disabled, pending,
+`AdminUserView = { id, displayName, email, method, isWorkspaceAdmin, disabled, pending, erased,
 lockedUntil, lastLoginAt, createdAt }`; `link = { url, expiresAt }` (shown once,
 `Cache-Control: no-store`). Inviting an e-mail with a local or OIDC account → `CONFLICT`; a
 dev-login user is invited for conversion. Password links for OIDC users → `INVALID_TRANSITION`.
 The last enabled workspace admin can neither lose admin rights nor be disabled, and admins
 cannot disable themselves (`INVALID_TRANSITION`). A wrong current password is
 `VALIDATION_FAILED` (path `currentPassword`); changing it ends the other sessions.
+
+Personal data (REQ-1.38, ADR-26): `PATCH /api/v1/me` sets the own display name (1–200
+characters; kept across OIDC sign-ins). `email` in `PATCH /api/v1/admin/users/:id` corrects the
+address of a local account (also its sign-in name); OIDC and dev-login users →
+`INVALID_TRANSITION`, an address used by another user → `CONFLICT`; needs a recent
+re-authentication of the admin (`REAUTH_REQUIRED` otherwise, REQ-1.33); bearer keys → `FORBIDDEN`.
+`POST …/erase` erases a disabled user (`INVALID_TRANSITION` if enabled or oneself, `CONFLICT`
+if already erased); `confirm` must equal the display name exactly (`VALIDATION_FAILED`); needs a
+recent re-authentication (`REAUTH_REQUIRED`); bearer keys → `FORBIDDEN`. TOTP, passkeys,
+recovery codes and pending MFA challenges of the user are deleted. Afterwards `displayName` is
+the neutral marker `Erased person (#<id prefix>)` (translated by the UI), `email` null, `erased`
+true; in audit documents erased values read `{ "erased": true, "label": "Erased person (#…)" }`
+and an erased actor has `actor.erased: "erased"`; enabling, granting admin or changing the e-mail → `INVALID_TRANSITION`; the
+OIDC identity cannot sign in again (`FORBIDDEN`).
 
 Sessions (REQ-1.37): `SessionView = { id, createdAt, lastSeenAt, expiresAt, userAgent, current }`
 – `id` is a public UUID (migration 0015), never the cookie token or its hash; `userAgent` is the
@@ -218,3 +235,6 @@ when a user ends one session (`{ endedSessions: 1, sessionId }`) and when a work
 the sessions of a user (`{ endedSessions, by: 'workspace_admin' }`); ending the sessions of all
 users writes `workspace.sessions_ended` (`object_type` `workspace`, `{ endedSessions }`). Documents hold e-mail, name, method,
 admin and disabled flags and link ids/kinds/expiry – never passwords, hashes or tokens.
+REQ-1.38 adds `user.display_name_changed`, `user.email_changed` (old and new value) and
+`user.erased` (counts only). Names and e-mail addresses in all entries are encrypted per person
+(ADR-26) and shown decrypted while the person key exists.

@@ -9,6 +9,7 @@ import fastifyStatic from '@fastify/static';
 import fastifySwagger from '@fastify/swagger';
 import {
   configureIntegrations,
+  configurePersonalData,
   configureMfa,
   configurePasswordPolicy,
   DomainError,
@@ -175,6 +176,10 @@ export async function buildApp(
     // REQ-1.35: X-Forwarded-* only from configured proxies (default: none).
     trustProxy: trustProxyOption(config.TRUST_PROXY),
     bodyLimit: 2 * 1024 * 1024,
+  });
+  configurePersonalData({
+    key: config.PERSONAL_DATA_KEY,
+    previousKeys: config.PERSONAL_DATA_KEY_PREVIOUS,
   });
   configureIntegrations({
     secretKey: config.WEBHOOK_SECRET_KEY,
