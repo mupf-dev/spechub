@@ -386,3 +386,33 @@ fieldset.deviation-settings label:not(.inline) {
   max-height: 16rem;
   overflow: auto;
 }
+
+/* Bulk review of mapping proposals (REQ-2.18) */
+.bulk-bar {
+  align-items: center;
+  gap: var(--space-2);
+}
+.proposal-table .select-cell {
+  width: 2rem;
+}
+.proposal-table tr[aria-selected='true'] {
+  background: var(--surface-2);
+}
+.proposal-table details summary {
+  cursor: pointer;
+}
+.proposal-table .clip {
+  max-width: 28rem;
+}
+.proposal-detail p {
+  margin: var(--space-1) 0;
+}
+.bulk-counts {
+  display: flex;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-2);
+}
+.bulk-failures {
+  margin: var(--space-1) 0;
+  padding-left: var(--space-4);
+}

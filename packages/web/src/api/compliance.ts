@@ -3,6 +3,7 @@ import type {
   ApplicabilityInput,
   ApplicabilityProposalView,
   ApplicabilityView,
+  BulkProposalResult,
   ComplianceCoverageView,
   ProjectControlView,
   SoaFormat,
@@ -99,6 +100,18 @@ export const complianceApi = {
     request<ApplicabilityProposalView>(`${P(key)}/mapping-proposals/${enc(id)}/reject`, {
       method: 'POST',
       body: { reason },
+    }),
+
+  /** Bulk decisions on open proposals (REQ-2.18); at most 1000 IDs per call. */
+  acceptProposals: (key: string, ids: string[], note?: string) =>
+    request<BulkProposalResult>(`${P(key)}/compliance/proposals/accept`, {
+      method: 'POST',
+      body: { ids, ...(note && { note }) },
+    }),
+  rejectProposals: (key: string, ids: string[], reason: string) =>
+    request<BulkProposalResult>(`${P(key)}/compliance/proposals/reject`, {
+      method: 'POST',
+      body: { ids, reason },
     }),
 
   /** Download link of the statement of applicability (cookie GET, `Content-Disposition`). */

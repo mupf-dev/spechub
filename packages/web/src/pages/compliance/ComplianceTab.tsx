@@ -30,7 +30,8 @@ const SOA_FORMATS: SoaFormat[] = ['csv', 'json', 'markdown', 'oscal'];
 /**
  * Project tab "Compliance" (`?tab=compliance`, `g c`; SPEC-2 REQ-2.3–2.6, 2.12, 2.13):
  * coverage summary with gaps and SoA export, subscriptions, proposals inbox, deviations and
- * the control table; `?control=<CATALOG>/<id>` opens the decision of one control.
+ * the control table; `?control=<CATALOG>/<id>` opens the decision of one control,
+ * `?proposals=<CATALOG>` filters the proposals inbox (link from „Zu erledigen“, REQ-2.18).
  */
 export function ComplianceTab({ project }: { project: ProjectView }) {
   const ctx = useComplianceCtx(project);
@@ -44,6 +45,11 @@ export function ComplianceTab({ project }: { project: ProjectView }) {
   const counts = useMemo(() => countByStatus(controls), [controls]);
   const shown = useMemo(() => filterControls(controls, filter), [controls, filter]);
   const open = parseControlParam(params.get('control'));
+  const proposalCatalog = params.get('proposals') ?? undefined;
+  const titles = useMemo(
+    () => new Map(controls.map((c) => [`${c.catalog}/${c.id}`, c.title])),
+    [controls],
+  );
 
   const openControl = (catalog: string, id: string) => {
     const next = new URLSearchParams(params);
@@ -135,7 +141,14 @@ export function ComplianceTab({ project }: { project: ProjectView }) {
 
       <ErrorBox error={proposals.error} onRetry={() => void proposals.refetch()} />
       {proposals.data && proposals.data.length > 0 && (
-        <ProposalsSection ctx={ctx} proposals={proposals.data} onOpen={openControl} />
+        <ProposalsSection
+          key={proposalCatalog ?? ''}
+          ctx={ctx}
+          proposals={proposals.data}
+          titles={titles}
+          {...(proposalCatalog && { initialCatalog: proposalCatalog })}
+          onOpen={openControl}
+        />
       )}
 
       <DeviationsSection ctx={ctx} controls={controls} onOpen={openControl} />

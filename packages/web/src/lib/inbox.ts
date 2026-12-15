@@ -27,6 +27,8 @@ export function inboxPath(i: InboxItem): string {
     case 'catalog_review':
       return `/catalogs/${enc(x.catalog ?? i.catalog ?? '')}?revision=${x.revision ?? ''}`;
     case 'mapping_proposal':
+      // One item per project and catalog (REQ-2.18): the filtered proposals inbox.
+      return `${projectPath(p)}?tab=compliance&proposals=${enc(x.catalog ?? i.catalog ?? '')}`;
     case 'deviation':
       return `${projectPath(p)}?tab=compliance&control=${enc(`${x.catalog ?? i.catalog}/${x.control}`)}`;
   }
@@ -77,7 +79,12 @@ export function factsText(i: InboxItem): string {
   if (f.approvals !== null && f.requiredApprovals !== null)
     parts.push(t('inbox.facts.approvals', { n: f.approvals, of: f.requiredApprovals }));
   if (f.deadline !== null) parts.push(t('inbox.facts.deadline', { date: f.deadline }));
-  if (f.count !== null) parts.push(t('inbox.facts.threads', { n: f.count }));
+  if (f.count !== null)
+    parts.push(
+      t(i.kind === 'mapping_proposal' ? 'inbox.facts.proposals' : 'inbox.facts.threads', {
+        n: f.count,
+      }),
+    );
   if (f.by !== null && f.by !== '') parts.push(t('inbox.facts.by', { who: f.by }));
   return parts.join(' · ');
 }

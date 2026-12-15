@@ -158,6 +158,31 @@ export type ApplicabilityProposalView = {
   version: number;
 };
 
+/** One proposal of a bulk decision (REQ-2.18). */
+export type BulkProposalItem = {
+  id: string;
+  catalog: string | null;
+  control: string | null;
+  status: ApplicabilityStatus | null;
+  outcome: 'accepted' | 'rejected' | 'failed';
+  deviationApprovalPending: boolean;
+  error: { code: string; message: string; hint: string | null } | null;
+};
+
+/** `POST /projects/:key/compliance/proposals/{accept,reject}` (REQ-2.18). */
+export type BulkProposalResult = {
+  batch: string;
+  action: 'accept' | 'reject';
+  requested: number;
+  succeeded: number;
+  failed: number;
+  remaining: number;
+  byStatus: Record<ApplicabilityStatus, number>;
+  deviationsPendingApproval: number;
+  notice: string | null;
+  items: BulkProposalItem[];
+};
+
 export type CoverageCounts = Record<ControlCoverageStatus, number> & {
   total: number;
   stale: number;
