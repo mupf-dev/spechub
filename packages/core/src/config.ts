@@ -32,6 +32,21 @@ const schema = z.object({
         .map((m) => m.trim().toLowerCase())
         .filter(Boolean),
     ),
+  /** Extra context words new passwords must not contain (REQ-1.34), comma-separated. */
+  PASSWORD_CONTEXT_WORDS: z
+    .string()
+    .optional()
+    .transform((v) =>
+      (v ?? '')
+        .split(',')
+        .map((w) => w.trim())
+        .filter(Boolean),
+    ),
+  /** Check new passwords against breached ones via k-anonymity (HIBP); off for offline setups. */
+  PASSWORD_BREACH_CHECK: z
+    .enum(['on', 'off', ''])
+    .optional()
+    .transform((v) => v === 'on'),
   SESSION_TTL_HOURS: z.coerce.number().positive().default(12),
   SESSION_IDLE_MINUTES: z.coerce.number().positive().default(120),
   OIDC_ISSUER: z.string().url().optional(),
