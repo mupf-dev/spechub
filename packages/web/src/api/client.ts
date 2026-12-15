@@ -228,6 +228,8 @@ export const api = {
         | 'authorMayApprove'
         | 'approvalMode'
         | 'chatDecisions'
+        | 'deviationApproval'
+        | 'deviationReminderDays'
       >
     >,
     version: number,

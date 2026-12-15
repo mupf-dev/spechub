@@ -1,3 +1,5 @@
+import { complianceDe } from './compliance.de';
+
 /** German UI catalogue (reference). Placeholders: `{name}`. */
 export const de = {
   'common.actions': 'Aktionen',
@@ -1215,4 +1217,6 @@ export const de = {
   'agentCatalog.hint.read': 'Kataloge und Revisionen lesen.',
   'agentCatalog.hint.propose':
     'Lesen, Änderungen als Entwurf vorschlagen, eigene Entwürfe einreichen und kommentieren; nie freigeben.',
+  // Phase 7 milestone 2: project compliance (separate block, see compliance.de.ts).
+  ...complianceDe,
 } satisfies Record<string, string>;

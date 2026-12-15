@@ -1,3 +1,5 @@
+import type { ControlTrace, DeviationApproval } from './compliance-types';
+
 /**
  * View shapes as defined in docs/contracts/phase1.md. Kept as a local copy so the web bundle
  * does not depend on server-side packages.
@@ -95,6 +97,10 @@ export type ProjectView = {
   approvalMode: ApprovalMode;
   /** REQ-1.29: decisions from a chat with an agent; absent on older servers (= confirm). */
   chatDecisions?: ChatDecisionsMode;
+  /** Phase 7 (ADR-23): who approves compliance deviations; absent on older servers. */
+  deviationApproval?: DeviationApproval;
+  /** Phase 7: days before a deviation deadline when the reminder event is emitted. */
+  deviationReminderDays?: number;
   version: number;
   createdAt: string;
   myRole: ProjectRole | null;
@@ -108,7 +114,10 @@ export type ChatDecisionAction =
   'approve_revision' | 'accept_decision' | 'reject_decision' | 'resolve_thread' | 'answer_question';
 /** Workspace-level chat decision actions (catalogs, REQ-2.15); recorded without a project. */
 export type CatalogChatDecisionAction = 'catalog.approve';
-export type AnyChatDecisionAction = ChatDecisionAction | CatalogChatDecisionAction;
+/** Project-level compliance action (ADR-23): target `{ catalog, control }`. */
+export type ComplianceChatDecisionAction = 'deviation.approve';
+export type AnyChatDecisionAction =
+  ChatDecisionAction | CatalogChatDecisionAction | ComplianceChatDecisionAction;
 export type ChatDecisionStatus = 'pending' | 'confirmed' | 'discarded' | 'applied';
 
 /** Chat origin of an approval, a decision or an audit entry ("im Chat entschieden"). */
@@ -139,6 +148,8 @@ export type ChatDecisionView = {
     question: string | null;
     /** catalog.approve: catalog key; `revision` is the catalog revision. */
     catalog?: string | null;
+    /** deviation.approve: control ID in `catalog`. */
+    control?: string | null;
   };
   targetLabel: string;
   payload: { overrideReason?: string; supersedes?: string; reason?: string; answer?: string };
@@ -396,6 +407,8 @@ export type RequirementTrace = {
   decisions: DecisionSummary[];
   /** Phase 4; optional so a phase-3 server still renders. */
   tasks?: RequirementTraceTask[];
+  /** Phase 7 (AC-2.4.2): controls mapped to the requirement; optional for older servers. */
+  controls?: ControlTrace[];
 };
 
 export type TraceEvidence = { type: EvidenceType; url: string; label: string | null };
