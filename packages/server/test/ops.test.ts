@@ -171,6 +171,11 @@ describe('OpenAPI (AC-1.19.2)', () => {
     ['post', '/api/v1/me/api-keys/{keyId}/revoke'],
     ['get', '/api/v1/admin/users/{id}/api-keys'],
     ['post', '/api/v1/admin/users/{id}/api-keys/{keyId}/revoke'],
+    // Session management (REQ-1.37)
+    ['get', '/api/v1/me/sessions'],
+    ['post', '/api/v1/me/sessions/{sessionId}/end'],
+    ['post', '/api/v1/admin/users/{id}/sessions/end'],
+    ['post', '/api/v1/admin/sessions/end-all'],
     // Phase 7, catalogs (docs/contracts/phase7.md, milestone 1)
     ['get', '/api/v1/workspace/settings'],
     ['patch', '/api/v1/workspace/settings'],

@@ -44,13 +44,20 @@ export class DomainError extends Error {
   readonly code: ErrorCode;
   readonly hint: string | undefined;
   readonly details: unknown;
+  /** The permission that was refused (security event `authz.denied`, REQ-1.37); never sent. */
+  declare permission?: string;
 
-  constructor(code: ErrorCode, message: string, opts: { hint?: string; details?: unknown } = {}) {
+  constructor(
+    code: ErrorCode,
+    message: string,
+    opts: { hint?: string; details?: unknown; permission?: string | undefined } = {},
+  ) {
     super(message);
     this.name = 'DomainError';
     this.code = code;
     this.hint = opts.hint;
     this.details = opts.details;
+    if (opts.permission !== undefined) this.permission = opts.permission;
   }
 
   get status(): number {

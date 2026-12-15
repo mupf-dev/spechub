@@ -89,6 +89,8 @@ export type ToolLog = (entry: {
   tool: string;
   ok: boolean;
   code?: string | undefined;
+  /** The refused permission, for the security event `authz.denied` (REQ-1.37). */
+  permission?: string | undefined;
   durationMs: number;
 }) => void;
 
@@ -304,7 +306,13 @@ export function buildMcpServer(db: Db, actor: AgentActor, log: ToolLog, requestI
           return r;
         } catch (e) {
           const err = toolError(e);
-          log({ tool: name, ok: false, code: err.code, durationMs: Date.now() - started });
+          log({
+            tool: name,
+            ok: false,
+            code: err.code,
+            ...(e instanceof DomainError && e.permission && { permission: e.permission }),
+            durationMs: Date.now() - started,
+          });
           return { content: err.content, isError: true };
         }
       }) as never,

@@ -31,6 +31,7 @@ import type {
   AccountLinkView,
   AdminUserView,
   ApiKeyView,
+  SessionView,
   CreatedApiKey,
   AgentInput,
   AgentScope,
@@ -198,6 +199,16 @@ export const api = {
     }),
   endOtherSessions: () =>
     request<{ endedSessions: number }>('/api/v1/me/sessions/end-others', { method: 'POST' }),
+  // Session management (REQ-1.37)
+  mySessions: () => request<Page<SessionView>>('/api/v1/me/sessions').then((p) => p.items),
+  endSession: (id: string) =>
+    request<{ endedSessions: number }>(`/api/v1/me/sessions/${enc(id)}/end`, { method: 'POST' }),
+  endUserSessions: (userId: string) =>
+    request<{ endedSessions: number }>(`/api/v1/admin/users/${enc(userId)}/sessions/end`, {
+      method: 'POST',
+    }),
+  endAllSessions: () =>
+    request<{ endedSessions: number }>('/api/v1/admin/sessions/end-all', { method: 'POST' }),
   adminUsers: () => request<Page<AdminUserView>>('/api/v1/admin/users').then((p) => p.items),
   inviteUser: (email: string, displayName: string) =>
     request<{ user: AdminUserView; link: AccountLinkView }>('/api/v1/admin/users', {

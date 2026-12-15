@@ -51,3 +51,39 @@ export function isLastAdmin(users: AdminUserView[], user: AdminUserView): boolea
   const admins = users.filter((u) => u.isWorkspaceAdmin && !u.disabled);
   return user.isWorkspaceAdmin && !user.disabled && admins.length <= 1;
 }
+
+/** Sessions (REQ-1.37): the current one first, then by last activity, newest first. */
+export function sortSessions<T extends { current: boolean; lastSeenAt: string }>(s: T[]): T[] {
+  return [...s].sort(
+    (a, b) => Number(b.current) - Number(a.current) || b.lastSeenAt.localeCompare(a.lastSeenAt),
+  );
+}
+
+const BROWSERS: [RegExp, string][] = [
+  [/Edg(e|A|iOS)?\//, 'Edge'],
+  [/OPR\/|Opera/, 'Opera'],
+  [/Firefox\/|FxiOS\//, 'Firefox'],
+  [/Chrome\/|CriOS\//, 'Chrome'],
+  [/Safari\//, 'Safari'],
+  [/curl\//i, 'curl'],
+];
+const SYSTEMS: [RegExp, string][] = [
+  [/Android/, 'Android'],
+  [/iPhone|iPad|iPod/, 'iOS'],
+  [/Windows/, 'Windows'],
+  [/CrOS/, 'ChromeOS'],
+  [/Mac OS X|Macintosh/, 'macOS'],
+  [/Linux/, 'Linux'],
+];
+
+/**
+ * Short device label for a User-Agent: browser and system ("Firefox · Linux"); the shortened
+ * raw string when neither is recognised, null without a User-Agent.
+ */
+export function describeUserAgent(ua: string | null): string | null {
+  if (!ua) return null;
+  const browser = BROWSERS.find(([re]) => re.test(ua))?.[1];
+  const system = SYSTEMS.find(([re]) => re.test(ua))?.[1];
+  if (!browser && !system) return ua.length > 60 ? `${ua.slice(0, 59)}…` : ua;
+  return [browser, system].filter(Boolean).join(' · ');
+}
