@@ -285,13 +285,23 @@ describe('compliance', () => {
       requirements: ['REQ-1.1'],
       note: 'Card data is encrypted.',
     });
+    await proposeMapping(ctx(t.contributor), t.key, K, 'C.1', {
+      status: 'not_applicable',
+      justification: 'No card data.',
+    });
+    // REQ-2.18: one item per project and catalog, not one per proposal.
     expect(await inbox(t.maintainer, 'mapping_proposal')).toEqual([
       expect.objectContaining({
+        id: `mapping_proposal:${t.key}/${K}`,
         reason: 'mapping_proposed',
         catalog: K,
-        key: 'C.1',
-        title: 'Card data is encrypted.',
-        target: expect.objectContaining({ project: t.key, catalog: K, control: 'C.1' }),
+        key: K,
+        title: `Catalog ${K}`,
+        facts: expect.objectContaining({
+          count: 2,
+          by: [agent.displayName, t.contributor.displayName].sort().join(', '),
+        }),
+        target: expect.objectContaining({ project: t.key, catalog: K, control: null }),
       }),
     ]);
     expect(await inbox(t.contributor, 'mapping_proposal')).toEqual([]);

@@ -406,6 +406,7 @@ export const en: Catalogue = {
   'inbox.facts.approvals': '{n}/{of} approvals',
   'inbox.facts.deadline': 'due {date}',
   'inbox.facts.threads': '{n} open',
+  'inbox.facts.proposals': '{n} proposals',
   'inbox.facts.by': 'by {who}',
   'comments.add': 'Comment',
   'comments.addAt': 'Comment on {anchor}',

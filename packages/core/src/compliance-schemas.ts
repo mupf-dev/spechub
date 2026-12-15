@@ -75,6 +75,49 @@ export const rejectProposalSchema = z.strictObject({
   reason: z.string().trim().min(1, 'A reason is required').max(5000),
 });
 
+/** Most proposals decided by one bulk call (REQ-2.18); the rest stays open (`remaining`). */
+export const BULK_PROPOSAL_LIMIT = 1000;
+
+const proposalIdsSchema = z
+  .array(z.string().min(1).max(64))
+  .min(1)
+  .max(BULK_PROPOSAL_LIMIT)
+  .describe('Proposal IDs (from GET mapping-proposals)');
+
+export const proposalFilterSchema = z.strictObject({
+  catalog: catalogKeySchema.optional(),
+  status: z
+    .enum(['applicable', 'not_applicable', 'deviation'])
+    .optional()
+    .describe('Proposed applicability status'),
+  proposedBy: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('Proposer: display name, user ID or agent ID'),
+});
+
+/**
+ * Bulk acceptance of open mapping proposals (REQ-2.18): either the given IDs or every open
+ * proposal matching the filter (oldest first, at most BULK_PROPOSAL_LIMIT).
+ */
+export const acceptProposalsSchema = z
+  .strictObject({
+    ids: proposalIdsSchema.optional(),
+    filter: proposalFilterSchema.optional(),
+    note: z.string().trim().max(5000).optional().describe('Review note for the audit log'),
+  })
+  .refine((v) => (v.ids === undefined) !== (v.filter === undefined), {
+    message: 'Give either ids or filter (filter {} selects every open proposal)',
+  });
+
+export const rejectProposalsSchema = z.strictObject({
+  ids: proposalIdsSchema,
+  reason: z.string().trim().min(1, 'A reason is required').max(5000),
+});
+
 export const coverageStatusSchema = z.enum([
   'unmapped',
   'not_applicable',

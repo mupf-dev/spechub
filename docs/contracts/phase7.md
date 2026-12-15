@@ -196,6 +196,7 @@ runDeviationCheck(db, now: Date): Promise<{ reminded: number; overdue: number }>
 | POST         | /api/v1/projects/:key/controls/:catalog/:control/{confirm,approve-deviation}    | confirmApplicability / approveDeviation     |
 | GET/POST     | /api/v1/projects/:key/mapping-proposals                                         | list / proposeMapping                       |
 | POST         | /api/v1/projects/:key/mapping-proposals/:id/{accept,reject}                     | accept / reject                             |
+| POST         | /api/v1/projects/:key/compliance/proposals/{accept,reject} (REQ-2.18)           | acceptProposals / rejectProposals (bulk)    |
 | GET          | /api/v1/projects/:key/compliance/coverage                                       | getComplianceCoverage                       |
 | GET          | /api/v1/projects/:key/compliance/soa?format=csv\|json\|markdown\|oscal          | exportStatementOfApplicability              |
 

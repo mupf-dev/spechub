@@ -409,6 +409,7 @@ export const de = {
   'inbox.facts.approvals': '{n}/{of} Freigaben',
   'inbox.facts.deadline': 'Frist {date}',
   'inbox.facts.threads': '{n} offen',
+  'inbox.facts.proposals': '{n} Vorschläge',
   'inbox.facts.by': 'von {who}',
   'comments.add': 'Kommentieren',
   'comments.addAt': '{anchor} kommentieren',

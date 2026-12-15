@@ -507,6 +507,11 @@ async function catalogReviews(ctx: ServiceContext, me: HumanActor, cm: boolean) 
     );
 }
 
+/**
+ * Open mapping proposals, one item per project and catalog (REQ-2.18): agents may propose
+ * hundreds; they are reviewed in bulk in the Compliance tab filtered by the catalog.
+ * `facts.count` is the number of proposals, `facts.by` the proposers.
+ */
 async function mappingProposals(ctx: ServiceContext, me: HumanActor, ps: Visible[]) {
   const managers = ps.filter((p) => allowed(me, p, 'compliance.manage'));
   if (!managers.length) return [];
@@ -514,15 +519,13 @@ async function mappingProposals(ctx: ServiceContext, me: HumanActor, ps: Visible
   const rows = await ctx.db
     .selectFrom('applicability_proposals as a')
     .innerJoin('catalogs as c', 'c.id', 'a.catalog_id')
-    .select([
-      'a.id',
+    .select((eb) => [
       'a.project_id',
-      'a.control_id',
-      'a.note',
-      'a.proposed_by_label',
-      'a.created_at',
       'c.key as catalog_key',
       'c.title as catalog_title',
+      eb.fn.countAll<string>().as('n'),
+      eb.fn.min('a.created_at').as('since'),
+      sql<string[]>`array_agg(distinct a.proposed_by_label)`.as('proposers'),
     ])
     .where('a.state', '=', 'open')
     .where(
@@ -530,23 +533,25 @@ async function mappingProposals(ctx: ServiceContext, me: HumanActor, ps: Visible
       'in',
       managers.map((p) => p.id),
     )
-    .orderBy('a.created_at')
+    .groupBy(['a.project_id', 'c.key', 'c.title'])
+    .orderBy('since')
     .limit(SCAN_LIMIT)
     .execute();
-  return rows.map((r) =>
-    item({
-      id: `mapping_proposal:${r.id}`,
+  return rows.map((r) => {
+    const project = keyOf.get(r.project_id)!;
+    return item({
+      id: `mapping_proposal:${project}/${r.catalog_key}`,
       kind: 'mapping_proposal',
       reason: 'mapping_proposed',
-      project: keyOf.get(r.project_id)!,
+      project,
       catalog: r.catalog_key,
-      key: r.control_id,
-      title: r.note || r.catalog_title,
-      since: iso(r.created_at),
-      facts: { by: r.proposed_by_label },
-      target: { control: r.control_id },
-    }),
-  );
+      key: r.catalog_key,
+      title: r.catalog_title,
+      since: iso(r.since),
+      facts: { by: [...r.proposers].sort().join(', '), count: Number(r.n) },
+      target: {},
+    });
+  });
 }
 
 /**

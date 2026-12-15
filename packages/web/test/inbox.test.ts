@@ -181,6 +181,24 @@ describe('deep links', () => {
     expect(inboxScope({ ...cat, project: null })).toBe('ISO27001');
   });
 
+  it('REQ-2.18: mapping proposals are one item per catalog linking the filtered proposals', () => {
+    const mp = item({
+      kind: 'mapping_proposal',
+      reason: 'mapping_proposed',
+      catalog: 'ISO 27001',
+      key: 'ISO 27001',
+      title: 'ISO/IEC 27001:2022',
+      facts: { by: 'mapper', approvals: null, requiredApprovals: null, deadline: null, count: 240 },
+      target: { ...noTarget, catalog: 'ISO 27001' },
+    });
+    const path = inboxPath(mp);
+    expect(path).toBe('/projects/SHOP?tab=compliance&proposals=ISO%2027001');
+    expect(new URLSearchParams(path.split('?')[1]).get('proposals')).toBe('ISO 27001');
+    expect(factsText(mp)).toBe('240 Vorschläge · von mapper');
+    setLocale('en');
+    expect(factsText(mp)).toBe('240 proposals · by mapper');
+  });
+
   it('facts: deadline and open threads', () => {
     expect(
       factsText(
