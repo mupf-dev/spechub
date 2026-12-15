@@ -18,6 +18,10 @@ cd "$(dirname "$0")/.."
 export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-spechub-e2e-${GITHUB_RUN_ID:-$$}-$(date +%s)}"
 export SPECHUB_IMAGE="${SPECHUB_IMAGE_E2E:-spechub:${COMPOSE_PROJECT_NAME}}"
 export APP_HOST_PORT=0 MCP_HOST_PORT=0
+# No default database passwords (REQ-1.35): random per run unless given.
+POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(head -c 18 /dev/urandom | base64 | tr -d '/+=')}"
+SPECHUB_DB_PASSWORD="${SPECHUB_DB_PASSWORD:-$(head -c 18 /dev/urandom | base64 | tr -d '/+=')}"
+export POSTGRES_PASSWORD SPECHUB_DB_PASSWORD
 export DEV_LOGIN=false AUTH_METHODS=local SEED_SAMPLE_DATA=true
 export E2E_ADMIN_EMAIL="${E2E_ADMIN_EMAIL:-admin@e2e.example.test}"
 E2E_ADMIN_PASSWORD="e2e-$(head -c 18 /dev/urandom | base64 | tr -d '/+=')"

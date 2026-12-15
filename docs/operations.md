@@ -6,8 +6,12 @@ environment variables only (REQ-1.25); nothing secret lives in the repository.
 ## Quick start (local)
 
 ```sh
+cp .env.example .env   # then set POSTGRES_PASSWORD and SPECHUB_DB_PASSWORD (openssl rand -hex 24)
 docker compose up --build
 ```
+
+There are no default database passwords (REQ-1.35): without `POSTGRES_PASSWORD` or
+`SPECHUB_DB_PASSWORD` compose stops with an explanatory message before starting anything.
 
 This starts three containers from one image (ADR-2):
 
@@ -17,10 +21,15 @@ This starts three containers from one image (ADR-2):
 | `app`   | 3000        | `node packages/server/src/main.ts` | REST API `/api/v1`, web UI, auth, migrations   |
 | `mcp`   | 3001        | `node packages/mcp/src/main.ts`    | MCP server (Streamable HTTP at `/mcp`, ADR-11) |
 
+Host ports are bound to `127.0.0.1` only (`APP_HOST_BIND`, `MCP_HOST_BIND` to change); other
+clients reach SpecHub through a TLS reverse proxy.
+
 Start order: `db` healthy -> `app` (applies pending migrations, then listens) healthy -> `mcp`.
 
-Without a `.env` file the defaults are a development setup: `NODE_ENV=development`,
-`DEV_LOGIN=true`, `SEED_SAMPLE_DATA=true`, Postgres user/password `spechub`/`spechub`. Open
+Apart from the two passwords the defaults are a development setup: `NODE_ENV=development`,
+`DEV_LOGIN=true`, `SEED_SAMPLE_DATA=true`, owner role `spechub`, runtime role `spechub_app` (see
+"Database roles"). An existing `spechub_db-data` volume from before keeps its password: set
+`POSTGRES_PASSWORD=spechub` for it, or start with a fresh volume. Open
 <http://localhost:3000> and use the dev login, or create a local admin with the setup link from
 `docker compose logs app | grep setupUrl`. **Never expose this setup to a network.**
 
@@ -72,7 +81,9 @@ variables (never their values).
 | Variable                      | Default                             | Description                                                                                                                                                                                                                                                                                        |
 | ----------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `NODE_ENV`                    | `development` (image: `production`) | `development`, `test` or `production`. `production` refuses `DEV_LOGIN`.                                                                                                                                                                                                                           |
-| `DATABASE_URL`                | – (required)                        | PostgreSQL connection URL, e.g. `postgres://user:pass@host:5432/spechub`. Compose derives it from `POSTGRES_*`.                                                                                                                                                                                    |
+| `DATABASE_URL`                | – (required)                        | PostgreSQL URL of the runtime role (app and MCP), e.g. `postgres://spechub_app:pass@host:5432/spechub?sslmode=verify-full`. Compose derives it from `SPECHUB_DB_USER`/`SPECHUB_DB_PASSWORD`. See "Database roles" and "TLS to the database".                                                     |
+| `MIGRATION_DATABASE_URL`      | – (DATABASE_URL migrates)           | Owner role for migrations (REQ-1.35, app only). When set, the app migrates with it, creates the runtime role of `DATABASE_URL` if missing (needs CREATEROLE) and grants it DML only. Unset: `DATABASE_URL` migrates and owns the schema (warning at startup). Compose: `POSTGRES_USER`/`PASSWORD`. |
+| `TRUST_PROXY`                 | – (off)                             | Reverse proxies whose `X-Forwarded-For`/`-Proto` are trusted (REQ-1.35): a hop count (`1`), or a comma list of IPs/CIDRs (`10.0.0.5,172.18.0.0/16`; also `loopback`, `uniquelocal`). Off: client IP = socket address. `true` trusts every peer: only if the proxy is the only way in.          |
 | `PORT`                        | `3000`                              | Listen port of the app (REST + UI).                                                                                                                                                                                                                                                                |
 | `MCP_PORT`                    | `3001`                              | Listen port of the MCP server.                                                                                                                                                                                                                                                                     |
 | `PUBLIC_URL`                  | `http://localhost:3000`             | Public base URL of the app as browsers see it (scheme, host, optional path). Used for the OIDC redirect URI and links.                                                                                                                                                                             |
@@ -96,13 +107,19 @@ variables (never their values).
 | `CATALOG_UPDATE_INTERVAL_MS`  | `3600000`                           | How often the app process looks for due catalog update sources (each source is checked daily or weekly; changes become draft revisions, never approved automatically). `0` disables the job in this instance. Fetches use the webhook SSRF guard (`WEBHOOK_ALLOW_PRIVATE`).                        |
 | `DEVIATION_CHECK_INTERVAL_MS` | `3600000`                           | Interval of the deviation check (ADR-23: reminders and overdue deviations) in the app process; the check is idempotent per day and runs in one instance at a time (advisory lock). `0` disables it in this instance.                                                                               |
 | `RATE_LIMIT_AUTH_MAX`         | `30`                                | Requests per window and client IP on `/auth/*` (login, callback, dev login, logout; not `/auth/me`, `/auth/config`). `0` disables.                                                                                                                                                                 |
-| `RATE_LIMIT_WRITE_MAX`        | `300`                               | Writes (POST/PUT/PATCH/DELETE) per window and agent token on `/api/*`. Reads and session (browser) writes are not limited. `0` disables.                                                                                                                                                           |
-| `RATE_LIMIT_WINDOW_SECONDS`   | `60`                                | Window of both rate limits.                                                                                                                                                                                                                                                                        |
+| `RATE_LIMIT_READ_MAX`         | `1200`                              | Reads (GET/HEAD) per window and actor on `/api/*` (REQ-1.36). Actor = session, agent token or personal API key; anonymous requests count per client IP. `0` disables.                                                                                                                              |
+| `RATE_LIMIT_WRITE_MAX`        | `300`                               | Writes (POST/PUT/PATCH/DELETE) per window and actor on `/api/*` (sessions too). `0` disables.                                                                                                                                                                                                      |
+| `RATE_LIMIT_EXPENSIVE_MAX`    | `60`                                | Expensive operations per window and actor, own budget: exports (spec, decision, catalog, audit, SoA), search, context bundles, bulk proposal/chat decisions, OSCAL import and preview, update-source checks, audit verification; MCP tools `search` and `get_context_bundle`. `0` disables.         |
+| `RATE_LIMIT_MCP_MAX`          | `600`                               | MCP HTTP requests per window and agent token. `0` disables.                                                                                                                                                                                                                                        |
+| `RATE_LIMIT_WINDOW_SECONDS`   | `60`                                | Window of all rate limits. Counters live in process memory per instance (with n replicas the effective limit is n × max).                                                                                                                                                                          |
+| `OUTBOUND_ALLOWED_HOSTS`      | – (any public host)                 | Allowlist for outgoing requests (REQ-1.36): webhooks and catalog update sources only reach these host names; `*.example.com` allows subdomains. Checked when a URL is saved and before every request; applies on top of the private-address block.                                                |
 | `WEB_DIST`                    | image: `/app/packages/web/dist`     | Directory of the built web UI served by the app.                                                                                                                                                                                                                                                   |
 | `HEALTHCHECK_URL`             | –                                   | Image only: URL probed by the container `HEALTHCHECK` instead of `http://127.0.0.1:$PORT/health`.                                                                                                                                                                                                  |
 
-Compose-only variables (see `.env.example`): `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`,
-`APP_HOST_PORT`, `MCP_HOST_PORT`, `SPECHUB_IMAGE`, `REQUIRE_LOCKFILE`.
+Compose-only variables (see `.env.example`): `POSTGRES_USER`, `POSTGRES_PASSWORD` (required),
+`POSTGRES_DB`, `SPECHUB_DB_USER` (default `spechub_app`), `SPECHUB_DB_PASSWORD` (required),
+`APP_HOST_PORT`, `MCP_HOST_PORT`, `APP_HOST_BIND`, `MCP_HOST_BIND` (default `127.0.0.1`),
+`SPECHUB_IMAGE`, `REQUIRE_LOCKFILE`.
 
 Test-only: `TEST_DATABASE_URL` – PostgreSQL URL with permission to create databases; the test
 suite creates and migrates its own databases (ADR-13).
@@ -112,8 +129,14 @@ suite creates and migrates its own databases (ADR-13).
 - `NODE_ENV=production`, `DEV_LOGIN` unset or `false`.
 - `AUTH_METHODS` chosen: `oidc` (configure `OIDC_ISSUER`, `OIDC_CLIENT_ID`,
   `OIDC_CLIENT_SECRET`), `local`, or both; `PUBLIC_URL` set to the external HTTPS URL.
-- TLS terminated by a reverse proxy in front of `app` and `mcp`; session cookies are `Secure`.
-- Strong, unique `POSTGRES_PASSWORD`; Postgres not published to the network.
+- TLS terminated by a reverse proxy in front of `app` and `mcp`; session cookies are `Secure`
+  and, with an https `PUBLIC_URL`, named `__Host-spechub_session`.
+- `TRUST_PROXY` set to the proxy's address (or hop count); otherwise every client has the
+  proxy's IP for rate limits and logs.
+- Strong, unique `POSTGRES_PASSWORD` and `SPECHUB_DB_PASSWORD`; Postgres not published to the
+  network; separate owner and runtime roles (`MIGRATION_DATABASE_URL`, "Database roles");
+  `sslmode=verify-full` when the database is reached over a network.
+- `OUTBOUND_ALLOWED_HOSTS` set if webhooks and update sources only need a few hosts.
 - First admin: `local` – the one-time setup link from the log or `cli.ts create-admin` (below);
   `oidc` – `BOOTSTRAP_ADMIN_EMAIL`, removable afterwards.
 - No reverse-proxy basic auth in front of the app: it is not needed with local accounts and would
@@ -297,9 +320,11 @@ Postgres directly.
 
 - Route the UI/REST host (`PUBLIC_URL`) to `app:3000` and the MCP host (`MCP_PUBLIC_URL`) to
   `mcp:3001` (or a path on the same host, e.g. `/mcp` -> `mcp:3001/mcp`).
-- Forward `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`. The app trusts `X-Forwarded-*`
-  (`trustProxy`), so only the proxy may reach it; otherwise clients could spoof their IP and
-  evade the per-IP rate limit.
+- Forward `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`, and set `TRUST_PROXY` to the
+  proxy's address or subnet (or the hop count, `1` for a single proxy). By default the app
+  trusts no proxy (REQ-1.35): the client IP is the socket address, so behind an unconfigured
+  proxy all clients share the proxy's IP in rate limits and logs. Never trust addresses that
+  clients can reach directly; they could spoof `X-Forwarded-For` and evade per-IP limits.
 - MCP responses may stream (SSE): disable response buffering and allow long read timeouts on
   the `/mcp` route.
 - Keep request bodies below the app limit (2 MiB; webhook configuration 16 KiB).
@@ -339,11 +364,23 @@ location /mcp {
   `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy:
 same-origin`. With an `https:` `PUBLIC_URL` additionally HSTS (1 year) and
   `upgrade-insecure-requests`.
-- **Rate limits** (`@fastify/rate-limit`, in memory per instance): `/auth/*` per client IP
-  (`RATE_LIMIT_AUTH_MAX`), writes with agent tokens per token (`RATE_LIMIT_WRITE_MAX`), both per
-  `RATE_LIMIT_WINDOW_SECONDS`. Exceeding answers 429 `application/problem+json` with code
-  `RATE_LIMITED`, a hint and `Retry-After`. With several app instances the effective limit
-  multiplies by the instance count.
+- **Rate limits** (in memory per instance, REQ-1.36): `/auth/*` per client IP
+  (`RATE_LIMIT_AUTH_MAX`); `/api/*` per actor (session, agent token, personal API key;
+  anonymous: client IP) with separate budgets for reads (`RATE_LIMIT_READ_MAX`), writes
+  (`RATE_LIMIT_WRITE_MAX`) and expensive operations (`RATE_LIMIT_EXPENSIVE_MAX`: exports,
+  search, context bundles, bulk decisions, OSCAL import, update checks, audit verification);
+  MCP per agent token (`RATE_LIMIT_MCP_MAX`, expensive tools `search` and `get_context_bundle`
+  on the expensive budget). All per `RATE_LIMIT_WINDOW_SECONDS`. Exceeding answers 429
+  `application/problem+json` with code `RATE_LIMITED`, a hint and `Retry-After` (MCP tool
+  calls: a tool error with code `RATE_LIMITED`); the app logs `rate_limit.exceeded`. With
+  several instances the effective limit multiplies by the instance count.
+- **Caching**: every `/api` and `/auth` response carries `Cache-Control: no-store` (REQ-1.35).
+- **Session cookie**: `HttpOnly`, `SameSite=Lax`; with an https `PUBLIC_URL` `Secure` and named
+  `__Host-spechub_session` (bound to the exact host, `Path=/`). During the transition the
+  server still accepts the old name `spechub_session` and removes it at the next sign-in.
+- **Outgoing requests** (webhooks, catalog update sources): http(s) only, no redirects,
+  private/loopback/link-local/reserved targets blocked at connect time (DNS rebinding safe), and
+  optionally only hosts on `OUTBOUND_ALLOWED_HOSTS`.
 - **Body limits**: 2 MiB per request (Markdown import included), 16 KiB for webhook
   configuration; larger bodies get 413 `PAYLOAD_TOO_LARGE`.
 - **CSRF**: cookie-authenticated writes require `X-Requested-With: spechub` (ADR-6).
@@ -353,8 +390,10 @@ same-origin`. With an `https:` `PUBLIC_URL` additionally HSTS (1 year) and
   appear in log lines (AC-1.25.2).
 - **MCP**: bearer tokens only, browser `Origin` allowlist (`PUBLIC_URL`, `MCP_PUBLIC_URL`),
   optional `Host` allowlist (`MCP_ALLOWED_HOSTS`).
-- **Dependencies**: `npm audit --omit=dev` is part of the release checklist; high/critical
-  findings block a release.
+- **Dependencies and supply chain**: CI runs `npm audit --omit=dev --audit-level=high` and an
+  image scan (Trivy) and publishes CycloneDX SBOMs (npm dependencies, image) as artifacts; see
+  [security.md](security.md) for the remediation time frames and [SECURITY.md](../SECURITY.md)
+  for reporting vulnerabilities.
 
 ## Webhooks
 
@@ -522,7 +561,7 @@ curl -H "Authorization: Bearer $TOKEN" \
   "https://spechub.example.com/api/v1/projects/SHOP/audit/export?format=csv&from=2026-01-01T00:00:00Z" \
   -o shop-audit.csv
 # Verify the hash chain (workspace admin)
-curl -b "spechub_session=…" https://spechub.example.com/api/v1/audit/verify
+curl -b "__Host-spechub_session=…" https://spechub.example.com/api/v1/audit/verify
 ```
 
 The export needs the `audit.read` permission (maintainer or admin; workspace admins). Agent
@@ -541,6 +580,52 @@ immutably, or rely on database backups (whole dumps only, the chain spans all pr
   volume at `/var/lib/postgresql`, so major upgrades get a new subdirectory and need
   `pg_upgrade` or dump/restore.
 
+### Database roles
+
+SpecHub separates two roles (REQ-1.35, ADR-9):
+
+| Role               | Variable                 | Used by           | Rights                                                                                                 |
+| ------------------ | ------------------------ | ----------------- | ------------------------------------------------------------------------------------------------------ |
+| owner (`spechub`)  | `MIGRATION_DATABASE_URL` | app at startup    | owns schema and tables; runs migrations, creates and grants the runtime role                           |
+| runtime (`…_app`)  | `DATABASE_URL`           | app requests, MCP | `SELECT/INSERT/UPDATE/DELETE` on application tables; `audit_log` only `SELECT/INSERT`; no DDL, no `TRUNCATE`, no `TRIGGER` |
+
+After every migration run the app (as owner) grants the runtime role: usage on schema `public`
+(no `CREATE`), DML on all tables, usage on all sequences, and revokes `UPDATE/DELETE` on
+`audit_log` and writes on the migration tables. If the runtime role does not exist it is
+created with the password from `DATABASE_URL` (the owner needs `CREATEROLE`; the owner of the
+`postgres` image is a superuser). The runtime role must not be a superuser and must not own
+tables; the app refuses to start otherwise. Because it owns nothing, PostgreSQL refuses
+`ALTER`/`DROP` of tables and triggers (e.g. `drop trigger … on audit_log`) for it.
+
+Without `MIGRATION_DATABASE_URL` the role of `DATABASE_URL` migrates and owns everything, as in
+earlier versions; the app logs a warning at every start. The MCP server only needs
+`DATABASE_URL` and never gets the owner credentials.
+
+**Upgrading an existing installation (one role) to separate roles** – no data migration, the
+tables stay with the owner:
+
+1. Back up (`pg_dump`, below).
+2. Choose a runtime role name and password, e.g. `spechub_app` and `openssl rand -hex 24`.
+3. Set `MIGRATION_DATABASE_URL` to the existing (owner) URL and `DATABASE_URL` to the runtime
+   role (compose: `SPECHUB_DB_USER`, `SPECHUB_DB_PASSWORD`; the owner URL is built from
+   `POSTGRES_USER`/`POSTGRES_PASSWORD`).
+4. Restart (`docker compose up -d`). The log line `migrations up to date` shows
+   `runtimeRole: {status: "granted", created: true}`; `/ready` answers 200.
+5. Check: `docker compose exec db psql -U spechub_app -d spechub -c 'drop trigger audit_log_append_only on audit_log'`
+   must fail with `must be owner of table audit_log`.
+
+Roll back by setting `DATABASE_URL` to the owner URL again (the runtime role can stay or be
+dropped with `drop owned by spechub_app; drop role spechub_app;`).
+
+### TLS to the database
+
+`DATABASE_URL` and `MIGRATION_DATABASE_URL` accept the libpq SSL parameters of `pg`:
+`sslmode=verify-full` checks the certificate chain and the host name, e.g.
+`postgres://spechub_app:…@db.example.com:5432/spechub?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.pem`
+(mount the CA file read-only into the container). Use it whenever the database is reached over
+a network; `require` alone does not check the certificate. Inside one compose network (the
+default setup) the connection does not leave the host.
+
 ### Backup and restore
 
 Logical backups with `pg_dump` (consistent snapshot, no downtime):
@@ -556,6 +641,8 @@ docker compose exec -T db createdb -U spechub spechub
 docker compose exec -T db pg_restore -U spechub -d spechub --no-owner < spechub-2026-12-09.dump
 docker compose start app mcp
 ```
+
+The restore runs as the owner; the app grants the runtime role again at its next start.
 
 - Schedule the dump (cron/systemd timer), keep several generations off the host, and test a
   restore regularly.
@@ -580,8 +667,18 @@ With several app instances, migrations take a lock; start one instance first, th
 `.forgejo/workflows/ci.yml` (Forgejo Actions, `runs-on: buildbox`): `npm ci` (lockfile
 required), typecheck (`tsc -b`), lint (ESLint), format check (Prettier), tests (Vitest against a
 Postgres 18 service, `TEST_DATABASE_URL`), web build, `docker build`, and a compose smoke test
-(`docker compose up --wait`: db, app and mcp healthy). JUnit results are uploaded as artifact
-`test-results`.
+(`docker compose up --wait` with random database passwords: db, app and mcp healthy, runtime
+role created). JUnit results are uploaded as artifact `test-results`.
+
+Supply chain (REQ-1.39, details in [security.md](security.md)):
+
+- Job `audit`: `npm audit --omit=dev --audit-level=high` – fails on high or critical advisories
+  in production dependencies (AC-1.39.1).
+- In job `test`: CycloneDX SBOM of the npm dependencies (`npm sbom --sbom-format cyclonedx`,
+  production dependencies) and of the image (Trivy, CycloneDX), plus a Trivy image scan that
+  fails on fixable high/critical vulnerabilities. Artifacts `sbom` (both SBOMs, the Trivy
+  report) are kept with every run; for a release, attach the SBOMs of the tagged run to the
+  release.
 
 Job `e2e` (after `test`) runs `scripts/e2e-compose.sh`: a fresh `docker compose up --build
 --wait` under its own project name with local accounts (`AUTH_METHODS=local`, `DEV_LOGIN=false`;

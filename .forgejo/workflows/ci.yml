@@ -105,6 +105,9 @@ jobs:
           MCP_HOST_PORT: '0'
         run: |
           set -e
+          # No default database passwords (REQ-1.35): random per run.
+          export POSTGRES_PASSWORD="$(head -c 18 /dev/urandom | base64 | tr -d '/+=')"
+          export SPECHUB_DB_PASSWORD="$(head -c 18 /dev/urandom | base64 | tr -d '/+=')"
           trap 'docker compose logs --no-color --tail=200 || true; docker compose down -v --remove-orphans || true' EXIT
           docker compose up -d --no-build --wait --wait-timeout 180
 

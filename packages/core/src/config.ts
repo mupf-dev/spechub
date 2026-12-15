@@ -100,7 +100,7 @@ const schema = z.object({
    * Expensive operations per window and actor (REQ-1.36): exports, search, context bundles,
    * bulk proposal decisions, OSCAL import, audit verification; REST and MCP (0 disables).
    */
-  RATE_LIMIT_EXPENSIVE_MAX: z.coerce.number().int().min(0).default(30),
+  RATE_LIMIT_EXPENSIVE_MAX: z.coerce.number().int().min(0).default(60),
   /** MCP requests per window and agent token (0 disables the limit). */
   RATE_LIMIT_MCP_MAX: z.coerce.number().int().min(0).default(600),
   RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),

@@ -1,11 +1,18 @@
 # SpecHub: `docker compose up` starts Postgres, the app (REST + web UI) and the MCP server.
 # Defaults are for local development (dev login, sample data). Override via `.env`
 # (see .env.example) or the shell environment. Production settings: docs/operations.md.
+#
+# Secure defaults (REQ-1.35): there are no default database passwords (POSTGRES_PASSWORD and
+# SPECHUB_DB_PASSWORD must be set, e.g. `openssl rand -hex 24`), ports are published on
+# 127.0.0.1 only, and the app and MCP server connect with the runtime role `spechub_app`
+# (DML only). The owner role (POSTGRES_USER) runs the migrations in the app container only; the
+# app creates the runtime role on first start and grants it after every migration.
 name: spechub
 
 x-spechub-env: &spechub-env
   NODE_ENV: ${NODE_ENV:-development}
-  DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-spechub}:${POSTGRES_PASSWORD:-spechub}@db:5432/${POSTGRES_DB:-spechub}}
+  # Runtime role (DML only). Add `?sslmode=verify-full` for a database reached over a network.
+  DATABASE_URL: postgres://${SPECHUB_DB_USER:-spechub_app}:${SPECHUB_DB_PASSWORD:?SPECHUB_DB_PASSWORD is required (password of the runtime database role, e.g. openssl rand -hex 24); see .env.example}@db:5432/${POSTGRES_DB:-spechub}
   PORT: ${PORT:-3000}
   MCP_PORT: ${MCP_PORT:-3001}
   PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
@@ -21,9 +28,14 @@ x-spechub-env: &spechub-env
   WEBHOOK_SECRET_KEY:
   WEBHOOK_ALLOW_PRIVATE:
   OUTBOX_INTERVAL_MS:
+  TRUST_PROXY:
   RATE_LIMIT_AUTH_MAX:
+  RATE_LIMIT_READ_MAX:
   RATE_LIMIT_WRITE_MAX:
+  RATE_LIMIT_EXPENSIVE_MAX:
+  RATE_LIMIT_MCP_MAX:
   RATE_LIMIT_WINDOW_SECONDS:
+  OUTBOUND_ALLOWED_HOSTS:
   MCP_ALLOWED_HOSTS:
   AUTH_METHODS:
   OIDC_ISSUER:
@@ -37,7 +49,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-spechub}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-spechub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required (no default database password, e.g. openssl rand -hex 24); see .env.example}
       POSTGRES_DB: ${POSTGRES_DB:-spechub}
     volumes:
       # postgres:18 keeps its data below /var/lib/postgresql/<major>/docker
@@ -61,8 +73,11 @@ services:
     command: ['packages/server/src/main.ts']
     environment:
       <<: *spechub-env
+      # Owner role for migrations and grants (app container only, never the MCP server).
+      MIGRATION_DATABASE_URL: postgres://${POSTGRES_USER:-spechub}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required (no default database password); see .env.example}@db:5432/${POSTGRES_DB:-spechub}
     ports:
-      - '${APP_HOST_PORT:-3000}:${PORT:-3000}'
+      # Loopback only; put a reverse proxy (TLS) in front for other clients.
+      - '${APP_HOST_BIND:-127.0.0.1}:${APP_HOST_PORT:-3000}:${PORT:-3000}'
     depends_on:
       db:
         condition: service_healthy
@@ -78,7 +93,7 @@ services:
       <<: *spechub-env
       HEALTHCHECK_URL: http://127.0.0.1:${MCP_PORT:-3001}/health
     ports:
-      - '${MCP_HOST_PORT:-3001}:${MCP_PORT:-3001}'
+      - '${MCP_HOST_BIND:-127.0.0.1}:${MCP_HOST_PORT:-3001}:${MCP_PORT:-3001}'
     depends_on:
       # Waits until the app has migrated the database and reports healthy.
       app:
