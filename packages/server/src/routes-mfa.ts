@@ -10,6 +10,7 @@ import {
   enrolTotpStart,
   getOwnMfaStatus,
   loginPasskeyOptions,
+  mfaFailureOf,
   ownPasskeyOptions,
   passkeyAssertionSchema,
   passkeyRegistrationSchema,
@@ -36,8 +37,12 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { meSchema, requireActor, setSessionCookie, userView } from './auth.ts';
+import { meSchema, requireActor, setSessionCookie, userAgentOf, userView } from './auth.ts';
 import { clearMfaCookie, MFA_COOKIE, secondFactorStepView } from './mfa-cookie.ts';
+import { noContent } from './responses.ts';
+import { securityEvent } from './security-events.ts';
+
+type SecurityMethod = 'totp' | 'webauthn' | 'recovery' | 'local';
 
 /**
  * Second factor (REQ-1.33, ADR-34, docs/contracts/accounts.md): the second sign-in step and the
@@ -91,15 +96,25 @@ export function registerMfaRoutes(app: FastifyInstance, config: Config, db: Db):
   };
   const challenge = (req: FastifyRequest) => req.cookies[MFA_COOKIE];
   /** Logs failed second factors as security events (never the code), then rethrows. */
-  const logged = async <T>(req: FastifyRequest, method: string, fn: () => Promise<T>) => {
+  /**
+   * Security events (REQ-1.37) for failed second factors: `auth.failed` with the method
+   * (`totp`, `webauthn`, `recovery`; `local` for a password re-authentication) and
+   * `account.locked`; never the code.
+   */
+  const logged = async <T>(req: FastifyRequest, method: SecurityMethod, fn: () => Promise<T>) => {
     try {
       return await fn();
     } catch (e) {
-      if (
-        e instanceof DomainError &&
-        (e.code === 'UNAUTHENTICATED' || e.code === 'VALIDATION_FAILED')
-      ) {
-        req.log.warn({ event: 'auth.mfa_failed', method, code: e.code }, 'second factor failed');
+      const failure = mfaFailureOf(e);
+      if (failure) {
+        securityEvent(req, 'auth.failed', {
+          method,
+          accountId: failure.userId,
+          reason: failure.reason,
+        });
+        if (failure.lockedNow) securityEvent(req, 'account.locked', { accountId: failure.userId });
+      } else if (e instanceof DomainError && e.code === 'UNAUTHENTICATED') {
+        securityEvent(req, 'auth.failed', { method, accountId: null, reason: 'no_challenge' });
       }
       throw e;
     }
@@ -111,7 +126,7 @@ export function registerMfaRoutes(app: FastifyInstance, config: Config, db: Db):
     method: string,
   ) => {
     clearMfaCookie(reply, config);
-    const s = await createSession(db, user.id, config.SESSION_TTL_HOURS);
+    const s = await createSession(db, user.id, config.SESSION_TTL_HOURS, userAgentOf(req));
     setSessionCookie(reply, config, s.token, s.expiresAt);
     req.log.info(
       { userId: user.id, event: 'auth.mfa_verified', method },
@@ -210,7 +225,7 @@ export function registerMfaRoutes(app: FastifyInstance, config: Config, db: Db):
       ...pre,
     },
     async (req, reply) => {
-      const user = await logged(req, 'passkey', () =>
+      const user = await logged(req, 'webauthn', () =>
         verifyLoginPasskey(db, challenge(req), req.body, String(req.id)),
       );
       return signIn(req, reply, user, 'passkey');
@@ -247,7 +262,7 @@ export function registerMfaRoutes(app: FastifyInstance, config: Config, db: Db):
       ...pre,
     },
     async (req, reply) => {
-      const out = await logged(req, 'totp-enrol', () =>
+      const out = await logged(req, 'totp', () =>
         enrolTotpConfirm(db, challenge(req), req.body, String(req.id)),
       );
       reply.header('Cache-Control', 'no-store');
@@ -282,7 +297,7 @@ export function registerMfaRoutes(app: FastifyInstance, config: Config, db: Db):
       ...pre,
     },
     async (req, reply) => {
-      const out = await logged(req, 'passkey-enrol', () =>
+      const out = await logged(req, 'webauthn', () =>
         enrolPasskey(db, challenge(req), req.body, String(req.id)),
       );
       reply.header('Cache-Control', 'no-store');
@@ -313,7 +328,7 @@ export function registerMfaRoutes(app: FastifyInstance, config: Config, db: Db):
     },
     async (req) => {
       const token = sessionToken(req);
-      const out = await logged(req, 'reauth', () =>
+      const out = await logged(req, req.body.code !== undefined ? 'totp' : 'local', () =>
         reauthenticate(ctx(req), token, req.body, { devLogin: config.DEV_LOGIN }),
       );
       req.log.info({ event: 'auth.reauthenticated' }, 're-authenticated');
@@ -347,9 +362,7 @@ export function registerMfaRoutes(app: FastifyInstance, config: Config, db: Db):
     },
     async (req) => {
       const token = sessionToken(req);
-      const out = await logged(req, 'reauth-passkey', () =>
-        reauthWithPasskey(ctx(req), token, req.body),
-      );
+      const out = await logged(req, 'webauthn', () => reauthWithPasskey(ctx(req), token, req.body));
       req.log.info({ event: 'auth.reauthenticated' }, 're-authenticated');
       return out;
     },
@@ -408,12 +421,13 @@ export function registerMfaRoutes(app: FastifyInstance, config: Config, db: Db):
       schema: {
         tags: utags,
         summary: 'Remove the authenticator app (re-authentication required)',
+        response: { 204: noContent },
       },
     },
     async (req, reply) => {
       await stepUp(req, 'remove the authenticator app');
       await removeOwnTotp(ctx(req));
-      return reply.code(204).send();
+      return reply.code(204).send(null);
     },
   );
   r.post(
@@ -455,12 +469,13 @@ export function registerMfaRoutes(app: FastifyInstance, config: Config, db: Db):
         tags: utags,
         summary: 'Remove a passkey (re-authentication required)',
         params: z.object({ passkeyId: z.string().min(1).max(64) }),
+        response: { 204: noContent },
       },
     },
     async (req, reply) => {
       await stepUp(req, 'remove a passkey');
       await removeOwnPasskey(ctx(req), req.params.passkeyId);
-      return reply.code(204).send();
+      return reply.code(204).send(null);
     },
   );
   r.post(
@@ -488,6 +503,7 @@ export function registerMfaRoutes(app: FastifyInstance, config: Config, db: Db):
           "Reset a user's second factors and end their sessions (workspace admin; re-authentication required)",
         params: z.object({ id: z.string().min(1).max(64) }),
         body: emptyBody,
+        response: { 204: noContent },
       },
     },
     async (req, reply) => {
@@ -497,7 +513,7 @@ export function registerMfaRoutes(app: FastifyInstance, config: Config, db: Db):
       }
       await stepUp(req, "reset a user's second factor");
       await resetUserMfa(ctx(req), req.params.id);
-      return reply.code(204).send();
+      return reply.code(204).send(null);
     },
   );
 }

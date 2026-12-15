@@ -110,10 +110,13 @@ export interface AccountTokensTable {
 
 export interface SessionsTable {
   id_hash: string;
+  /** Public session id (REQ-1.37, migration 0015); the token hash is never shown. */
+  id: Generated<string>;
   user_id: string;
   created_at: Timestamp;
   last_seen_at: Timestamp;
   expires_at: Timestamp;
+  user_agent: string | null;
   /** Last full authentication: sign-in or re-authentication (REQ-1.33). */
   authenticated_at: Timestamp;
 }

@@ -306,7 +306,10 @@ describe('TOTP', () => {
       const failed = await auditSince('user.mfa_failed', u.id);
       expect(failed).toHaveLength(1);
       expect(failed[0]!.after).toMatchObject({ method: 'totp', step: 'login', attempts: 1 });
-      expect(logs.text).toContain('"event":"auth.mfa_failed"');
+      const events = logs.lines
+        .map((l) => JSON.parse(l) as Record<string, unknown>)
+        .filter((l) => l.event === 'auth.failed' && l.accountId === u.id);
+      expect(events.at(-1)).toMatchObject({ method: 'totp', reason: 'wrong_factor' });
     } finally {
       await setMfaRequired('off');
     }

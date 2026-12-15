@@ -74,6 +74,15 @@ export type ApiKeyView = {
   status: 'active' | 'expired' | 'revoked';
 };
 export type CreatedApiKey = ApiKeyView & { key: string };
+/** An active session of the caller (REQ-1.37); never the cookie token. */
+export type SessionView = {
+  id: string;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  userAgent: string | null;
+  current: boolean;
+};
 /** A one-time link (invitation, password reset); shown once. */
 export type AccountLinkView = { url: string; expiresAt: string };
 export type AccountLinkInfo = {

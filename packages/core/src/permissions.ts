@@ -174,7 +174,29 @@ export function can(
   return roleRank[m.role] >= roleRank[minimumRole[perm]];
 }
 
+/**
+ * Marks a refusal with the permission it concerns, for the security event `authz.denied`
+ * (REQ-1.37). The permission is not part of the response.
+ */
+function markPermission(e: unknown, perm: string): unknown {
+  if (e instanceof DomainError && e.permission === undefined) e.permission = perm;
+  return e;
+}
+
 export function assertCan(
+  actor: Actor,
+  perm: Permission,
+  m: Membership,
+  isWorkspaceAdmin = false,
+): void {
+  try {
+    assertCanUnmarked(actor, perm, m, isWorkspaceAdmin);
+  } catch (e) {
+    throw markPermission(e, perm);
+  }
+}
+
+function assertCanUnmarked(
   actor: Actor,
   perm: Permission,
   m: Membership,
@@ -256,6 +278,19 @@ export function canCatalog(actor: Actor, perm: CatalogPermission, s: CatalogStan
 }
 
 export function assertCanCatalog(
+  actor: Actor,
+  perm: CatalogPermission,
+  s: CatalogStanding,
+  catalogKey?: string,
+): void {
+  try {
+    assertCanCatalogUnmarked(actor, perm, s, catalogKey);
+  } catch (e) {
+    throw markPermission(e, perm);
+  }
+}
+
+function assertCanCatalogUnmarked(
   actor: Actor,
   perm: CatalogPermission,
   s: CatalogStanding,

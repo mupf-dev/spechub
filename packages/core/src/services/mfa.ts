@@ -390,8 +390,22 @@ export async function pendingSecondFactor(
   };
 }
 
-const wrongCode = (method: SecondFactorMethod) =>
+/**
+ * Why a second factor failed, for the security event `auth.failed` (REQ-1.37); never shown to
+ * the client. `lockedNow`: this failure locked the account.
+ */
+export type MfaFailure = { userId: string; reason: string; lockedNow: boolean };
+
+/** The internal failure info of a second-factor error, if any (server-side logging only). */
+export function mfaFailureOf(err: unknown): MfaFailure | null {
+  if (!(err instanceof DomainError)) return null;
+  const d = err.details as { mfaFailure?: MfaFailure } | undefined;
+  return d?.mfaFailure ?? null;
+}
+
+const wrongCode = (method: SecondFactorMethod, failure: MfaFailure) =>
   new DomainError('UNAUTHENTICATED', 'Second factor not accepted.', {
+    details: { mfaFailure: failure },
     hint:
       method === 'passkey'
         ? 'Try the passkey again or use another factor.'
@@ -408,7 +422,7 @@ async function secondFactorFailed(
   method: SecondFactorMethod,
   requestId: string | undefined,
 ): Promise<never> {
-  await db.transaction().execute(async (trx) => {
+  const lockedNow = await db.transaction().execute(async (trx) => {
     const row = await trx
       .updateTable('mfa_challenges')
       .set({ attempts: sql<number>`attempts + 1`, webauthn_challenge: null })
@@ -419,7 +433,7 @@ async function secondFactorFailed(
     if (attempts >= MAX_CHALLENGE_ATTEMPTS) {
       await trx.deleteFrom('mfa_challenges').where('id', '=', p.ch.id).execute();
     }
-    if (p.ch.purpose === 'login') await registerFailedLogin(trx, p.user.id);
+    const locked = p.ch.purpose === 'login' && (await registerFailedLogin(trx, p.user.id));
     await audit(
       trx,
       SYSTEM,
@@ -428,8 +442,9 @@ async function secondFactorFailed(
       { method, step: p.ch.purpose, attempts },
       requestId,
     );
+    return locked;
   });
-  throw wrongCode(method);
+  throw wrongCode(method, { userId: p.user.id, reason: 'wrong_factor', lockedNow });
 }
 
 /** Ends the challenge after a valid factor; the caller starts the session. */
@@ -996,8 +1011,9 @@ async function markAuthenticated(db: Exec, sessionToken: string): Promise<Reauth
   return { authenticatedAt: now.toISOString(), reauthUntil: reauthUntil(now)!.toISOString() };
 }
 
-const reauthFailed = () =>
+const reauthFailed = (failure: MfaFailure) =>
   new DomainError('UNAUTHENTICATED', 'Re-authentication failed.', {
+    details: { mfaFailure: failure },
     hint: 'Check the password or code; repeated failures lock the account temporarily.',
   });
 
@@ -1017,7 +1033,9 @@ export async function reauthenticate(
   if (!sessionToken)
     throw new DomainError('FORBIDDEN', 'Only possible when signed in with the browser.');
   const user = await loadUser(ctx.db, me.userId);
-  if (user.locked_until && user.locked_until.getTime() > Date.now()) throw reauthFailed();
+  if (user.locked_until && user.locked_until.getTime() > Date.now()) {
+    throw reauthFailed({ userId: user.id, reason: 'locked', lockedNow: false });
+  }
   if (user.issuer === DEV_ISSUER && opts.devLogin) return markAuthenticated(ctx.db, sessionToken);
   if (user.issuer !== LOCAL_ISSUER) {
     throw new DomainError('INVALID_TRANSITION', 'Sign in again at the identity provider.', {
@@ -1042,8 +1060,8 @@ export async function reauthenticate(
     ok = await verifyPassword(data.password, user.password_hash);
   }
   if (!ok) {
-    await ctx.db.transaction().execute(async (trx) => {
-      await registerFailedLogin(trx, user.id);
+    const lockedNow = await ctx.db.transaction().execute(async (trx) => {
+      const locked = await registerFailedLogin(trx, user.id);
       await audit(
         trx,
         SYSTEM,
@@ -1052,8 +1070,9 @@ export async function reauthenticate(
         { method: data.code !== undefined ? 'totp' : 'password', step: 'reauth' },
         ctx.requestId,
       );
+      return locked;
     });
-    throw reauthFailed();
+    throw reauthFailed({ userId: user.id, reason: 'wrong_credential', lockedNow });
   }
   return markAuthenticated(ctx.db, sessionToken);
 }
@@ -1079,8 +1098,8 @@ export async function reauthWithPasskey(
     throw new DomainError('FORBIDDEN', 'Only possible when signed in with the browser.');
   const ch = await takeUserChallenge(ctx.db, me.userId, 'reauth');
   if (!(await acceptAssertion(ctx.db, me.userId, ch, response))) {
-    await ctx.db.transaction().execute(async (trx) => {
-      await registerFailedLogin(trx, me.userId);
+    const lockedNow = await ctx.db.transaction().execute(async (trx) => {
+      const locked = await registerFailedLogin(trx, me.userId);
       await audit(
         trx,
         SYSTEM,
@@ -1089,8 +1108,9 @@ export async function reauthWithPasskey(
         { method: 'passkey', step: 'reauth' },
         ctx.requestId,
       );
+      return locked;
     });
-    throw reauthFailed();
+    throw reauthFailed({ userId: me.userId, reason: 'wrong_credential', lockedNow });
   }
   return markAuthenticated(ctx.db, sessionToken);
 }
